@@ -168,6 +168,64 @@ class FitCmd {
   height: number = 0;
 }
 
+// —— 卡片画布（文档/05-导图交互设计.md；未给的可选字段 JSON.stringify 时省略，引擎保持原值）——
+
+class AddCardCmd {
+  cmd: string = 'add_card';
+  title: string = '';
+}
+
+class SetCardCmd {
+  cmd: string = 'set_card';
+  node: string = '$selection';
+  color?: string;
+  body?: string;
+  /** capsule | card | toggle */
+  density?: string;
+}
+
+class SetLinkCmd {
+  cmd: string = 'set_link';
+  link: string = '';
+  /** tree | rel | toggle */
+  kind?: string;
+  /** none | to | both | cycle */
+  arrow?: string;
+  label?: string;
+}
+
+class LinkCmd {
+  cmd: string;
+  link: string;
+
+  constructor(cmd: string, link: string) {
+    this.cmd = cmd;
+    this.link = link;
+  }
+}
+
+class AlignCmd {
+  cmd: string = 'align';
+  mode: string = 'left';
+}
+
+class SetFrameCmd {
+  cmd: string = 'set_frame';
+  frame: string = '';
+  title?: string;
+  color?: string;
+}
+
+class FrameCmd {
+  cmd: string;
+  frame: string;
+
+  constructor(cmd: string, frame: string) {
+    this.cmd = cmd;
+    this.frame = frame;
+  }
+}
+
 export class EngineCommands {
   static pointer(c: PointerCmd): string {
     return JSON.stringify(c);
@@ -323,6 +381,142 @@ export class EngineCommands {
     c.width = width;
     c.height = height;
     return JSON.stringify(c);
+  }
+
+  // ---------------- 卡片画布 ----------------
+
+  /** 在视口中央新建卡片并选中 */
+  static addCard(title: string): string {
+    const c: AddCardCmd = new AddCardCmd();
+    c.title = title;
+    return JSON.stringify(c);
+  }
+
+  static setCardColor(node: string, color: string): string {
+    const c: SetCardCmd = new SetCardCmd();
+    c.node = node;
+    c.color = color;
+    return JSON.stringify(c);
+  }
+
+  static setCardBody(node: string, body: string): string {
+    const c: SetCardCmd = new SetCardCmd();
+    c.node = node;
+    c.body = body;
+    return JSON.stringify(c);
+  }
+
+  static toggleDensity(node: string): string {
+    const c: SetCardCmd = new SetCardCmd();
+    c.node = node;
+    c.density = 'toggle';
+    return JSON.stringify(c);
+  }
+
+  static copySelection(): string {
+    return JSON.stringify(new CmdOnly('copy_selection'));
+  }
+
+  static deleteSelection(): string {
+    return JSON.stringify(new CmdOnly('delete_selection'));
+  }
+
+  /** 层级 ↔ 关系 */
+  static toggleLinkKind(link: string): string {
+    const c: SetLinkCmd = new SetLinkCmd();
+    c.link = link;
+    c.kind = 'toggle';
+    return JSON.stringify(c);
+  }
+
+  /** tree | rel（改成层级线违反规则时引擎不改，状态 toast 给原因） */
+  static setLinkKind(link: string, kind: string): string {
+    const c: SetLinkCmd = new SetLinkCmd();
+    c.link = link;
+    c.kind = kind;
+    return JSON.stringify(c);
+  }
+
+  /** none | to | both */
+  static setArrow(link: string, arrow: string): string {
+    const c: SetLinkCmd = new SetLinkCmd();
+    c.link = link;
+    c.arrow = arrow;
+    return JSON.stringify(c);
+  }
+
+  /** 拖卡片时带上层级下游 */
+  static setDownstream(on: boolean): string {
+    return JSON.stringify(new SwitchCmd('set_downstream', on));
+  }
+
+  /** 无 → 单向 → 双向 → 无 */
+  static cycleArrow(link: string): string {
+    const c: SetLinkCmd = new SetLinkCmd();
+    c.link = link;
+    c.arrow = 'cycle';
+    return JSON.stringify(c);
+  }
+
+  static setLinkLabel(link: string, label: string): string {
+    const c: SetLinkCmd = new SetLinkCmd();
+    c.link = link;
+    c.label = label;
+    return JSON.stringify(c);
+  }
+
+  static deleteLink(link: string): string {
+    return JSON.stringify(new LinkCmd('delete_link', link));
+  }
+
+  /** left / hcenter / right / top / vcenter / bottom / hdist / vdist / samew（至少两张卡片） */
+  static align(mode: string): string {
+    const c: AlignCmd = new AlignCmd();
+    c.mode = mode;
+    return JSON.stringify(c);
+  }
+
+  /** 整理：选中的卡片（没选中就是全部）排成向右逻辑图 */
+  static tidy(): string {
+    return JSON.stringify(new CmdOnly('tidy'));
+  }
+
+  /** 新建容器：框住选中的卡片，没选中就放在视口中央 */
+  static addFrame(): string {
+    return JSON.stringify(new CmdOnly('add_frame'));
+  }
+
+  static setFrameTitle(frame: string, title: string): string {
+    const c: SetFrameCmd = new SetFrameCmd();
+    c.frame = frame;
+    c.title = title;
+    return JSON.stringify(c);
+  }
+
+  static setFrameColor(frame: string, color: string): string {
+    const c: SetFrameCmd = new SetFrameCmd();
+    c.frame = frame;
+    c.color = color;
+    return JSON.stringify(c);
+  }
+
+  /** 解散：去掉容器，卡片留在原处 */
+  static dissolveFrame(frame: string): string {
+    return JSON.stringify(new FrameCmd('dissolve_frame', frame));
+  }
+
+  /** 删除容器连同里面的卡片 */
+  static deleteFrame(frame: string): string {
+    return JSON.stringify(new FrameCmd('delete_frame', frame));
+  }
+
+  static setGrid(on: boolean): string {
+    return JSON.stringify(new SwitchCmd('set_grid', on));
+  }
+
+  /** 批注层（空白处的自由笔迹）显示 / 隐藏 */
+  static setAnnotations(on: boolean): string {
+    return JSON.stringify(new SwitchCmd('set_annotations', on));
   }
 
   /** 引擎返回 {"ok":false,...} 时为 false；空串（桥接层出错）也算失败 */

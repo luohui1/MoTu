@@ -18,7 +18,7 @@ import { EngineSink } from '../engine/EngineSink';
 import { EngineCommands } from '../engine/EngineCommands';
 import { AssetCatalog } from '../engine/AssetCatalog';
 import { AssetsInstaller } from '../engine/AssetsInstaller';
-import { BrushKind, PenSlot, TOOL_ERASER, TOOL_HAND, TOOL_LASSO } from '../design/PenDock';
+import { BrushKind, PenSlot, TOOL_ERASER, TOOL_HAND, TOOL_LASSO, TOOL_SELECT } from '../design/PenDock';
 import { Motion } from '../design/Tokens';
 import { Log } from '../common/Log';
 import { StoreKeys, WantKeys } from '../common/WantKeys';
@@ -165,6 +165,8 @@ export class AppController implements AppActions {
     const t: number = this.model.penTool;
     if (t === TOOL_HAND) {
       nativeEngine.applyCommand(handle, EngineCommands.setTool('hand'));
+    } else if (t === TOOL_SELECT) {
+      nativeEngine.applyCommand(handle, EngineCommands.setTool('select'));
     } else if (t === TOOL_ERASER) {
       nativeEngine.applyCommand(handle, EngineCommands.setTool('eraser'));
     } else if (t === TOOL_LASSO) {

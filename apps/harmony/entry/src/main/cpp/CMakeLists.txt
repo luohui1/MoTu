@@ -43,7 +43,7 @@ if(EXISTS ${MOTU_CORE_LIB})
 else()
   message(STATUS "MoTu: 未找到 Rust 引擎（${MOTU_CORE_LIB}），编译 C++ 桩")
   set(MOTU_USE_RUST_CORE 0)
-  list(APPEND MOTU_SOURCES stub/stub_engine.cpp stub/stub_text.cpp)
+  list(APPEND MOTU_SOURCES stub/stub_engine.cpp stub/card_canvas.cpp stub/stub_text.cpp)
 endif()
 
 add_library(motu_native SHARED ${MOTU_SOURCES})

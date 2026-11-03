@@ -306,15 +306,28 @@ void NativeView::workerLoop()
         }
         jobCv_.notify_all();
         if (render) {
-            emit("{\"event\":\"state\"}");
+            std::string s;
+            {
+                std::lock_guard<std::mutex> lk(stateMu_);
+                s = stateJson_;
+            }
+            emit("{\"event\":\"state\",\"state\":" + (s.empty() ? std::string("null") : s) + "}");
         }
     }
 }
 
 void NativeView::readStateLocked()
 {
+    // 原样留一份随 state 事件发给外壳：外壳不用再调 getStateJson（它要拿引擎锁，会在 UI 线程上等工作线程画完，
+    // 拖动时连带拖慢触摸事件）
+    std::string raw = engine_->state();
     Json st;
-    if (!parseJson(engine_->state(), st)) {
+    const bool parsed = parseJson(raw, st);
+    {
+        std::lock_guard<std::mutex> lk(stateMu_);
+        stateJson_.swap(raw);
+    }
+    if (!parsed) {
         return;
     }
     Viewport vp;
@@ -333,7 +346,11 @@ void NativeView::readStateLocked()
     std::vector<NodeBox> boxes;
     if (const Json *nodes = st.get("nodes")) {
         for (const auto &n : nodes->arr) {
-            const Json *r = n.get("rect");
+            // hit 是卡片框外扩一圈（含连接点），手指按在上面要交给引擎；没有就用卡片框
+            const Json *r = n.get("hit");
+            if (r == nullptr || r->arr.size() < 4) {
+                r = n.get("rect");
+            }
             if (r == nullptr || r->arr.size() < 4) {
                 continue;
             }
@@ -347,10 +364,32 @@ void NativeView::readStateLocked()
             boxes.push_back(b);
         }
     }
+    std::vector<std::pair<float, float>> ports;
+    if (const Json *ps = st.get("ports")) {
+        for (const auto &p : ps->arr) {
+            if (p.arr.size() >= 2) {
+                ports.emplace_back((static_cast<float>(p.arr[0].n) - vp.panX) / vp.zoom,
+                                   (static_cast<float>(p.arr[1].n) - vp.panY) / vp.zoom);
+            }
+        }
+    }
+    bool hasHandle = false;
+    float hx = 0, hy = 0;
+    if (const Json *hd = st.get("handle")) {
+        if (hd->arr.size() >= 2) {
+            hasHandle = true;
+            hx = (static_cast<float>(hd->arr[0].n) - vp.panX) / vp.zoom;
+            hy = (static_cast<float>(hd->arr[1].n) - vp.panY) / vp.zoom;
+        }
+    }
     std::lock_guard<std::mutex> lk(vpMu_);
     baseVp_ = vp;
     engineZoom_ = vp.zoom;
     nodeBoxes_.swap(boxes);
+    ports_.swap(ports);
+    hasHandle_ = hasHandle;
+    handleX_ = hx;
+    handleY_ = hy;
     std::copy(mini, mini + 4, miniRect_);
 }
 
@@ -384,47 +423,74 @@ void NativeView::renderContentLocked(uint64_t seq)
             vpOps_.pop_front();
         }
     }
-    // 脏矩形：与上一帧逐行比较（视口变了就整帧）
-    int dx = 0, dy = 0, dw = static_cast<int>(w), dh = static_cast<int>(h);
+    // 脏区：与上一帧逐行比较，每 kBand 行一段各取一个横向范围（拖卡片时变化分散在卡片和连线附近，
+    // 比整帧一个包围框传得少得多）；视口变了就整帧
     const bool sameVp = prevFrame_.size() == frame_.size() && prevVp_.zoom == vp.zoom && prevVp_.panX == vp.panX &&
                         prevVp_.panY == vp.panY;
+    std::vector<DirtyRect> rects;
+    long dirtyArea = sameVp ? 0 : static_cast<long>(w) * h;
     if (sameVp) {
+        // 横向范围按 64 像素一块用 memcmp 找（逐像素比较在大块变化时要 15–20ms）
+        constexpr uint32_t kBand = 48;
+        constexpr int kChunk = 64;
         const size_t stride = static_cast<size_t>(w) * 4;
-        int y0 = -1, y1 = -1, x0 = static_cast<int>(w), x1 = -1;
-        for (uint32_t y = 0; y < h; ++y) {
-            const uint8_t *a = frame_.data() + y * stride;
-            const uint8_t *b = prevFrame_.data() + y * stride;
-            if (std::memcmp(a, b, stride) == 0) {
-                continue;
+        const int chunks = (static_cast<int>(w) + kChunk - 1) / kChunk;
+        auto chunkDiffers = [&](const uint8_t *a, const uint8_t *b, int c) {
+            const int x = c * kChunk;
+            const int n = std::min(kChunk, static_cast<int>(w) - x);
+            return std::memcmp(a + static_cast<size_t>(x) * 4, b + static_cast<size_t>(x) * 4,
+                               static_cast<size_t>(n) * 4) != 0;
+        };
+        for (uint32_t b0 = 0; b0 < h; b0 += kBand) {
+            const uint32_t b1 = std::min(h, b0 + kBand);
+            int y0 = -1, y1 = -1, c0 = chunks, c1 = -1;
+            for (uint32_t y = b0; y < b1; ++y) {
+                const uint8_t *a = frame_.data() + y * stride;
+                const uint8_t *b = prevFrame_.data() + y * stride;
+                if (std::memcmp(a, b, stride) == 0) {
+                    continue;
+                }
+                if (y0 < 0) {
+                    y0 = static_cast<int>(y);
+                }
+                y1 = static_cast<int>(y);
+                for (int c = 0; c < c0; ++c) {
+                    if (chunkDiffers(a, b, c)) {
+                        c0 = c;
+                        break;
+                    }
+                }
+                for (int c = chunks - 1; c > c1; --c) {
+                    if (chunkDiffers(a, b, c)) {
+                        c1 = c;
+                        break;
+                    }
+                }
             }
             if (y0 < 0) {
-                y0 = static_cast<int>(y);
+                continue;
             }
-            y1 = static_cast<int>(y);
-            const auto *pa = reinterpret_cast<const uint32_t *>(a);
-            const auto *pb = reinterpret_cast<const uint32_t *>(b);
-            for (int x = 0; x < x0; ++x) {
-                if (pa[x] != pb[x]) {
-                    x0 = x;
-                    break;
+            const int x0 = c0 * kChunk, x1 = std::min(static_cast<int>(w), (c1 + 1) * kChunk);
+            DirtyRect r{x0, y0, x1 - x0, y1 - y0 + 1};
+            // 和上一段上下相接、并起来也不多传多少，就并成一块（少几次上传调用）
+            if (!rects.empty()) {
+                DirtyRect &p = rects.back();
+                const int ux0 = std::min(p.x, r.x), ux1 = std::max(p.x + p.w, r.x + r.w);
+                const long merged = static_cast<long>(ux1 - ux0) * (r.y + r.h - p.y);
+                if (p.y + p.h == r.y && merged <= (static_cast<long>(p.w) * p.h + static_cast<long>(r.w) * r.h) * 5 / 4) {
+                    p.x = ux0;
+                    p.w = ux1 - ux0;
+                    p.h = r.y + r.h - p.y;
+                    continue;
                 }
             }
-            for (int x = static_cast<int>(w) - 1; x > x1; --x) {
-                if (pa[x] != pb[x]) {
-                    x1 = x;
-                    break;
-                }
-            }
+            rects.push_back(r);
         }
-        if (y0 < 0) {
-            dw = dh = 0;  // 没变化
-        } else {
-            dx = x0;
-            dy = y0;
-            dw = x1 - x0 + 1;
-            dh = y1 - y0 + 1;
+        for (const auto &r : rects) {
+            dirtyArea += static_cast<long>(r.w) * r.h;
         }
     }
+    const size_t rectCount = rects.size();
     const int64_t t3 = nowNs();
     // 三块缓冲轮换，不再每次分配 / 拷两份整帧：
     //   prevFrame_ ← 本帧（下次比较用），frame_ ← 上一帧的旧内存（下次渲染目标），
@@ -439,12 +505,12 @@ void NativeView::renderContentLocked(uint64_t seq)
     const int64_t t3a = nowNs();
     std::memcpy(spare_.data(), prevFrame_.data(), prevFrame_.size());
     const int64_t t3b = nowNs();
-    gl_.setContent(std::move(spare_), static_cast<int>(w), static_cast<int>(h), vp, seq, dx, dy, dw, dh);
+    gl_.setContent(std::move(spare_), static_cast<int>(w), static_cast<int>(h), vp, seq, std::move(rects), !sameVp);
     const int64_t t4 = nowNs();
     LOGI("[引擎重画] 绘制 %{public}.1f / 状态 %{public}.1f / 比较 %{public}.1f / 申请%{public}s %{public}.1f / 拷贝 %{public}.1f / "
-         "交接 %{public}.1f ms，脏区 %{public}dx%{public}d",
+         "交接 %{public}.1f ms，脏区 %{public}s%{public}zu 块 %{public}ld 像素",
          (t1 - t0) / 1e6, (t2 - t1) / 1e6, (t3 - t2) / 1e6, fresh ? "(新)" : "", (t3a - t3) / 1e6, (t3b - t3a) / 1e6,
-         (t4 - t3b) / 1e6, dw, dh);
+         (t4 - t3b) / 1e6, sameVp ? "" : "整帧 ", rectCount, dirtyArea);
     refreshPrediction();
 }
 
@@ -465,9 +531,9 @@ void NativeView::refreshPrediction()
             }
         }
         if (pinching_) {
-            vp.zoomAt(pinchCx_, pinchCy_, pinchScale_);
+            vp.zoomAt(pinchCx_ + pinchBaseDx_, pinchCy_ + pinchBaseDy_, pinchScale_ / std::max(pinchBaseScale_, 0.0001f));
         }
-        vp.panBy(gestureDx_, gestureDy_);
+        vp.panBy(gestureDx_ - pinchBaseDx_, gestureDy_ - pinchBaseDy_);
         liveVp_ = vp;
     }
     if (gpu_) {
@@ -486,6 +552,24 @@ std::string NativeView::hitNodeCached(float x, float y)
         }
     }
     return "";
+}
+
+bool NativeView::nearPortCached(float x, float y)
+{
+    std::lock_guard<std::mutex> lk(vpMu_);
+    float wx = 0, wy = 0;
+    liveVp_.toContent(x * scale_, y * scale_, wx, wy);
+    const float z = std::max(liveVp_.zoom, 0.01f);
+    // 与引擎同一阈值：连接点视图 14 逻辑像素，移动把手 20
+    if (hasHandle_ && std::hypot(wx - handleX_, wy - handleY_) <= 20 / z) {
+        return true;
+    }
+    for (const auto &p : ports_) {
+        if (std::hypot(wx - p.first, wy - p.second) <= 14 / z) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // ---------------- ArkTS 下发的命令 ----------------
@@ -509,6 +593,38 @@ void NativeView::interceptTool(const std::string &json)
     }
 }
 
+void NativeView::commitPinch(bool final)
+{
+    // 已提交到 (base) 的部分之外还剩：以 (中心 + 已提交平移) 缩放 scale / baseScale，再平移剩下的位移
+    const float zx = pinchCx_ + pinchBaseDx_, zy = pinchCy_ + pinchBaseDy_;
+    const float k = pinchScale_ / std::max(pinchBaseScale_, 0.0001f);
+    const float pdx = gestureDx_ - pinchBaseDx_, pdy = gestureDy_ - pinchBaseDy_;
+    const uint64_t zseq = nextSeq_++;
+    const uint64_t pseq = nextSeq_++;
+    char z[160], p[128];
+    std::snprintf(z, sizeof(z), "{\"cmd\":\"zoom_at\",\"x\":%.3f,\"y\":%.3f,\"factor\":%.5f}", zx, zy, k);
+    std::snprintf(p, sizeof(p), "{\"cmd\":\"pan_by\",\"dx\":%.3f,\"dy\":%.3f}", pdx, pdy);
+    {
+        std::lock_guard<std::mutex> lk(vpMu_);
+        vpOps_.push_back({zseq, true, zx, zy, k});
+        vpOps_.push_back({pseq, false, pdx, pdy, 0});
+    }
+    if (final) {
+        pinching_ = false;
+        pinchScale_ = 1;
+        pinchBaseScale_ = 1;
+        pinchBaseDx_ = pinchBaseDy_ = 0;
+        gestureDx_ = gestureDy_ = 0;
+    } else {
+        pinchBaseScale_ = pinchScale_;
+        pinchBaseDx_ = gestureDx_;
+        pinchBaseDy_ = gestureDy_;
+    }
+    lastPinchCommitNs_ = nowNs();
+    refreshPrediction();
+    enqueue({z, p}, true, pseq);
+}
+
 std::string NativeView::applySync(const std::string &json)
 {
     Json j;
@@ -527,30 +643,29 @@ std::string NativeView::applySync(const std::string &json)
             pinchScale_ = 1;
             pinchCx_ = cx;
             pinchCy_ = cy;
+            pinchBaseScale_ = 1;
+            pinchBaseDx_ = pinchBaseDy_ = 0;
             gestureDx_ = gestureDy_ = 0;
+            lastPinchCommitNs_ = nowNs();
             mode_ = Mode::None;
         } else if (phase == "update" && pinching_) {
             pinchScale_ = static_cast<float>(j.num("scale", 1));
             gestureDx_ = cx - pinchCx_;
             gestureDy_ = cy - pinchCy_;
-            refreshPrediction();
-        } else if ((phase == "end" || phase == "cancel") && pinching_) {
-            const uint64_t zseq = nextSeq_++;
-            const uint64_t pseq = nextSeq_++;
-            char z[160], p[128];
-            std::snprintf(z, sizeof(z), "{\"cmd\":\"zoom_at\",\"x\":%.3f,\"y\":%.3f,\"factor\":%.5f}", pinchCx_, pinchCy_,
-                          pinchScale_);
-            std::snprintf(p, sizeof(p), "{\"cmd\":\"pan_by\",\"dx\":%.3f,\"dy\":%.3f}", gestureDx_, gestureDy_);
+            // 捏合中途：引擎空闲且距上次提交 ≥ 150ms 就把已捏的部分交给引擎重画，
+            // 缩小时露出的空白、放大后的模糊不用等到松手才补上
+            bool idle = false;
             {
-                std::lock_guard<std::mutex> lk(vpMu_);
-                vpOps_.push_back({zseq, true, pinchCx_, pinchCy_, pinchScale_});
-                vpOps_.push_back({pseq, false, gestureDx_, gestureDy_, 0});
+                std::lock_guard<std::mutex> lk(jobMu_);
+                idle = jobs_.empty() && !busy_;
             }
-            pinching_ = false;
-            pinchScale_ = 1;
-            gestureDx_ = gestureDy_ = 0;
-            refreshPrediction();
-            enqueue({z, p}, true, pseq);
+            if (idle && nowNs() - lastPinchCommitNs_ >= 150000000LL) {
+                commitPinch(false);
+            } else {
+                refreshPrediction();
+            }
+        } else if ((phase == "end" || phase == "cancel") && pinching_) {
+            commitPinch(true);
         }
         return "{\"ok\":true}";
     }
@@ -736,7 +851,8 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
             downX_ = lastX_ = x;
             downY_ = lastY_ = y;
             emit("{\"event\":\"writing\",\"on\":true}");
-            if (!rubber && tool_.tool == "pen" && gpu_ && !inMinimap(x, y)) {
+            // 笔落在选中卡片的连接点上是拉线，交给引擎，不出墨
+            if (!rubber && tool_.tool == "pen" && gpu_ && !inMinimap(x, y) && !nearPortCached(x, y)) {
                 mode_ = Mode::Ink;
                 live_ = InkStroke();
                 const bool hl = tool_.brush == "highlighter";
@@ -872,8 +988,8 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
         downX_ = lastX_ = x;
         downY_ = lastY_ = y;
         const std::string hit = hitNodeCached(x, y);
-        if (!hit.empty() || inMinimap(x, y)) {
-            mode_ = Mode::Forward;  // 按在节点 / 缩略图上：交给引擎（选中、拖动换父节点、缩略图定位）
+        if (!hit.empty() || inMinimap(x, y) || nearPortCached(x, y)) {
+            mode_ = Mode::Forward;  // 按在卡片 / 连接点 / 移动把手 / 缩略图上：交给引擎（选中、拖动、拉线、定位）
             enqueue({pointerJson("down", ev.id, "finger", x, y, 0.5f, 0, 0, tMs, "")}, true, 0);
         } else {
             mode_ = Mode::Tap;
@@ -924,7 +1040,8 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
         if (!cancel && std::hypot(x - downX_, y - downY_) < 8) {
             const int64_t now = nowNs();
             const std::string hit = hitNodeCached(x, y);
-            if (!hit.empty() && now - lastTapNs_ < 350000000LL && std::hypot(x - lastTapX_, y - lastTapY_) < 24) {
+            if (!hit.empty() && hit.rfind("frame:", 0) != 0 && now - lastTapNs_ < 350000000LL &&
+                std::hypot(x - lastTapX_, y - lastTapY_) < 24) {
                 emit("{\"event\":\"edit\",\"node\":" + jsonQuote(hit) + "}");
                 lastTapNs_ = 0;
             } else {

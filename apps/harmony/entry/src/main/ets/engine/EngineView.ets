@@ -14,6 +14,10 @@ import { AppModel } from '../model/AppModel';
 import { NoteKind } from '../workspace/NoteMeta';
 import { Colors, Motion, Radius } from '../design/Tokens';
 import { InkToolbar } from '../design/InkToolbar';
+import { MapTool, MapToolbar } from '../design/MapToolbar';
+import { CardToolbar } from '../design/CardToolbar';
+import { CanvasState, NodeRectInfo, SelInfo } from './CanvasState';
+import { TOOL_HAND, TOOL_SELECT } from '../design/PenDock';
 import { Log } from '../common/Log';
 import { EngineSink } from './EngineSink';
 import { EngineCommands, MOD_ALT, MOD_CTRL, MOD_META, MOD_SHIFT } from './EngineCommands';
@@ -21,6 +25,7 @@ import { hasModifier } from '../layout/Shortcuts';
 import { DropHandler, DropItem, DropKind } from '../system/DropHandler';
 
 let viewSeq: number = 0;
+const TITLE_EDITOR_ID: string = 'motuTitleEditor';
 
 
 /** EngineSink 实现（ArkTS 不允许用对象字面量实现带方法的接口） */
@@ -49,18 +54,8 @@ class ViewEvent {
   on: boolean = false;
   node: string = '';
   gpu: boolean = false;
-}
-
-class SelState {
-  selection: string | null = null;
-  sel_rev: number = 0;
-  root: string = '';
-}
-
-class NodeRectInfo {
-  id: string = '';
-  title: string = '';
-  rect: number[] = [];
+  /** state 事件附带的引擎状态（原生层画完一帧时的快照） */
+  state?: CanvasState;
 }
 
 class AddResult {
@@ -98,18 +93,36 @@ export struct EngineView {
   @State private editY: number = 0;
   @State private editW: number = 160;
   @State private editH: number = 36;
+  /** 编辑的是连线标签（editNode 为连线 id）；容器标题的 editNode 为 "frame:<id>" */
+  @State private editLabel: boolean = false;
   @State private statsText: string = '';
-  // 导图浮动工具（右下，缩略图上方）
-  // 选中节点的操作气泡
-  @State private bubbleActive: boolean = false;
-  @State private bubbleNode: string = '';
-  @State private bubbleIsRoot: boolean = false;
-  @State private bubbleX: number = 0;
-  @State private bubbleY: number = 0;
-  /** 手指平移 / 捏合中：气泡先收起 */
+  // 卡片工具栏：当前选中（卡片 / 多选 / 连线 / 容器）与开关
+  @State private sel: SelInfo = new SelInfo();
+  @State private canUndo: boolean = false;
+  @State private canRedo: boolean = false;
+  /** 手指平移 / 捏合中：标题编辑框先隐去（不失焦），停下后挪到卡片新位置 */
   @State private panning: boolean = false;
-  private lastSelRev: number = -1;
-  private viewW: number = 800;
+  @State private gridOn: boolean = true;
+  @State private downstreamOn: boolean = false;
+  @State private annotationsOn: boolean = true;
+  /** 导图页的手写工具栏：默认折叠，点底部"笔"展开（手写页常显） */
+  @State private inkBarOpen: boolean = false;
+  /** 笔工具下选中了卡片又接着在空白处写：卡片工具栏先让给手写，选中变了再出来 */
+  @State private cardBarDismissed: boolean = false;
+  @State private canvasW: number = 800;
+  // 卡片内容（正文）面板
+  @State private bodySheet: boolean = false;
+  @State private bodyText: string = '';
+  private bodyNode: string = '';
+  private selKey: string = '';
+  /** 选中的最新位置（不放进 @State，免得拖动时每帧刷新工具栏） */
+  private selRect: number[] = [];
+  /** 最近一次引擎状态（平移结束等没有附带状态的时机用它） */
+  private lastState?: CanvasState;
+  private lastEditRev: number = 0;
+  private lastToastRev: number = 0;
+  /** 切到"选择"前用的笔刷槽，点"笔"时回到它 */
+  private lastPenTool: number = 0;
   private handle: number = 0;
   private viewId: string = '';
   private statsTimer: number = -1;
@@ -132,8 +145,12 @@ export struct EngineView {
   onNoteChanged(): void {
     // 同一个 EngineView 切到另一篇笔记：换引擎实例，XComponent / GPU 渲染线程复用
     this.editing = false;
-    this.bubbleActive = false;
-    this.lastSelRev = -1;
+    this.bodySheet = false;
+    this.lastEditRev = 0;
+    this.lastToastRev = 0;
+    this.selKey = '';
+    this.lastState = undefined;
+    this.sel = new SelInfo();
     this.closeEngine();
     this.openEngine();
   }
@@ -158,9 +175,10 @@ export struct EngineView {
     nativeEngine.setViewListener(this.viewId, (json: string) => this.onViewEvent(json));
     this.actions.registerEngine(this.noteId, new NativeSink(this.handle));
     if (this.isMap()) {
-      // 默认浏览；缩略图默认关（界面只保留底部一条工具）
-      // 画布上默认用笔写；手指平移 / 缩放 / 点选 / 拖节点，笔点一下节点即选中
-      this.actions.selectTool(0);
+      // 画布上默认用笔写（手写工具栏折叠）；手指平移 / 缩放 / 点选 / 拖卡片，笔点一下卡片即选中
+      this.lastPenTool = this.model.penTool < this.model.penSlots.length ? this.model.penTool : 0;
+      this.actions.selectTool(this.lastPenTool);
+      this.inkBarOpen = false;
       this.send(EngineCommands.setFingerInk(this.model.fingerInk));
       this.send(EngineCommands.setMinimap(false));
     }
@@ -190,16 +208,16 @@ export struct EngineView {
       return;
     }
     if (ev.event === 'state') {
-      this.refreshBubble();
+      this.refreshCanvasState(ev.state);
     } else if (ev.event === 'pan') {
       this.panning = ev.on;
       if (!ev.on) {
-        this.refreshBubble();
+        this.refreshCanvasState(undefined);
       }
     } else if (ev.event === 'writing') {
-      // 开始书写：气泡收起，直到再次点选节点（只在可见时改一次，不随每一笔闪动）
-      if (ev.on && this.bubbleActive) {
-        this.bubbleActive = false;
+      // 笔工具下开始在空白处写：卡片工具栏让回手写（直到再选中别的）
+      if (ev.on && this.mapTool() === MapTool.Pen && this.sel.kind !== 'none') {
+        this.cardBarDismissed = true;
       }
     } else if (ev.event === 'edit') {
       this.beginEdit(ev.node);
@@ -222,8 +240,9 @@ export struct EngineView {
     }
   }
 
-  // ---------------- 节点标题编辑 ----------------
+  // ---------------- 卡片标题 / 容器标题 / 连线标签编辑 ----------------
 
+  /** 卡片或容器（"frame:<id>"）标题；标题为空的新卡片编辑框留空、占位提示 */
   private beginEdit(nodeId: string, fresh: boolean = false): void {
     if (this.handle === 0 || nodeId.length === 0) {
       return;
@@ -237,28 +256,63 @@ export struct EngineView {
       if (r.rect.length < 4) {
         return;
       }
+      const blank: boolean = fresh || r.title.length === 0;
       this.editNode = r.id;
-      this.editText = fresh ? '' : r.title;
-      this.editPlaceholder = fresh ? r.title : '';
+      this.editLabel = false;
+      this.editText = blank ? '' : r.title;
+      this.editPlaceholder = blank ? (r.title.length > 0 ? r.title : '输入标题') : '';
+      // 编辑框正好盖在卡片（容器为标题栏）上，之后随状态跟着卡片走（followEditor）
       this.editX = r.rect[0];
       this.editY = r.rect[1];
-      this.editW = Math.max(r.rect[2] + 24, 160);
+      this.editW = Math.max(r.rect[2], 160);
       this.editH = Math.max(r.rect[3], 36);
-      this.getUIContext().animateTo({ duration: Motion.fastMs, curve: Motion.fast() }, () => {
-        this.editing = true;
-      });
+      this.showEditor();
     } catch (e) {
       Log.w(`nodeRect 解析失败 ${raw}`);
     }
+  }
+
+  /** 连线标签：编辑框放在曲线中点 */
+  private beginLabelEdit(): void {
+    if (this.sel.kind !== 'link' || this.selRect.length < 2) {
+      return;
+    }
+    this.editNode = this.sel.id;
+    this.editLabel = true;
+    this.editText = this.sel.label;
+    this.editPlaceholder = this.sel.label.length > 0 ? '' : '输入标签';
+    this.editW = 200;
+    this.editH = 36;
+    this.editX = this.selRect[0] - this.editW / 2;
+    this.editY = this.selRect[1] - this.editH / 2;
+    this.showEditor();
+  }
+
+  private showEditor(): void {
+    this.getUIContext().animateTo({ duration: Motion.fastMs, curve: Motion.fast() }, () => {
+      this.editing = true;
+    });
+    // defaultFocus 只在页面首次渲染时生效：编辑框挂上树后主动要焦点，弹出就能直接输入（不用再点一下）
+    setTimeout(() => {
+      try {
+        this.getUIContext().getFocusController().requestFocus(TITLE_EDITOR_ID);
+      } catch (e) {
+        Log.w('标题编辑框获取焦点失败');
+      }
+    }, 30);
   }
 
   private commitEdit(): void {
     if (!this.editing) {
       return;
     }
-    const title: string = this.editText.trim();
-    if (title.length > 0) {
-      nativeEngine.applyCommand(this.handle, EngineCommands.setTitle(this.editNode, title));
+    const text: string = this.editText.trim();
+    if (this.editLabel) {
+      this.send(EngineCommands.setLinkLabel(this.editNode, text));  // 空串 = 去掉标签
+    } else if (text.length > 0 && this.editNode.startsWith('frame:')) {
+      this.send(EngineCommands.setFrameTitle(this.editNode.substring('frame:'.length), text));
+    } else if (text.length > 0) {
+      this.send(EngineCommands.setTitle(this.editNode, text));
     }
     this.editing = false;
   }
@@ -314,19 +368,16 @@ export struct EngineView {
     return true;
   }
 
+  /** F2：编辑当前选中的卡片标题 / 容器标题 / 连线标签 */
   private editSelection(): void {
-    try {
-      const st: Record<string, Object> = JSON.parse(nativeEngine.getStateJson(this.handle)) as Record<string, Object>;
-      const sel: Object | undefined = st['selection'];
-      if (sel !== undefined && sel !== null) {
-        this.beginEdit(sel.toString());
-      }
-    } catch (e) {
-      Log.w('读取选中节点失败');
+    if (this.sel.kind === 'card') {
+      this.beginEdit(this.sel.id);
+    } else if (this.sel.kind === 'frame') {
+      this.beginEdit(`frame:${this.sel.id}`);
+    } else if (this.sel.kind === 'link') {
+      this.beginLabelEdit();
     }
   }
-
-  // ---------------- 导图浮动工具 ----------------
 
   private send(json: string): string {
     if (this.handle === 0) {
@@ -335,8 +386,33 @@ export struct EngineView {
     return nativeEngine.applyCommand(this.handle, json);
   }
 
-  private addChildAndEdit(): void {
-    const result: string = this.send(EngineCommands.addChild('$selection', '新主题'));
+  // ---------------- 底部工具条（选择 · 卡片 · 容器 · 笔 · 更多） ----------------
+
+  private mapTool(): MapTool {
+    return this.model.penTool === TOOL_SELECT || this.model.penTool === TOOL_HAND ? MapTool.Select : MapTool.Pen;
+  }
+
+  private chooseSelect(): void {
+    if (this.model.penTool < this.model.penSlots.length) {
+      this.lastPenTool = this.model.penTool;
+    }
+    this.actions?.selectTool(TOOL_SELECT);
+    this.inkBarOpen = false;
+  }
+
+  /** 已经在用笔：展开 / 折叠手写工具栏；否则切回上次的笔并展开 */
+  private choosePen(): void {
+    if (this.mapTool() === MapTool.Pen) {
+      this.inkBarOpen = !this.inkBarOpen;
+      return;
+    }
+    this.actions?.selectTool(this.lastPenTool);
+    this.inkBarOpen = true;
+  }
+
+  /** 视口中央新建卡片，直接进入标题编辑 */
+  private addCardAndEdit(): void {
+    const result: string = this.send(EngineCommands.addCard(''));
     try {
       const r: AddResult = JSON.parse(result) as AddResult;
       if (r.ok && r.node !== undefined && r.node.length > 0) {
@@ -347,8 +423,14 @@ export struct EngineView {
     }
   }
 
-  private addSiblingAndEdit(): void {
-    const result: string = this.send(EngineCommands.addSibling('$selection', '新主题'));
+  /** 卡片工具栏的新建：child / sibling 以选中卡片为准，新建后直接编辑标题 */
+  private addAndEdit(kind: string): void {
+    if (kind === 'card') {
+      this.addCardAndEdit();
+      return;
+    }
+    const result: string = this.send(kind === 'child' ? EngineCommands.addChild('$selection', '') :
+    EngineCommands.addSibling('$selection', ''));
     try {
       const r: AddResult = JSON.parse(result) as AddResult;
       if (r.ok && r.node !== undefined && r.node.length > 0) {
@@ -359,95 +441,179 @@ export struct EngineView {
     }
   }
 
-  // ---------------- 选中节点的操作气泡 ----------------
+  // ---------------- 引擎状态 ----------------
 
-  /** 引擎每次出新帧都会发 state 事件：用户点选节点（sel_rev 变化）时弹出气泡，其余时候只跟着节点挪位置 */
-  private refreshBubble(): void {
+  /**
+   * 原生层每画完一帧都随 state 事件带来状态（不再调 getStateJson：它要拿引擎锁，会让 UI 线程等工作线程，拖慢触摸）。
+   * 这里刷新卡片工具栏的选中，处理引擎发起的编辑请求（拉线建卡、双击空白建卡、再点已选中的卡片）和提示；
+   * 标题编辑框跟着卡片走（拖把手移动、平移缩放之后都贴在卡片上）。
+   */
+  private refreshCanvasState(incoming: CanvasState | undefined): void {
     if (this.handle === 0 || !this.isMap()) {
       return;
     }
-    let st: SelState;
-    try {
-      st = JSON.parse(nativeEngine.getStateJson(this.handle)) as SelState;
-    } catch (e) {
+    if (incoming !== undefined && incoming !== null) {
+      this.lastState = incoming;
+    }
+    const st: CanvasState | undefined = this.lastState;
+    if (st === undefined) {
       return;
     }
-    const sel: string = st.selection === null || st.selection === undefined ? '' : st.selection;
-    if (st.sel_rev !== this.lastSelRev) {
-      this.lastSelRev = st.sel_rev;
-      this.bubbleActive = sel.length > 0;
-    }
-    if (sel.length === 0) {
-      this.bubbleActive = false;
-    }
-    if (!this.bubbleActive) {
-      return;
-    }
-    this.bubbleNode = sel;
-    this.bubbleIsRoot = st.root === sel;
-    try {
-      const r: NodeRectInfo = JSON.parse(nativeEngine.nodeRect(this.handle, sel)) as NodeRectInfo;
-      if (r.rect.length >= 4) {
-        const w: number = this.bubbleIsRoot ? 180 : 270;
-        this.bubbleX = Math.max(8, Math.min(this.viewW - w - 8, r.rect[0] + r.rect[2] / 2 - w / 2));
-        this.bubbleY = r.rect[1] > 64 ? r.rect[1] - 58 : r.rect[1] + r.rect[3] + 10;
+    this.gridOn = st.grid !== false;
+    this.downstreamOn = st.downstream === true;
+    this.annotationsOn = st.annotations !== false;
+    this.canUndo = st.can_undo === true;
+    this.canRedo = st.can_redo === true;
+    if (st.toast !== undefined && st.toast.rev !== this.lastToastRev) {
+      this.lastToastRev = st.toast.rev;
+      if (st.toast.text.length > 0) {
+        this.actions?.showToast(st.toast.text);
       }
-    } catch (e) {
-      this.bubbleActive = false;
+    }
+    const s: SelInfo = st.sel !== undefined ? st.sel : new SelInfo();
+    const key: string = `${s.kind}|${s.id}|${s.count}|${s.color}|${s.density}|${s.collapsed}|${s.has_children}|` +
+      `${s.link_kind}|${s.arrow}|${s.label}|${s.frame_title}|${s.body}`;
+    // 只有内容变了才换 @State（拖动时每帧都来 state，不必每帧刷新工具栏）
+    if (key !== this.selKey) {
+      if (s.kind !== this.sel.kind || s.id !== this.sel.id) {
+        this.cardBarDismissed = false;
+      }
+      this.selKey = key;
+      this.sel = s;
+    }
+    this.selRect = s.rect;
+    if (st.edit_req !== undefined && st.edit_req.rev !== this.lastEditRev) {
+      this.lastEditRev = st.edit_req.rev;
+      this.beginEdit(st.edit_req.id);
+    } else if (this.editing) {
+      this.followEditor(st);
+    }
+  }
+
+  /** 编辑框贴着正在编辑的卡片 / 容器标题栏 / 连线中点 */
+  private followEditor(st: CanvasState): void {
+    if (this.editLabel) {
+      if (this.selRect.length >= 2) {
+        this.editX = this.selRect[0] - this.editW / 2;
+        this.editY = this.selRect[1] - this.editH / 2;
+      }
+      return;
+    }
+    if (st.nodes === undefined) {
+      return;
+    }
+    for (const n of st.nodes) {
+      if (n.id === this.editNode && n.rect.length >= 4) {
+        this.editX = n.rect[0];
+        this.editY = n.rect[1];
+        this.editH = Math.max(n.rect[3], 36);
+        return;
+      }
+    }
+  }
+
+  // ---------------- 卡片内容（正文）面板 ----------------
+
+  private openBody(): void {
+    this.bodyNode = this.sel.id;
+    this.bodyText = this.sel.body;
+    this.bodySheet = true;
+  }
+
+  private commitBody(): void {
+    this.bodySheet = false;
+    if (this.bodyNode.length > 0) {
+      this.send(EngineCommands.setCardBody(this.bodyNode, this.bodyText.trim()));
+      this.bodyNode = '';
     }
   }
 
   @Builder
-  bubbleButton(icon: Resource, onTap: () => void) {
-    Button({ type: ButtonType.Circle, stateEffect: true }) {
-      SymbolGlyph(icon)
-        .fontSize(20)
-        .fontColor([Colors.textPrimary])
-    }
-    .width(40)
-    .height(40)
-    .backgroundColor(Color.Transparent)
-    .onClick(onTap)
-  }
-
-  /** 子主题 / 同级 / 编辑 / 折叠 / 删除（中心主题没有同级和删除） */
-  @Builder
-  nodeBubble() {
-    Row({ space: 4 }) {
-      this.bubbleButton($r('sys.symbol.plus'), () => this.addChildAndEdit())
-      if (!this.bubbleIsRoot) {
-        this.bubbleButton($r('sys.symbol.plus_circle'), () => this.addSiblingAndEdit())
-      }
-      this.bubbleButton($r('sys.symbol.square_and_pencil'), () => this.beginEdit(this.bubbleNode))
-      this.bubbleButton($r('sys.symbol.chevron_up_circle'), () => {
-        this.send(EngineCommands.toggleCollapsed(this.bubbleNode));
-      })
-      if (!this.bubbleIsRoot) {
-        this.bubbleButton($r('sys.symbol.trash'), () => {
-          this.bubbleActive = false;
-          this.send(EngineCommands.deleteNode(this.bubbleNode));
+  bodySheetContent() {
+    Column() {
+      TextArea({ text: this.bodyText, placeholder: '写在卡片标题下面的内容' })
+        .width('100%')
+        .height(220)
+        .fontSize(15)
+        .onChange((v: string) => {
+          this.bodyText = v;
         })
-      }
     }
-    .height(48)
-    .padding({ left: 6, right: 6 })
-    .borderRadius(24)
-    .backgroundColor(Colors.bgContent)
-    .shadow(ShadowStyle.OUTER_FLOATING_SM)
-    .position({ x: this.bubbleX, y: this.bubbleY })
-    .transition(TransitionEffect.OPACITY.animation({ duration: 120, curve: Curve.EaseOut }))
+    .padding({ left: 16, right: 16, top: 8, bottom: 16 })
   }
 
-  /** 底部手写工具栏（Pen Kit 同款形式），外层整行只负责定位、不拦截触摸 */
+  /**
+   * 手写工具栏（Pen Kit 同款形式）。自身居中定位（left 50% 再左移半个自身宽），不用整行透明包裹：
+   * 透明包裹会让点工具栏的触摸同时落到下面的画布上（真机：点“下游”前选中先被画布取消了）。
+   */
   @Builder
   inkToolbar() {
-    Row() {
-      InkToolbar({ actions: this.actions, onFit: () => this.send(EngineCommands.fit(0, 0)) })
+    InkToolbar({ actions: this.actions, onFit: () => this.send(EngineCommands.fit(0, 0)) })
+      .position({ left: '50%', bottom: this.isMap() ? 12 : 16 + this.model.safeBottom })
+      .translate({ x: '-50%' })
+      .transition(TransitionEffect.OPACITY.animation({ duration: Motion.fastMs, curve: Curve.EaseOut }))
+  }
+
+  /** 选择工具下常显；笔工具下选中了卡片 / 连线 / 容器时代替手写工具栏（手写栏自动折起） */
+  private showCardBar(): boolean {
+    return this.mapTool() === MapTool.Select || (this.sel.kind !== 'none' && !this.cardBarDismissed);
+  }
+
+  /** 卡片工具栏（与手写工具栏同一位置、同一形式；定位方式同 inkToolbar） */
+  @Builder
+  cardToolbar() {
+    CardToolbar({
+      sel: this.sel,
+      gridOn: this.gridOn,
+      downstreamOn: this.downstreamOn,
+      canUndo: this.canUndo,
+      canRedo: this.canRedo,
+      maxWidth: Math.min(this.canvasW - 24, 760),
+      send: (json: string) => {
+        this.send(json);
+      },
+      onUndo: () => this.actions?.undo(),
+      onRedo: () => this.actions?.redo(),
+      onAdd: (kind: string) => this.addAndEdit(kind),
+      onEdit: () => this.editSelection(),
+      onBody: () => this.openBody(),
+      onFit: () => {
+        this.send(EngineCommands.fit(0, 0));
+      }
+    })
+      .position({ left: '50%', bottom: 12 })
+      .translate({ x: '-50%' })
+      .transition(TransitionEffect.OPACITY.animation({ duration: Motion.fastMs, curve: Curve.EaseOut }))
+  }
+
+  @Builder
+  mapToolbar() {
+    Column() {
+      MapToolbar({
+        tool: this.mapTool(),
+        annotations: this.annotationsOn,
+        grid: this.gridOn,
+        onSelect: () => this.chooseSelect(),
+        onAddCard: () => this.addCardAndEdit(),
+        onAddFrame: () => {
+          this.send(EngineCommands.addFrame());
+        },
+        onPen: () => this.choosePen(),
+        onTidy: () => {
+          this.send(EngineCommands.tidy());
+        },
+        onAnnotations: (on: boolean) => {
+          this.send(EngineCommands.setAnnotations(on));
+        },
+        onGrid: (on: boolean) => {
+          this.send(EngineCommands.setGrid(on));
+        },
+        onExport: () => this.actions?.showToast('导出：下一版接入（OPML / PNG）')
+      })
     }
     .width('100%')
-    .justifyContent(FlexAlign.Center)
-    .position({ left: 0, bottom: 16 + this.model.safeBottom })
-    .hitTestBehavior(HitTestMode.Transparent)
+    .padding({ bottom: this.model.safeBottom })
+    .backgroundColor($r('sys.color.ohos_id_color_toolbar_bg'))
   }
 
   // ---------------- 跨应用拖入（UDMF） ----------------
@@ -499,7 +665,7 @@ export struct EngineView {
           .width('100%')
           .height('100%')
           .onAreaChange((o: Area, n: Area) => {
-            this.viewW = Number(n.width);
+            this.canvasW = Number(n.width);
           })
           .focusable(true)
           .defaultFocus(true)
@@ -524,7 +690,7 @@ export struct EngineView {
               .onActionEnd(() => {
                 nativeEngine.applyCommand(this.handle, EngineCommands.gesture('pinch', 'end', 0, 0, 1, 0, 0));
                 this.panning = false;
-                this.refreshBubble();
+                this.refreshCanvasState(undefined);
               })
               .onActionCancel(() => {
                 nativeEngine.applyCommand(this.handle, EngineCommands.gesture('pinch', 'cancel', 0, 0, 1, 0, 0));
@@ -538,18 +704,21 @@ export struct EngineView {
       }
 
       if (this.editing) {
+        // 就地编辑：正好盖在卡片上（同样的圆角、文字位置），跟着卡片移动；平移 / 缩放中先隐去（保持焦点）
         TextInput({ text: this.editText, placeholder: this.editPlaceholder })
+          .id(TITLE_EDITOR_ID)
           .selectAll(this.editPlaceholder.length === 0)
-          .position({ x: this.editX - 4, y: this.editY })
+          .position({ x: this.editX, y: this.editY })
           .width(this.editW)
           .height(this.editH)
+          .padding({ left: 14, right: 10 })
           .fontSize(15)
           .fontColor(Colors.textPrimary)
           .caretColor(Colors.accent)
           .backgroundColor(Colors.bgContent)
-          .borderRadius(Radius.md)
-          .border({ width: 2, color: Colors.accent, radius: Radius.md })
-          .shadow({ radius: 8, color: Colors.shadowPop, offsetX: 0, offsetY: 4 })
+          .borderRadius(10)
+          .border({ width: 1.5, color: Colors.accent, radius: 10 })
+          .opacity(this.panning ? 0 : 1)
           .defaultFocus(true)
           .enterKeyType(EnterKeyType.Done)
           .onChange((v: string) => {
@@ -557,15 +726,14 @@ export struct EngineView {
           })
           .onSubmit(() => this.commitEdit())
           .onBlur(() => this.commitEdit())
-          .transition(TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.96, y: 0.96 }))
-            .animation({ duration: Motion.fastMs, curve: Curve.EaseOut }))
+          .transition(TransitionEffect.OPACITY.animation({ duration: Motion.fastMs, curve: Curve.EaseOut }))
       }
 
-      if (!this.preview && this.isMap() && this.bubbleActive && !this.panning && !this.editing) {
-        this.nodeBubble()
-      }
-
-      if (!this.preview && (this.isMap() || this.kind === NoteKind.Ink)) {
+      if (!this.preview && this.kind === NoteKind.Ink) {
+        this.inkToolbar()
+      } else if (!this.preview && this.isMap() && this.showCardBar()) {
+        this.cardToolbar()
+      } else if (!this.preview && this.isMap() && this.inkBarOpen && this.mapTool() === MapTool.Pen) {
         this.inkToolbar()
       }
 
@@ -583,11 +751,19 @@ export struct EngineView {
     .width('100%')
     .layoutWeight(1)
     .backgroundColor(Colors.bgMap)
+    .bindSheet(this.bodySheet, this.bodySheetContent(), {
+      height: SheetSize.MEDIUM,
+      title: { title: '卡片内容' },
+      onDisappear: () => this.commitBody()
+    })
   }
 
   build() {
     Column() {
       this.canvasArea()
+      if (!this.preview && this.isMap()) {
+        this.mapToolbar()
+      }
     }
     .width('100%')
     .height('100%')

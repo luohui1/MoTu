@@ -185,24 +185,33 @@ void GlRenderer::resize(int width, int height)
 }
 
 void GlRenderer::setContent(std::vector<uint8_t> &&pixels, int w, int h, const Viewport &vp, uint64_t includedSeq,
-                            int dx, int dy, int dw, int dh)
+                            std::vector<DirtyRect> &&dirty, bool full)
 {
     {
         std::lock_guard<std::mutex> lk(mu_);
+        if (contentNew_) {
+            // 上一帧还没被渲染线程取走：它的脏区相对的是渲染线程手里那一帧，并进来，不能丢（丢了会留残影）
+            incoming_.full = incoming_.full || full || incoming_.w != w || incoming_.h != h;
+            if (incoming_.full) {
+                incoming_.rects.clear();
+            } else {
+                incoming_.rects.insert(incoming_.rects.end(), dirty.begin(), dirty.end());
+            }
+        } else {
+            incoming_.full = full;
+            incoming_.rects = std::move(dirty);
+        }
         incoming_.pixels.swap(pixels);
-        // 调用方拿回一块可复用的整帧缓冲（上一份还没被取走就是它，否则用上传完回收的那块），
-        // 避免每次重新申请 18MB（真机实测申请 + 清零约 200ms，是导图卡顿的主因）
-        if (pixels.empty() && !recycled_.empty()) {
-            pixels.swap(recycled_);
+        // 调用方拿回一块可复用的整帧缓冲（上一份还没被取走就是它，否则从池里拿），
+        // 避免重新申请 18MB（真机实测申请 + 清零 200–350ms，是导图卡顿的主因）
+        if (pixels.empty() && !pool_.empty()) {
+            pixels.swap(pool_.back());
+            pool_.pop_back();
         }
         incoming_.w = w;
         incoming_.h = h;
         incoming_.vp = vp;
         incoming_.seq = includedSeq;
-        incoming_.dx = dx;
-        incoming_.dy = dy;
-        incoming_.dw = dw;
-        incoming_.dh = dh;
         contentNew_ = true;
         dirty_ = true;
     }
@@ -211,6 +220,7 @@ void GlRenderer::setContent(std::vector<uint8_t> &&pixels, int w, int h, const V
 
 namespace {
 constexpr int kChunkRows = 160;  // 每帧最多上传的行数（2800 宽约 1.8MB，实测约 5ms）
+constexpr size_t kMaxQueue = 96;  // 脏区队列太长就并成一个包围框
 }
 
 void GlRenderer::recycle(std::vector<uint8_t> &buf)
@@ -219,8 +229,9 @@ void GlRenderer::recycle(std::vector<uint8_t> &buf)
         return;
     }
     std::lock_guard<std::mutex> lk(mu_);
-    if (recycled_.size() < buf.size()) {
-        recycled_.swap(buf);
+    if (pool_.size() < 3) {
+        pool_.emplace_back();
+        pool_.back().swap(buf);
     }
     buf.clear();
 }
@@ -232,34 +243,15 @@ bool GlRenderer::processUpload()
     {
         std::lock_guard<std::mutex> lk(mu_);
         if (contentNew_) {
-            in.pixels.swap(incoming_.pixels);
-            in.w = incoming_.w;
-            in.h = incoming_.h;
-            in.vp = incoming_.vp;
-            in.seq = incoming_.seq;
-            in.dx = incoming_.dx;
-            in.dy = incoming_.dy;
-            in.dw = incoming_.dw;
-            in.dh = incoming_.dh;
+            in = std::move(incoming_);
+            incoming_ = Upload();
             contentNew_ = false;
             fresh = true;
         }
     }
-    auto finish = [this](const Viewport &vp, uint64_t seq) {
-        std::lock_guard<std::mutex> lk(mu_);
-        contentVp_ = vp;
-        hasContent_ = true;
-        includedSeq_ = seq;
-        while (!pending_.empty() && pending_.front().seq <= seq) {
-            pending_.pop_front();
-        }
-    };
     const int64_t u0 = nowNs();
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     if (fresh) {
-        const bool sameVp = hasContent_ && in.vp.zoom == contentVp_.zoom && in.vp.panX == contentVp_.panX &&
-                            in.vp.panY == contentVp_.panY;
-        const bool small = in.dw * in.dh <= in.w * in.h / 4;
         if (!hasContent_ || texW_ != in.w || texH_ != in.h) {
             // 第一帧 / 尺寸变了：直接整帧（只发生一次）
             glBindTexture(GL_TEXTURE_2D, tex_[front_]);
@@ -267,49 +259,104 @@ bool GlRenderer::processUpload()
             texW_ = in.w;
             texH_ = in.h;
             chunking_ = false;
-            finish(in.vp, in.seq);
-            recycle(in.pixels);
-        } else if (!chunking_ && sameVp && small) {
-            // 只传脏区（落笔、改节点等局部变化）
-            if (in.dw > 0 && in.dh > 0) {
-                glBindTexture(GL_TEXTURE_2D, tex_[front_]);
-                glPixelStorei(GL_UNPACK_ROW_LENGTH, in.w);
-                glPixelStorei(GL_UNPACK_SKIP_PIXELS, in.dx);
-                glPixelStorei(GL_UNPACK_SKIP_ROWS, in.dy);
-                glTexSubImage2D(GL_TEXTURE_2D, 0, in.dx, in.dy, in.dw, in.dh, GL_RGBA, GL_UNSIGNED_BYTE, in.pixels.data());
-                glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-                glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
-                glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
-            }
-            finish(in.vp, in.seq);
-            recycle(in.pixels);
-        } else {
-            // 视口变了 / 大面积变化：分批传进后备纹理（期间继续显示旧纹理 + GPU 变换）
-            recycle(chunk_.pixels);
-            chunk_ = std::move(in);
+            queue_.clear();
+            recycle(cur_.pixels);
+            cur_ = std::move(in);
+            std::lock_guard<std::mutex> lk(mu_);
+            contentVp_ = cur_.vp;
+            hasContent_ = true;
+        } else if (in.full) {
+            // 视口变了：分批传进后备纹理（期间继续显示旧纹理 + GPU 变换），排着的脏区作废
+            recycle(cur_.pixels);
+            cur_ = std::move(in);
             chunking_ = true;
             chunkRow_ = 0;
+            queue_.clear();
+        } else {
+            // 同一视口的局部变化：换成最新像素，脏区排队（分批上传期间，还没传到的行会直接从新像素传，不用排）
+            std::vector<DirtyRect> rects = std::move(in.rects);
+            recycle(cur_.pixels);
+            cur_ = std::move(in);
+            for (const auto &r : rects) {
+                if (!chunking_) {
+                    queue_.push_back(r);
+                } else if (r.y < chunkRow_) {
+                    queue_.push_back({r.x, r.y, r.w, std::min(r.h, chunkRow_ - r.y)});
+                }
+            }
+            if (queue_.size() > kMaxQueue) {
+                int x0 = cur_.w, y0 = cur_.h, x1 = 0, y1 = 0;
+                for (const auto &r : queue_) {
+                    x0 = std::min(x0, r.x);
+                    y0 = std::min(y0, r.y);
+                    x1 = std::max(x1, r.x + r.w);
+                    y1 = std::max(y1, r.y + r.h);
+                }
+                queue_.clear();
+                queue_.push_back({x0, y0, x1 - x0, y1 - y0});
+            }
         }
+        settled_ = false;
     }
     if (chunking_) {
         const int back = 1 - front_;
         glBindTexture(GL_TEXTURE_2D, tex_[back]);
-        if (backW_ != chunk_.w || backH_ != chunk_.h) {
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, chunk_.w, chunk_.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-            backW_ = chunk_.w;
-            backH_ = chunk_.h;
+        if (backW_ != cur_.w || backH_ != cur_.h) {
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, cur_.w, cur_.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            backW_ = cur_.w;
+            backH_ = cur_.h;
         }
-        const int rows = std::min(kChunkRows, chunk_.h - chunkRow_);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, chunkRow_, chunk_.w, rows, GL_RGBA, GL_UNSIGNED_BYTE,
-                        chunk_.pixels.data() + static_cast<size_t>(chunkRow_) * chunk_.w * 4);
+        const int rows = std::min(kChunkRows, cur_.h - chunkRow_);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, chunkRow_, cur_.w, rows, GL_RGBA, GL_UNSIGNED_BYTE,
+                        cur_.pixels.data() + static_cast<size_t>(chunkRow_) * cur_.w * 4);
         chunkRow_ += rows;
-        if (chunkRow_ >= chunk_.h) {
+        if (chunkRow_ >= cur_.h) {
             front_ = back;
             std::swap(texW_, backW_);
             std::swap(texH_, backH_);
             chunking_ = false;
-            finish(chunk_.vp, chunk_.seq);
-            recycle(chunk_.pixels);
+            std::lock_guard<std::mutex> lk(mu_);
+            contentVp_ = cur_.vp;  // 切换的这一帧起按新视口变换（排着的脏区同视口，下面接着传）
+        }
+    } else if (!queue_.empty()) {
+        // 按预算传脏区，一律取最新像素；大块按行拆开，剩下的下一 vsync 接着传
+        long budget = static_cast<long>(kChunkRows) * cur_.w;
+        glBindTexture(GL_TEXTURE_2D, tex_[front_]);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, cur_.w);
+        while (!queue_.empty() && budget > 0) {
+            DirtyRect r = queue_.front();
+            const int x0 = std::max(0, r.x), y0 = std::max(0, r.y);
+            const int x1 = std::min(cur_.w, r.x + r.w), y1 = std::min(cur_.h, r.y + r.h);
+            if (x1 <= x0 || y1 <= y0) {
+                queue_.pop_front();
+                continue;
+            }
+            const int w = x1 - x0;
+            int rows = y1 - y0;
+            if (static_cast<long>(w) * rows > budget) {
+                rows = static_cast<int>(std::max(1L, budget / w));
+            }
+            glPixelStorei(GL_UNPACK_SKIP_PIXELS, x0);
+            glPixelStorei(GL_UNPACK_SKIP_ROWS, y0);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, x0, y0, w, rows, GL_RGBA, GL_UNSIGNED_BYTE, cur_.pixels.data());
+            budget -= static_cast<long>(w) * rows;
+            if (y0 + rows >= y1) {
+                queue_.pop_front();
+            } else {
+                queue_.front() = {x0, y0 + rows, w, y1 - y0 - rows};
+            }
+        }
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+        glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+        glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+    }
+    if (!settled_ && !chunking_ && queue_.empty()) {
+        // 这一帧已完整上屏：它包含的待提交笔迹交给内容层，GPU 不再单独画
+        settled_ = true;
+        std::lock_guard<std::mutex> lk(mu_);
+        includedSeq_ = cur_.seq;
+        while (!pending_.empty() && pending_.front().seq <= cur_.seq) {
+            pending_.pop_front();
         }
     }
     const double ms = (nowNs() - u0) / 1e6;
@@ -317,7 +364,7 @@ bool GlRenderer::processUpload()
         std::lock_guard<std::mutex> lk(statMu_);
         statUploadMax_ = std::max(statUploadMax_, ms);
     }
-    return chunking_;
+    return chunking_ || !queue_.empty();
 }
 
 void GlRenderer::setView(const Viewport &vp)
@@ -492,6 +539,7 @@ void GlRenderer::destroyGl()
     display_ = surface_ = context_ = nullptr;
     texW_ = texH_ = backW_ = backH_ = 0;
     chunking_ = false;
+    queue_.clear();
 }
 
 void GlRenderer::loop(OHNativeWindow *window)

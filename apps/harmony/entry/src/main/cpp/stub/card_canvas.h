@@ -1,0 +1,188 @@
+// Visio 式卡片画布（文档/05-导图交互设计.md）：卡片自由摆放，连线从卡片四边连接点手动拉出，只有三次贝塞尔曲线；
+// 层级线（实线，参与折叠 / 大纲 / 导出）与关系线（虚线）；没有强制根节点；整洁靠 8px 网格吸附、智能参考线、
+// 对齐工具和“整理选中”（向右逻辑图，一个动作，不是默认状态）；容器 Frame。树关系只由层级线推导，卡片没有 parentId。
+// 本模块只管卡片 / 连线 / 容器（数据、命中、交互、命令、绘制、序列化）；批注墨迹、纸张、主题、撤销在 stub_engine.cpp。
+#ifndef MOTU_STUB_CARD_CANVAS_H
+#define MOTU_STUB_CARD_CANVAS_H
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "common/mini_json.h"
+#include "stub/raster.h"
+
+namespace motu {
+
+struct Card {
+    std::string id;
+    std::string title;
+    std::string body;       // 正文第一块（摘要文字）；“卡片”密度下显示一行
+    std::string color;      // 语义色名（主题 branchColors 的键）
+    std::string frame;      // 所属容器
+    float x = 0, y = 0;     // 左上角（内容坐标）
+    float w = 0;            // 0 = 按标题自动（120–360）
+    int density = 1;        // 0 胶囊（只标题）| 1 卡片（标题 + 第一块内容）
+    bool collapsed = false; // 折叠层级下游
+};
+
+struct Link {
+    std::string id, from, to;
+    std::string kind = "tree";   // tree 层级线 | rel 关系线
+    std::string arrow = "none";  // none | to | both（关系线默认 to）
+    std::string label;
+};
+
+struct Frame {
+    std::string id, title, color;
+    float x = 0, y = 0, w = 480, h = 320;
+};
+
+/** 进撤销快照的部分 */
+struct CardDoc {
+    std::vector<Card> cards;
+    std::vector<Link> links;
+    std::vector<Frame> frames;
+    int nextId = 1;
+};
+
+struct CRect {
+    float x = 0, y = 0, w = 0, h = 0;
+    float r() const { return x + w; }
+    float b() const { return y + h; }
+    float cx() const { return x + w / 2; }
+    float cy() const { return y + h / 2; }
+    bool hit(float px, float py, float m = 0) const { return px >= x - m && px <= x + w + m && py >= y - m && py <= y + h + m; }
+};
+
+/** 屏幕像素 = (内容 * zoom + pan) * scale；viewW / viewH 为逻辑像素 */
+struct CView {
+    float zoom = 1, panX = 0, panY = 0, scale = 1, viewW = 0, viewH = 0;
+};
+
+struct CardTheme {
+    bool dark = false;
+    Rgba cardFill, cardText, subText, line, accent, relLine;
+    std::vector<std::pair<std::string, Rgba>> colors;  // 八个语义色
+};
+
+/** 系统字体画单行文字（鸿蒙上 Native Drawing Typography）；返回 false 时由画布画文字条兜底 */
+using TextFn = std::function<bool(const std::string &text, float x, float yCenter, float fontPx, Rgba color, bool bold)>;
+
+class CardCanvas {
+public:
+    explicit CardCanvas(CardDoc *doc) : d(doc) {}
+    CardDoc *d;
+
+    // —— 选中与外壳请求（不进撤销）——
+    std::vector<std::string> selCards;
+    std::string selLink, selFrame;
+    int selRev = 0;                  // 用户点选（外壳据此弹出气泡）
+    std::string editCard;            // 请求外壳弹出标题编辑框
+    int editRev = 0;
+    std::string toast;               // 请求外壳 Toast
+    int toastRev = 0;
+    bool grid = true;                // 8px 网格吸附
+    bool withDownstream = false;     // 拖卡片时层级下游跟随（“连带下游”开关）
+    /** 修改文档前回调（引擎在这里打撤销快照） */
+    std::function<void()> beforeChange;
+
+    // —— 派生（relayout 计算）——
+    std::map<std::string, CRect> rects;  // 可见卡片的内容矩形
+    std::map<std::string, std::vector<std::string>> lines;  // 卡片标题折行
+
+    void relayout();
+    Card *card(const std::string &id);
+    const Card *card(const std::string &id) const;
+    Link *link(const std::string &id);
+    Frame *frame(const std::string &id);
+    std::string treeParent(const std::string &id) const;
+    std::vector<std::string> treeChildren(const std::string &id) const;
+    int descendantCount(const std::string &id) const;
+    bool isAncestor(const std::string &anc, const std::string &id) const;
+    std::string primary() const { return selCards.empty() ? "" : selCards.back(); }
+    bool selected(const std::string &id) const;
+
+    // —— 命中（内容坐标）——
+    std::string hitCard(float cx, float cy) const;
+    std::string hitLink(float cx, float cy, float zoom) const;
+    std::string hitFrameBar(float cx, float cy) const;
+    /** 选中卡片的连接点（0 上 1 右 2 下 3 左），返回卡片 id，side 写入 */
+    std::string hitPort(float cx, float cy, float zoom, int &side) const;
+    /** 移动把手：选中卡片包围框上方的四向箭头圆钮（视图半径 13 vp），按住拖动 = 移动选中的卡片 */
+    bool moveHandle(float zoom, float &hx, float &hy) const;
+    bool hitMoveHandle(float cx, float cy, float zoom) const;
+    bool bounds(float &x0, float &y0, float &x1, float &y1) const;
+
+    // —— 指针（内容坐标；返回 true 表示画布接管这次拖动 / 点按）——
+    bool down(float cx, float cy, const std::string &device, const std::string &tool, double tMs, float zoom);
+    bool move(float cx, float cy);
+    /** 抬起：返回 true 表示文档变了（需要存盘） */
+    bool up(float cx, float cy, bool cancel, double tMs);
+    bool dragging() const { return drag_ != Drag::None; }
+    /** 笔在卡片上轻点（书写路径识别出的点按）：选中 / 再点编辑 */
+    void tapCard(const std::string &id);
+    /** 手指 / 笔在空白处轻点：取消选中；双击新建卡片 */
+    bool tapEmpty(float cx, float cy, double tMs);
+    /** 方向键微调等 */
+    bool key(const std::string &key, std::string &result);
+
+    // —— 命令：认识的返回 JSON，不认识返回空串；changed 置 true 表示需要存盘 ——
+    std::string command(const Json &j, const CView &v, bool &changed);
+
+    // —— 绘制 ——
+    /** 分层：拖动中外层把不动的部分（Static）缓存成一张图，每帧只画动的部分（Moving）叠上去 */
+    enum class Layer { All, Static, Moving };
+    void render(Raster &r, const CView &v, const CardTheme &t, const TextFn &text, Layer layer = Layer::All) const;
+    /** 当前拖动可以分层画（移动卡片 / 改宽 / 拖容器 / 拉线）；dragGen 每次按下 +1，外层据此重建静态层 */
+    bool layeredDrag() const;
+    uint64_t dragGen() const { return dragGen_; }
+    /** 这张卡片在本次拖动里会动：它、连到它的线、附着在它上面的笔迹都画在动的一层 */
+    bool moving(const std::string &cardId) const;
+
+    // —— 序列化 ——
+    std::string toJson() const;
+    void fromJson(const Json &j);
+    /** 树结构（模板 root / 旧版节点树）→ 卡片 + 层级线，再整理一次 */
+    void fromTree(const Json &root);
+    /** 状态 JSON 片段（以逗号开头）：nodes（命中缓存 + 编辑框定位）、sel、ports、edit_req、toast */
+    std::string stateJson(const CView &v) const;
+
+    // —— 建卡 ——
+    std::string addCard(float cx, float cy, const std::string &title, const std::string &color);
+    std::string addLink(const std::string &from, const std::string &to, const std::string &kind);
+    void tidy(const std::vector<std::string> &ids);
+
+private:
+    enum class Drag { None, CardPress, CardMove, CardResize, LinkPress, LinkFromPort, FramePress, FrameMove, FrameResize, Box };
+    Drag drag_ = Drag::None;
+    std::string dragId_;
+    int dragSide_ = 0;
+    bool resizeLeft_ = false;
+    float downX_ = 0, downY_ = 0, lastX_ = 0, lastY_ = 0, curX_ = 0, curY_ = 0;
+    float zoom_ = 1;
+    std::map<std::string, std::pair<float, float>> dragOrig_;  // 拖动开始时各卡片 / 容器的位置
+    float dragW0_ = 0;
+    std::string linkTarget_;
+    std::vector<float> guideX_, guideY_;  // 智能参考线（内容坐标）
+    double lastEmptyTap_ = -1e9;
+    float lastEmptyX_ = 0, lastEmptyY_ = 0;
+    uint64_t dragGen_ = 0;
+    /** 开始移动选中的卡片：记下原位（打开“带上下游”时连同层级下游） */
+    void beginMove();
+    std::string newId(const char *prefix);
+    std::string colorFor(const std::string &fromCard) const;
+    void touch() { if (beforeChange) { beforeChange(); } }
+    void deleteCards(const std::vector<std::string> &ids);
+    void moveSelection(float dx, float dy, bool snap);
+    void portPoint(const CRect &r, int side, float &px, float &py) const;
+    void autoPorts(const CRect &a, const CRect &b, int &sa, int &sb) const;
+    void curve(const CRect &a, int sa, const CRect &b, int sb, float p[8]) const;
+    void assignFrame(const std::string &cardId);
+};
+
+}  // namespace motu
+
+#endif  // MOTU_STUB_CARD_CANVAS_H

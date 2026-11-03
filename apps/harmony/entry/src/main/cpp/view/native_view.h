@@ -123,6 +123,10 @@ private:
     float gestureDx_ = 0, gestureDy_ = 0;            // 单指平移（逻辑像素）
     float pinchScale_ = 1, pinchCx_ = 0, pinchCy_ = 0;
     bool pinching_ = false;
+    // 捏合中途已交给引擎的部分（缩放倍数、位移）；剩下的仍由 GPU 预测
+    float pinchBaseScale_ = 1, pinchBaseDx_ = 0, pinchBaseDy_ = 0;
+    int64_t lastPinchCommitNs_ = 0;
+    void commitPinch(bool final);
     uint64_t nextSeq_ = 1;
 
     // —— 输入状态（UI 线程）——
@@ -142,6 +146,14 @@ private:
         float x, y, w, h;  // 内容坐标
     };
     std::vector<NodeBox> nodeBoxes_;  // 最近一次引擎状态里的节点框（命中测试缓存，持 vpMu_）
+    std::vector<std::pair<float, float>> ports_;  // 选中卡片的连接点（内容坐标，持 vpMu_）
+    bool hasHandle_ = false;                      // 选中卡片的移动把手（内容坐标，持 vpMu_）
+    float handleX_ = 0, handleY_ = 0;
+    /** 落在连接点 / 移动把手上：笔不出墨、手指不平移，交给引擎 */
+    bool nearPortCached(float x, float y);
+    // 最近一次引擎状态原文（持 stateMu_），随 state 事件发给外壳
+    std::mutex stateMu_;
+    std::string stateJson_;
     float miniRect_[4] = {0, 0, 0, 0};  // 缩略图面板（视图逻辑坐标，持 vpMu_）；宽为 0 表示没有
     bool inMinimap(float x, float y);
 

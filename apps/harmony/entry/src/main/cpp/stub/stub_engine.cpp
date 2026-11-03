@@ -1,13 +1,15 @@
-// C++ 桩引擎：实现 engine_api.h 的 C ABI，Rust 引擎（core/）产物不存在时编译进 libmotu_native.so。
+// C++ 桩引擎：实现 engine_api.h 的 C ABI，编译进 libmotu_native.so。
 //
-// 能力（足够联调外壳）：
-//   - 导图：右向树布局、增删改节点、折叠、选中、撤销 / 重做（快照）、键盘编辑（Tab / Enter / Space / Delete / 方向键）；
-//   - 输入：pointer（笔写字、手指平移 / 点选、橡皮整笔擦、鼠标中键 / 右键平移）、wheel、gesture pinch、ink_point / ink_end；
-//   - 素材：从 assets_root 读 导图模板/*.json、导图主题/*.json（主题颜色用于绘制）；
-//   - 持久化：open_map_note(path) 时把模型存成 <path>.stub.json（Rust 引擎用 SQLite，不读这个文件）。
-// 不做：文字排版（节点标题画成文字条；鸿蒙真机上由 text_ohos.cpp 用系统字体补画，见 MOTU_STUB_TEXT）、PDF、公式。
+// 能力：
+//   - 导图 = Visio 式卡片画布（stub/card_canvas.*，文档/05-导图交互设计.md）：卡片自由摆放、连接点拉线（贝塞尔，层级 / 关系）、
+//     网格吸附、智能参考线、对齐、整理选中、容器、折叠；树关系只由层级线推导；
+//   - 批注墨迹：笔落在卡片上附着该卡片，落在空白处是批注层；橡皮整笔擦、套索选中 / 移动 / 删除；
+//   - 输入：pointer（笔 / 手指 / 鼠标）、wheel、gesture pinch、ink_point / ink_end、key；撤销 / 重做（快照）；
+//   - 素材：assets_root 下 导图模板/*.json（树结构，加载时转成卡片 + 层级线并整理）、导图主题/*.json、纸张；
+//   - 持久化：<path>.stub.json；旧版“节点树”文件读入时转换。
 #include "engine_api.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -18,6 +20,7 @@
 
 #include "common/fs_util.h"
 #include "common/mini_json.h"
+#include "stub/card_canvas.h"
 #include "stub/raster.h"
 #include "stub/stub_text.h"
 
@@ -26,15 +29,6 @@ using motu::jsonQuote;
 using motu::Rgba;
 
 namespace {
-
-struct Node {
-    std::string id;
-    std::string title;
-    std::string parent;
-    std::vector<std::string> children;
-    bool collapsed = false;
-    std::string color;  // 语义色名（模板指定），空 = 按主题轮换
-};
 
 struct Pt {
     float x = 0, y = 0, p = 0.5f;
@@ -45,24 +39,14 @@ struct Stroke {
     std::string color = "#2C2F36";
     float width = 2.2f;
     std::string brush = "pen";
-    /** 附着的节点（PRD X10：节点移动笔迹跟随）；非空时 pts 是相对该节点框左上角的坐标 */
+    /** 附着的卡片；非空时 pts 是相对该卡片左上角的坐标 */
     std::string node;
 };
 
+/** 进撤销快照的整体：卡片文档 + 批注墨迹 */
 struct Model {
-    std::vector<Node> nodes;
+    motu::CardDoc doc;
     std::vector<Stroke> strokes;
-    std::string selection;
-    int nextId = 1;
-    /** 导图在画布上的位置（中心主题左缘中点，内容坐标）：导图是画布上的一个元素，拖中心主题整体移动 */
-    float originX = 0, originY = 0;
-};
-
-struct Box {
-    float x = 0, y = 0, w = 0, h = 0;
-    int depth = 0;
-    int branch = -1;
-    float fontSize = 14;
 };
 
 struct Theme {
@@ -100,19 +84,6 @@ std::string fail(const std::string &msg, int code)
     return "{\"ok\":false,\"error\":" + jsonQuote(msg) + ",\"code\":" + std::to_string(code) + "}";
 }
 
-/** 粗略字宽：ASCII 0.56em，其余 1em */
-float textWidth(const std::string &s, float fs)
-{
-    float w = 0;
-    for (size_t i = 0; i < s.size();) {
-        unsigned char c = static_cast<unsigned char>(s[i]);
-        size_t n = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : 4;
-        w += (n == 1) ? fs * 0.56f : fs;
-        i += n;
-    }
-    return w;
-}
-
 }  // namespace
 
 struct MotuEngine {
@@ -120,6 +91,7 @@ struct MotuEngine {
     std::string kind = "map";
     std::string savePath;
     Model m;
+    motu::CardCanvas canvas{&m.doc};
     std::vector<Model> undo, redo;
     int rev = 0;
     // 视口：view = content * zoom + pan（逻辑像素）
@@ -133,45 +105,35 @@ struct MotuEngine {
     float inkWidth = 2.2f;
     std::string viewMode = "map";
     std::string paper = "blank";
+    bool annotations = true;  // 批注层显示 / 隐藏
     // 指针状态
-    enum class Drag { None, Ink, Pan, Erase, Tap, NodeCandidate, NodeDrag, MoveMap, Lasso, MoveSel, Mini } drag = Drag::None;
+    enum class Drag { None, Ink, Pan, Erase, Tap, Canvas, Lasso, MoveSel, Mini } drag = Drag::None;
     Stroke cur;
-    std::string dragNode, dropTarget;
-    float dragVX = 0, dragVY = 0;          // 拖节点时指针位置（视图逻辑坐标）
     std::vector<Pt> lasso;                 // 套索路径（内容坐标）
     std::vector<size_t> selStrokes;        // 套索选中的笔迹下标
-    bool focusMode = false;                // 聚焦模式：非当前分支 20% 透明（设计规范 5.2）
-    int selRev = 0;                        // 用户点选节点的次数（外壳据此弹出节点操作气泡，同一节点再点也算）
-    bool minimap = true;                   // 缩略图（组件规范 Minimap：160×110，视口矩形 accent 描边）
+    bool minimap = true;
     std::vector<Pt> predicted;
     float lastX = 0, lastY = 0, downX = 0, downY = 0;
     bool erasedThisDrag = false;
     float pinchLast = 1, pinchDx = 0, pinchDy = 0;
     Theme theme;
-    std::map<std::string, Box> boxes;
     std::string lastError;
+    // 拖卡片时的静态层缓存（不动的卡片 / 线 / 笔迹画一次，之后每帧拷过来再叠动的部分）
+    struct LayerCache {
+        std::vector<uint8_t> buf;
+        bool valid = false;
+        uint64_t gen = 0;
+        uint32_t w = 0, h = 0;
+        float scale = 0, zoom = 0, panX = 0, panY = 0;
+    } layer;
+    MotuEngine() = default;
+    MotuEngine(const MotuEngine &) = delete;
+    MotuEngine &operator=(const MotuEngine &) = delete;
 };
 
 namespace {
 
-Node *findNode(MotuEngine *e, const std::string &rawId)
-{
-    std::string id = rawId;
-    if (id == "$selection") {
-        id = e->m.selection.empty() ? "$root" : e->m.selection;
-    }
-    if (id == "$root") {
-        return e->m.nodes.empty() ? nullptr : &e->m.nodes[0];
-    }
-    for (auto &n : e->m.nodes) {
-        if (n.id == id) {
-            return &n;
-        }
-    }
-    return nullptr;
-}
-
-std::string newId(MotuEngine *e) { return "n" + std::to_string(e->m.nextId++); }
+bool isMapKind(const MotuEngine *e) { return e->kind == "map" || e->kind == "studyset"; }
 
 void snapshot(MotuEngine *e)
 {
@@ -190,224 +152,41 @@ void changed(MotuEngine *e)
     saveModel(e);
 }
 
+motu::CView viewOf(const MotuEngine *e, float scale = 1)
+{
+    motu::CView v;
+    v.zoom = e->zoom;
+    v.panX = e->panX;
+    v.panY = e->panY;
+    v.scale = scale;
+    v.viewW = e->viewW;
+    v.viewH = e->viewH;
+    return v;
+}
+
+void bindCanvas(MotuEngine *e)
+{
+    e->canvas.d = &e->m.doc;
+    e->canvas.beforeChange = [e]() { snapshot(e); };
+}
+
 void resetMap(MotuEngine *e, const std::string &title)
 {
     e->m = Model();
-    Node root;
-    root.id = newId(e);
-    root.title = title.empty() ? "中心主题" : title;
-    e->m.nodes.push_back(root);
-    e->m.selection = root.id;
+    bindCanvas(e);
+    e->canvas.selCards.clear();
+    e->canvas.selLink.clear();
+    e->canvas.selFrame.clear();
+    e->canvas.addCard(0, -24, title.empty() ? "中心主题" : title, "sky");
     e->undo.clear();
     e->redo.clear();
     e->viewInit = false;
-}
-
-std::string addChild(MotuEngine *e, Node *parent, const std::string &title, int index)
-{
-    Node n;
-    n.id = newId(e);
-    n.title = title.empty() ? "新节点" : title;
-    n.parent = parent->id;
-    const std::string pid = parent->id;
-    parent->collapsed = false;
-    auto &ch = parent->children;
-    if (index < 0 || index > static_cast<int>(ch.size())) {
-        ch.push_back(n.id);
-    } else {
-        ch.insert(ch.begin() + index, n.id);
-    }
-    e->m.nodes.push_back(n);  // 注意：push_back 可能使 parent 指针失效，之后不再使用它
-    e->m.selection = n.id;
-    (void)pid;
-    return n.id;
-}
-
-void collectSubtree(MotuEngine *e, const std::string &id, std::vector<std::string> &out)
-{
-    out.push_back(id);
-    Node *n = findNode(e, id);
-    if (n == nullptr) {
-        return;
-    }
-    std::vector<std::string> ch = n->children;
-    for (const auto &c : ch) {
-        collectSubtree(e, c, out);
-    }
-}
-
-void deleteNode(MotuEngine *e, const std::string &id)
-{
-    Node *n = findNode(e, id);
-    if (n == nullptr || n->parent.empty()) {
-        return;  // 根节点不能删
-    }
-    const std::string parentId = n->parent;
-    std::vector<std::string> doomed;
-    collectSubtree(e, n->id, doomed);
-    Node *p = findNode(e, parentId);
-    if (p != nullptr) {
-        auto &ch = p->children;
-        for (size_t i = 0; i < ch.size(); ++i) {
-            if (ch[i] == doomed[0]) {
-                ch.erase(ch.begin() + static_cast<long>(i));
-                break;
-            }
-        }
-    }
-    std::vector<Node> keep;
-    for (auto &x : e->m.nodes) {
-        bool dead = false;
-        for (const auto &d : doomed) {
-            if (x.id == d) {
-                dead = true;
-                break;
-            }
-        }
-        if (!dead) {
-            keep.push_back(x);
-        }
-    }
-    e->m.nodes = keep;
-    e->m.selection = parentId;
-    std::vector<Stroke> inks;
-    for (const auto &st : e->m.strokes) {
-        bool dead = false;
-        for (const auto &d : doomed) {
-            if (st.node == d) {
-                dead = true;
-                break;
-            }
-        }
-        if (!dead) {
-            inks.push_back(st);
-        }
-    }
-    e->m.strokes = inks;
-    e->selStrokes.clear();
-}
-
-// ---------------- 布局 ----------------
-
-float nodeFont(MotuEngine *e, int depth)
-{
-    return depth == 0 ? e->theme.rootFont : (depth == 1 ? e->theme.level1Font : e->theme.levelNFont);
-}
-
-void measure(MotuEngine *e, const Node &n, int depth, float &w, float &h)
-{
-    const float fs = nodeFont(e, depth);
-    if (depth == 0) {
-        w = std::max(96.0f, textWidth(n.title, fs) + 40);
-        h = 48;
-    } else {
-        w = std::max(56.0f, textWidth(n.title, fs) + 31);
-        h = 36;
-    }
-}
-
-float subtreeH(MotuEngine *e, const Node &n, int depth)
-{
-    float w = 0, h = 0;
-    measure(e, n, depth, w, h);
-    if (n.collapsed || n.children.empty()) {
-        return h;
-    }
-    float sum = 0;
-    for (size_t i = 0; i < n.children.size(); ++i) {
-        Node *c = findNode(e, n.children[i]);
-        if (c != nullptr) {
-            sum += subtreeH(e, *c, depth + 1) + (i > 0 ? 12.0f : 0.0f);
-        }
-    }
-    return std::max(h, sum);
-}
-
-void place(MotuEngine *e, const Node &n, float x, float top, int depth, int branch)
-{
-    Box b;
-    measure(e, n, depth, b.w, b.h);
-    const float st = subtreeH(e, n, depth);
-    b.x = x;
-    b.y = top + st / 2 - b.h / 2;
-    b.depth = depth;
-    b.branch = branch;
-    b.fontSize = nodeFont(e, depth);
-    e->boxes[n.id] = b;
-    if (n.collapsed) {
-        return;
-    }
-    float sum = 0;
-    for (const auto &cid : n.children) {
-        Node *c = findNode(e, cid);
-        if (c != nullptr) {
-            sum += subtreeH(e, *c, depth + 1);
-        }
-    }
-    sum += 12.0f * (n.children.empty() ? 0 : static_cast<float>(n.children.size() - 1));
-    float y = top + st / 2 - sum / 2;
-    for (size_t i = 0; i < n.children.size(); ++i) {
-        Node *c = findNode(e, n.children[i]);
-        if (c == nullptr) {
-            continue;
-        }
-        const float ch = subtreeH(e, *c, depth + 1);
-        place(e, *c, x + b.w + 56, y, depth + 1, depth == 0 ? static_cast<int>(i) : branch);
-        y += ch + 12;
-    }
-}
-
-void layout(MotuEngine *e)
-{
-    e->boxes.clear();
-    if (e->kind != "map" && e->kind != "studyset") {
-        return;
-    }
-    if (e->m.nodes.empty()) {
-        return;
-    }
-    const Node &root = e->m.nodes[0];
-    place(e, root, e->m.originX, e->m.originY - subtreeH(e, root, 0) / 2, 0, -1);
-}
-
-Rgba branchColor(MotuEngine *e, const Node &n, int branch)
-{
-    // 节点自带语义色（模板指定）优先，其次按一级分支序号轮换主题分支色
-    const Node *cur = &n;
-    while (cur != nullptr) {
-        if (!cur->color.empty()) {
-            for (const auto &kv : e->theme.branch) {
-                if (kv.first == cur->color) {
-                    return kv.second;
-                }
-            }
-        }
-        cur = cur->parent.empty() ? nullptr : findNode(e, cur->parent);
-    }
-    if (branch < 0 || e->theme.branch.empty()) {
-        return e->theme.selection;
-    }
-    return e->theme.branch[static_cast<size_t>(branch) % e->theme.branch.size()].second;
 }
 
 void toContent(MotuEngine *e, float vx, float vy, float &cx, float &cy)
 {
     cx = (vx - e->panX) / e->zoom;
     cy = (vy - e->panY) / e->zoom;
-}
-
-std::string hitNode(MotuEngine *e, float vx, float vy)
-{
-    layout(e);
-    float cx = 0, cy = 0;
-    toContent(e, vx, vy, cx, cy);
-    for (const auto &kv : e->boxes) {
-        const Box &b = kv.second;
-        if (cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h) {
-            return kv.first;
-        }
-    }
-    return "";
 }
 
 void zoomAt(MotuEngine *e, float x, float y, float factor)
@@ -426,20 +205,7 @@ void saveModel(MotuEngine *e)
     if (e->savePath.empty()) {
         return;
     }
-    std::string o = "{\"kind\":" + jsonQuote(e->kind) + ",\"nextId\":" + std::to_string(e->m.nextId) +
-                    ",\"originX\":" + std::to_string(e->m.originX) + ",\"originY\":" + std::to_string(e->m.originY) +
-                    ",\"nodes\":[";
-    for (size_t i = 0; i < e->m.nodes.size(); ++i) {
-        const Node &n = e->m.nodes[i];
-        o += (i ? "," : "");
-        o += "{\"id\":" + jsonQuote(n.id) + ",\"title\":" + jsonQuote(n.title) + ",\"parent\":" + jsonQuote(n.parent) +
-             ",\"collapsed\":" + (n.collapsed ? "true" : "false") + ",\"color\":" + jsonQuote(n.color) + ",\"children\":[";
-        for (size_t j = 0; j < n.children.size(); ++j) {
-            o += (j ? "," : "") + jsonQuote(n.children[j]);
-        }
-        o += "]}";
-    }
-    o += "],\"strokes\":[";
+    std::string o = "{\"kind\":" + jsonQuote(e->kind) + ",\"version\":2,\"map\":" + e->canvas.toJson() + ",\"strokes\":[";
     for (size_t i = 0; i < e->m.strokes.size(); ++i) {
         const Stroke &s = e->m.strokes[i];
         o += (i ? "," : "");
@@ -461,6 +227,52 @@ void saveModel(MotuEngine *e)
     out << o;
 }
 
+/** 旧版“节点树”（nodes[] 带 parent / children）→ 卡片 + 层级线（保留原 id，附着笔迹不丢），再整理一次 */
+void convertLegacyTree(MotuEngine *e, const Json &nodes)
+{
+    motu::CardDoc &d = e->m.doc;
+    int maxId = 0;
+    for (const auto &nj : nodes.arr) {
+        motu::Card c;
+        c.id = nj.str("id");
+        c.title = nj.str("title");
+        c.color = nj.str("color");
+        c.collapsed = nj.boolean("collapsed");
+        d.cards.push_back(c);
+        const std::string digits = c.id.size() > 1 ? c.id.substr(1) : "";
+        maxId = std::max(maxId, std::atoi(digits.c_str()));
+    }
+    d.nextId = maxId + 1;
+    int branch = 0;
+    for (const auto &nj : nodes.arr) {
+        const std::string parent = nj.str("parent");
+        if (!parent.empty()) {
+            e->canvas.addLink(parent, nj.str("id"), "tree");
+        } else if (const Json *ch = nj.get("children")) {
+            for (const auto &c : ch->arr) {
+                if (motu::Card *k = e->canvas.card(c.s)) {
+                    if (k->color.empty()) {
+                        static const char *cycle[] = {"rose", "amber", "mint", "violet", "teal", "lemon", "pink", "sky"};
+                        k->color = cycle[branch++ % 8];
+                    }
+                }
+            }
+        }
+    }
+    for (auto &c : d.cards) {
+        if (c.color.empty()) {
+            const std::string p = e->canvas.treeParent(c.id);
+            const motu::Card *pc = p.empty() ? nullptr : e->canvas.card(p);
+            c.color = pc != nullptr && !pc->color.empty() ? pc->color : "sky";
+        }
+    }
+    std::vector<std::string> all;
+    for (const auto &c : d.cards) {
+        all.push_back(c.id);
+    }
+    e->canvas.tidy(all);
+}
+
 bool loadModel(MotuEngine *e)
 {
     std::string text;
@@ -471,25 +283,13 @@ bool loadModel(MotuEngine *e)
     if (!motu::parseJson(text, j) || !j.isObject()) {
         return false;
     }
-    Model m;
-    m.nextId = static_cast<int>(j.num("nextId", 1));
-    m.originX = static_cast<float>(j.num("originX", 0));
-    m.originY = static_cast<float>(j.num("originY", 0));
-    if (const Json *nodes = j.get("nodes")) {
-        for (const auto &nj : nodes->arr) {
-            Node n;
-            n.id = nj.str("id");
-            n.title = nj.str("title");
-            n.parent = nj.str("parent");
-            n.collapsed = nj.boolean("collapsed");
-            n.color = nj.str("color");
-            if (const Json *ch = nj.get("children")) {
-                for (const auto &c : ch->arr) {
-                    n.children.push_back(c.s);
-                }
-            }
-            m.nodes.push_back(n);
-        }
+    e->m = Model();
+    bindCanvas(e);
+    e->kind = j.str("kind", "map");
+    if (const Json *map = j.get("map")) {
+        e->canvas.fromJson(*map);
+    } else if (const Json *nodes = j.get("nodes")) {
+        convertLegacyTree(e, *nodes);
     }
     if (const Json *strokes = j.get("strokes")) {
         for (const auto &sj : strokes->arr) {
@@ -507,40 +307,17 @@ bool loadModel(MotuEngine *e)
                     s.pts.push_back(p);
                 }
             }
-            m.strokes.push_back(s);
+            e->m.strokes.push_back(s);
         }
     }
-    e->kind = j.str("kind", "map");
-    if (m.nodes.empty() && (e->kind == "map" || e->kind == "studyset")) {
+    if (e->m.doc.cards.empty() && isMapKind(e)) {
         return false;
     }
-    m.selection = m.nodes.empty() ? "" : m.nodes[0].id;
-    e->m = m;
+    e->canvas.relayout();
     return true;
 }
 
 // ---------------- 素材：模板 / 主题 ----------------
-
-void buildFromTemplate(MotuEngine *e, const Json &jn, const std::string &parent)
-{
-    Node n;
-    n.id = newId(e);
-    n.title = jn.str("title", "节点");
-    n.parent = parent;
-    n.color = jn.str("color");
-    const std::string id = n.id;
-    e->m.nodes.push_back(n);
-    if (!parent.empty()) {
-        if (Node *p = findNode(e, parent)) {
-            p->children.push_back(id);
-        }
-    }
-    if (const Json *ch = jn.get("children")) {
-        for (const auto &c : ch->arr) {
-            buildFromTemplate(e, c, id);
-        }
-    }
-}
 
 bool loadTheme(MotuEngine *e, const std::string &id, bool dark)
 {
@@ -639,8 +416,8 @@ bool strokeOrigin(MotuEngine *e, const Stroke &st, float &ox, float &oy)
     if (st.node.empty()) {
         return true;
     }
-    auto it = e->boxes.find(st.node);
-    if (it == e->boxes.end()) {
+    auto it = e->canvas.rects.find(st.node);
+    if (it == e->canvas.rects.end()) {
         return false;  // 附着的节点被折叠隐藏
     }
     ox = it->second.x;
@@ -650,7 +427,7 @@ bool strokeOrigin(MotuEngine *e, const Stroke &st, float &ox, float &oy)
 
 void eraseAt(MotuEngine *e, float cx, float cy, float radius)
 {
-    layout(e);
+    e->canvas.relayout();
     std::vector<Stroke> keep;
     bool any = false;
     for (const auto &st : e->m.strokes) {
@@ -700,13 +477,13 @@ void inkBegin(MotuEngine *e)
     e->drag = MotuEngine::Drag::Ink;
 }
 
-/** 写在导图上的笔迹附着到最近的节点（笔迹中心落在节点框外扩 16 以内） */
+/** 笔落在卡片内容区：笔迹附着到该卡片（随卡片移动、折叠时隐藏）；落在空白处是批注层（05 文档第 6 节） */
 void attachToNode(MotuEngine *e, Stroke &st)
 {
     if ((e->kind != "map" && e->kind != "studyset") || st.pts.empty()) {
         return;
     }
-    layout(e);
+    e->canvas.relayout();
     float x0 = st.pts[0].x, y0 = st.pts[0].y, x1 = x0, y1 = y0;
     for (const auto &p : st.pts) {
         x0 = std::min(x0, p.x);
@@ -717,8 +494,8 @@ void attachToNode(MotuEngine *e, Stroke &st)
     const float cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
     std::string best;
     float bestD = 1e9f;
-    for (const auto &kv : e->boxes) {
-        const Box &b = kv.second;
+    for (const auto &kv : e->canvas.rects) {
+        const motu::CRect &b = kv.second;
         const float m = 16;
         if (cx >= b.x - m && cx <= b.x + b.w + m && cy >= b.y - m && cy <= b.y + b.h + m) {
             const float d = std::hypot(cx - (b.x + b.w / 2), cy - (b.y + b.h / 2));
@@ -731,7 +508,7 @@ void attachToNode(MotuEngine *e, Stroke &st)
     if (best.empty()) {
         return;
     }
-    const Box &b = e->boxes[best];
+    const motu::CRect &b = e->canvas.rects[best];
     for (auto &p : st.pts) {
         p.x -= b.x;
         p.y -= b.y;
@@ -772,7 +549,7 @@ void lassoSelect(MotuEngine *e)
     if (e->lasso.size() < 3) {
         return;
     }
-    layout(e);
+    e->canvas.relayout();
     for (size_t i = 0; i < e->m.strokes.size(); ++i) {
         const Stroke &st = e->m.strokes[i];
         float ox = 0, oy = 0;
@@ -820,27 +597,6 @@ bool selectionBounds(MotuEngine *e, float &x0, float &y0, float &x1, float &y1)
 }
 
 /** 折叠按钮（节点右侧小圆点）命中 */
-std::string hitCollapse(MotuEngine *e, float vx, float vy)
-{
-    layout(e);
-    float cx = 0, cy = 0;
-    toContent(e, vx, vy, cx, cy);
-    for (const auto &n : e->m.nodes) {
-        if (n.children.empty()) {
-            continue;
-        }
-        auto it = e->boxes.find(n.id);
-        if (it == e->boxes.end()) {
-            continue;
-        }
-        const Box &b = it->second;
-        if (std::hypot(cx - (b.x + b.w + 9), cy - (b.y + b.h / 2)) <= 11) {
-            return n.id;
-        }
-    }
-    return "";
-}
-
 /** 缩略图在视图里的位置（逻辑坐标，右下角 160×110） */
 bool minimapRect(MotuEngine *e, float &x, float &y, float &w, float &h)
 {
@@ -857,23 +613,8 @@ bool minimapRect(MotuEngine *e, float &x, float &y, float &w, float &h)
 /** 导图内容的包围盒（内容坐标） */
 bool contentBounds(MotuEngine *e, float &x0, float &y0, float &x1, float &y1)
 {
-    layout(e);
-    bool any = false;
-    for (const auto &kv : e->boxes) {
-        const Box &b = kv.second;
-        if (!any) {
-            x0 = b.x;
-            y0 = b.y;
-            x1 = b.x + b.w;
-            y1 = b.y + b.h;
-            any = true;
-        }
-        x0 = std::min(x0, b.x);
-        y0 = std::min(y0, b.y);
-        x1 = std::max(x1, b.x + b.w);
-        y1 = std::max(y1, b.y + b.h);
-    }
-    return any;
+    e->canvas.relayout();
+    return e->canvas.bounds(x0, y0, x1, y1);
 }
 
 /** 缩略图的映射：内容坐标 → 视图逻辑坐标 */
@@ -911,17 +652,6 @@ bool miniNavigate(MotuEngine *e, float vx, float vy)
     return true;
 }
 
-bool inSubtree(MotuEngine *e, const std::string &root, const std::string &id)
-{
-    std::vector<std::string> sub;
-    collectSubtree(e, root, sub);
-    for (const auto &x : sub) {
-        if (x == id) {
-            return true;
-        }
-    }
-    return false;
-}
 
 std::string onPointer(MotuEngine *e, const Json &j)
 {
@@ -931,14 +661,16 @@ std::string onPointer(MotuEngine *e, const Json &j)
     const float y = static_cast<float>(j.num("y"));
     const float pressure = static_cast<float>(j.num("pressure", 0.5));
     const int buttons = static_cast<int>(j.num("buttons", 1));
-    const bool isMap = e->kind == "map" || e->kind == "studyset";
+    const double tMs = j.num("t_ms");
+    const bool isMap = isMapKind(e);
+    float cx = 0, cy = 0;
+    toContent(e, x, y, cx, cy);
     if (phase == "down") {
         e->downX = e->lastX = x;
         e->downY = e->lastY = y;
         e->erasedThisDrag = false;
         const bool penLike = device == "pen" || device == "mouse";
-        float cx = 0, cy = 0;
-        toContent(e, x, y, cx, cy);
+        int side = 0;
         MiniMap mm;
         if (isMap && miniMap(e, mm) && x >= mm.x && y >= mm.y && x <= mm.x + mm.w && y <= mm.y + mm.h) {
             e->drag = MotuEngine::Drag::Mini;  // 缩略图：点按 / 拖动定位
@@ -961,16 +693,18 @@ std::string onPointer(MotuEngine *e, const Json &j)
                 e->lasso.push_back(p);
                 e->drag = MotuEngine::Drag::Lasso;
             }
-        } else if (isMap && (device == "finger" || (penLike && e->tool == "hand") || (device == "mouse" && e->tool != "pen")) && !hitNode(e, x, y).empty()) {
-            e->drag = MotuEngine::Drag::NodeCandidate;  // 按在节点上：点按选中 / 拖动换父节点
-            e->dragNode = hitNode(e, x, y);
-        } else if (device == "finger" || e->tool == "hand" || (buttons & 6) != 0 || device == "touchpad") {
-            e->drag = MotuEngine::Drag::Tap;  // 移动超过阈值后变成平移
+        } else if (isMap && penLike && e->tool == "pen" &&
+                   (!e->canvas.hitPort(cx, cy, e->zoom, side).empty() || e->canvas.hitMoveHandle(cx, cy, e->zoom)) &&
+                   e->canvas.down(cx, cy, device, e->tool, tMs, e->zoom)) {
+            e->drag = MotuEngine::Drag::Canvas;  // 笔落在连接点上拉线、落在移动把手上移动卡片，不写字
         } else if (penLike && e->tool == "pen") {
             inkBegin(e);
             inkAdd(e, x, y, pressure);
+        } else if (isMap && e->canvas.down(cx, cy, device, e->tool, tMs, e->zoom)) {
+            e->drag = MotuEngine::Drag::Canvas;
         } else {
-            e->drag = MotuEngine::Drag::Tap;
+            (void)buttons;
+            e->drag = MotuEngine::Drag::Tap;  // 移动超过阈值后变成平移
         }
         return ok();
     }
@@ -979,27 +713,13 @@ std::string onPointer(MotuEngine *e, const Json &j)
         if (e->drag == MotuEngine::Drag::Tap && d > 6) {
             e->drag = MotuEngine::Drag::Pan;
         }
-        if (e->drag == MotuEngine::Drag::NodeCandidate && d > 6 && !e->dragNode.empty()) {
-            if (findNode(e, e->dragNode)->parent.empty()) {
-                snapshot(e);
-                e->drag = MotuEngine::Drag::MoveMap;  // 拖中心主题：整张导图作为一个元素移动
-            } else {
-                e->drag = MotuEngine::Drag::NodeDrag;
-            }
-        }
-        if (e->drag == MotuEngine::Drag::MoveMap) {
-            e->m.originX += (x - e->lastX) / e->zoom;
-            e->m.originY += (y - e->lastY) / e->zoom;
-            ++e->rev;
-        }
         if (e->drag == MotuEngine::Drag::Pan) {
             e->panX += x - e->lastX;
             e->panY += y - e->lastY;
-        } else if (e->drag == MotuEngine::Drag::NodeDrag) {
-            e->dragVX = x;
-            e->dragVY = y;
-            const std::string t = hitNode(e, x, y);
-            e->dropTarget = (!t.empty() && !inSubtree(e, e->dragNode, t)) ? t : "";
+        } else if (e->drag == MotuEngine::Drag::Canvas) {
+            if (e->canvas.move(cx, cy)) {
+                ++e->rev;
+            }
         } else if (e->drag == MotuEngine::Drag::Ink) {
             if (const Json *co = j.get("coalesced")) {
                 for (const auto &c : co->arr) {
@@ -1018,14 +738,13 @@ std::string onPointer(MotuEngine *e, const Json &j)
                 }
             }
         } else if (e->drag == MotuEngine::Drag::Erase) {
-            float cx = 0, cy = 0;
-            toContent(e, x, y, cx, cy);
             eraseAt(e, cx, cy, 8);
         } else if (e->drag == MotuEngine::Drag::Mini) {
             miniNavigate(e, x, y);
         } else if (e->drag == MotuEngine::Drag::Lasso) {
             Pt p;
-            toContent(e, x, y, p.x, p.y);
+            p.x = cx;
+            p.y = cy;
             e->lasso.push_back(p);
         } else if (e->drag == MotuEngine::Drag::MoveSel) {
             const float dx = (x - e->lastX) / e->zoom, dy = (y - e->lastY) / e->zoom;
@@ -1048,66 +767,40 @@ std::string onPointer(MotuEngine *e, const Json &j)
         e->drag = MotuEngine::Drag::None;
         if (drag == MotuEngine::Drag::Ink) {
             e->drag = MotuEngine::Drag::Ink;
-            // 导图上用笔轻点节点 = 选中，不留墨点；轻点折叠按钮 = 折叠 / 展开
+            // 笔轻点（< 3vp、≤ 3 个点）：不留墨点，当作点选（卡片 / 连线 / 容器 / 空白取消选中、双击空白新建卡片）
             const bool tap = std::hypot(x - e->downX, y - e->downY) < 3 && e->cur.pts.size() <= 3;
-            const std::string fold = tap && isMap ? hitCollapse(e, x, y) : "";
-            const std::string hit = tap && isMap ? hitNode(e, x, y) : "";
-            if (!fold.empty()) {
+            if (tap && isMap) {
                 inkEnd(e, false);
-                snapshot(e);
-                findNode(e, fold)->collapsed = !findNode(e, fold)->collapsed;
-                changed(e);
-            } else if (!hit.empty()) {
-                inkEnd(e, false);
-                e->m.selection = hit;
-                ++e->selRev;
-                ++e->rev;
+                float dcx = 0, dcy = 0;
+                toContent(e, e->downX, e->downY, dcx, dcy);
+                bool ch = false;
+                if (e->canvas.down(dcx, dcy, "mouse", "select", tMs, e->zoom)) {
+                    ch = e->canvas.up(dcx, dcy, false, tMs);
+                } else {
+                    e->canvas.up(dcx, dcy, true, tMs);
+                    ch = e->canvas.tapEmpty(dcx, dcy, tMs);
+                }
+                if (ch) {
+                    changed(e);
+                } else {
+                    ++e->rev;
+                }
             } else {
                 inkEnd(e, up);
             }
-        } else if (drag == MotuEngine::Drag::MoveMap) {
-            changed(e);
-            e->dragNode.clear();
-        } else if (drag == MotuEngine::Drag::NodeDrag) {
-            if (up && !e->dropTarget.empty()) {
-                // 拖到另一个节点上：换父节点（PRD 4.2）
-                snapshot(e);
-                const std::string nodeId = e->dragNode;
-                Node *n = findNode(e, nodeId);
-                if (Node *op = findNode(e, n->parent)) {
-                    auto &ch = op->children;
-                    for (size_t i = 0; i < ch.size(); ++i) {
-                        if (ch[i] == nodeId) {
-                            ch.erase(ch.begin() + static_cast<long>(i));
-                            break;
-                        }
-                    }
-                }
-                Node *target = findNode(e, e->dropTarget);
-                target->children.push_back(nodeId);
-                target->collapsed = false;
-                findNode(e, nodeId)->parent = target->id;
-                e->m.selection = nodeId;
-                changed(e);
-            }
-            e->dragNode.clear();
-            e->dropTarget.clear();
-        } else if (drag == MotuEngine::Drag::Mini) {
-            miniNavigate(e, x, y);
-        } else if ((drag == MotuEngine::Drag::Tap || drag == MotuEngine::Drag::NodeCandidate) && up) {
-            const std::string fold = isMap ? hitCollapse(e, x, y) : "";
-            if (!fold.empty()) {
-                snapshot(e);
-                findNode(e, fold)->collapsed = !findNode(e, fold)->collapsed;
+        } else if (drag == MotuEngine::Drag::Canvas) {
+            if (e->canvas.up(cx, cy, !up, tMs)) {
                 changed(e);
             } else {
-                const std::string hit = isMap ? hitNode(e, x, y) : "";
-                e->m.selection = hit;  // 点空白取消选中（节点操作气泡随之收起）
-                e->selStrokes.clear();
-                ++e->selRev;
                 ++e->rev;
             }
-            e->dragNode.clear();
+        } else if (drag == MotuEngine::Drag::Tap && up) {
+            if (isMap && e->canvas.tapEmpty(cx, cy, tMs)) {
+                changed(e);
+            } else {
+                e->selStrokes.clear();
+                ++e->rev;
+            }
         } else if (drag == MotuEngine::Drag::Erase && e->erasedThisDrag) {
             changed(e);
         } else if (drag == MotuEngine::Drag::Lasso) {
@@ -1128,50 +821,11 @@ std::string onKey(MotuEngine *e, const Json &j)
         return ok();
     }
     const std::string key = j.str("key");
-    Node *sel = findNode(e, "$selection");
-    if (sel == nullptr || (e->kind != "map" && e->kind != "studyset")) {
-        return ok();
-    }
-    if (key == "Tab") {
-        snapshot(e);
-        const std::string id = addChild(e, sel, "新节点", -1);
-        changed(e);
-        return "{\"ok\":true,\"node\":" + jsonQuote(id) + "}";
-    }
-    if (key == "Enter") {
-        snapshot(e);
-        Node *parent = sel->parent.empty() ? sel : findNode(e, sel->parent);
-        int index = -1;
-        if (!sel->parent.empty() && parent != nullptr) {
-            for (size_t i = 0; i < parent->children.size(); ++i) {
-                if (parent->children[i] == sel->id) {
-                    index = static_cast<int>(i) + 1;
-                }
-            }
-        }
-        const std::string id = addChild(e, parent, "新节点", index);
-        changed(e);
-        return "{\"ok\":true,\"node\":" + jsonQuote(id) + "}";
-    }
-    if (key == " ") {
-        if (!sel->children.empty()) {
-            snapshot(e);
-            sel->collapsed = !sel->collapsed;
-            changed(e);
-        }
-        return ok();
-    }
     if ((key == "Delete" || key == "Backspace") && !e->selStrokes.empty()) {
         snapshot(e);
         std::vector<Stroke> keep;
         for (size_t i = 0; i < e->m.strokes.size(); ++i) {
-            bool chosen = false;
-            for (size_t idx : e->selStrokes) {
-                if (idx == i) {
-                    chosen = true;
-                }
-            }
-            if (!chosen) {
+            if (std::find(e->selStrokes.begin(), e->selStrokes.end(), i) == e->selStrokes.end()) {
                 keep.push_back(e->m.strokes[i]);
             }
         }
@@ -1180,34 +834,51 @@ std::string onKey(MotuEngine *e, const Json &j)
         changed(e);
         return ok();
     }
-    if (key == "Delete" || key == "Backspace") {
-        if (!sel->parent.empty()) {
-            snapshot(e);
-            deleteNode(e, sel->id);
-            changed(e);
-        }
+    if (!isMapKind(e)) {
         return ok();
     }
-    Node *parent = sel->parent.empty() ? nullptr : findNode(e, sel->parent);
-    if (key == "ArrowRight" && !sel->children.empty() && !sel->collapsed) {
-        e->m.selection = sel->children[0];
-    } else if (key == "ArrowLeft" && parent != nullptr) {
-        e->m.selection = parent->id;
-    } else if ((key == "ArrowUp" || key == "ArrowDown") && parent != nullptr) {
-        auto &ch = parent->children;
-        for (size_t i = 0; i < ch.size(); ++i) {
-            if (ch[i] == sel->id) {
-                if (key == "ArrowUp" && i > 0) {
-                    e->m.selection = ch[i - 1];
-                } else if (key == "ArrowDown" && i + 1 < ch.size()) {
-                    e->m.selection = ch[i + 1];
-                }
-                break;
+    std::string result;
+    if (e->canvas.key(key, result)) {
+        changed(e);
+    } else {
+        ++e->rev;
+    }
+    return result.empty() ? ok() : result;
+}
+
+/** 适应全图：卡片、容器和批注墨迹都放进视口（最大 1.5 倍） */
+void fitAll(MotuEngine *e)
+{
+    e->canvas.relayout();
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    bool any = e->canvas.bounds(x0, y0, x1, y1);
+    for (const auto &s : e->m.strokes) {
+        float ox = 0, oy = 0;
+        if (!strokeOrigin(e, s, ox, oy)) {
+            continue;
+        }
+        for (const auto &p : s.pts) {
+            if (!any) {
+                x0 = x1 = p.x + ox;
+                y0 = y1 = p.y + oy;
+                any = true;
             }
+            x0 = std::min(x0, p.x + ox);
+            y0 = std::min(y0, p.y + oy);
+            x1 = std::max(x1, p.x + ox);
+            y1 = std::max(y1, p.y + oy);
         }
     }
-    ++e->rev;
-    return ok();
+    if (!any || e->viewW <= 0) {
+        e->viewInit = false;
+        return;
+    }
+    const float m = 64;
+    const float z = std::min(1.5f, std::min((e->viewW - m * 2) / std::max(1.0f, x1 - x0), (e->viewH - m * 2 - 120) / std::max(1.0f, y1 - y0)));
+    e->zoom = std::max(0.25f, z);
+    e->panX = e->viewW / 2 - (x0 + x1) / 2 * e->zoom;
+    e->panY = (e->viewH - 120) / 2 - (y0 + y1) / 2 * e->zoom;
+    e->viewInit = true;
 }
 
 std::string applyOne(MotuEngine *e, const Json &j)
@@ -1235,10 +906,7 @@ std::string applyOne(MotuEngine *e, const Json &j)
         const std::string phase = j.str("phase");
         if (kind == "undo3") {
             Json u;
-            u.type = Json::Type::Object;
-            u.obj.emplace_back("cmd", Json());
-            u.obj.back().second.type = Json::Type::String;
-            u.obj.back().second.s = "undo";
+            motu::parseJson("{\"cmd\":\"undo\"}", u);
             return applyOne(e, u);
         }
         if (phase == "begin") {
@@ -1284,9 +952,9 @@ std::string applyOne(MotuEngine *e, const Json &j)
     if (cmd == "new_note") {
         e->kind = j.str("kind", "map");
         resetMap(e, j.str("title"));
-        if (e->kind != "map" && e->kind != "studyset") {
-            e->m.nodes.clear();
-            e->m.selection.clear();
+        if (!isMapKind(e)) {
+            e->m.doc = motu::CardDoc();
+            e->canvas.relayout();
         }
         changed(e);
         return ok();
@@ -1301,6 +969,8 @@ std::string applyOne(MotuEngine *e, const Json &j)
         to.push_back(e->m);
         e->m = from.back();
         from.pop_back();
+        bindCanvas(e);
+        e->canvas.relayout();
         changed(e);
         return ok();
     }
@@ -1332,25 +1002,23 @@ std::string applyOne(MotuEngine *e, const Json &j)
         return ok();
     }
     if (cmd == "fit") {
-        e->viewInit = false;
-        return ok();
-    }
-    if (cmd == "focus") {
-        // 视口居中到节点（默认当前选中）
-        layout(e);
-        Node *n = findNode(e, j.str("node", "$selection"));
-        if (n == nullptr || e->boxes.find(n->id) == e->boxes.end()) {
-            return fail("node not found", -4);
-        }
-        const Box &b = e->boxes[n->id];
-        e->panX = e->viewW / 2 - (b.x + b.w / 2) * e->zoom;
-        e->panY = e->viewH / 2 - (b.y + b.h / 2) * e->zoom;
-        e->viewInit = true;
+        fitAll(e);
         ++e->rev;
         return ok();
     }
-    if (cmd == "set_focus_mode") {
-        e->focusMode = j.boolean("on", !e->focusMode);
+    if (cmd == "focus") {
+        e->canvas.relayout();
+        std::string id = j.str("node", "$selection");
+        if (id == "$selection") {
+            id = e->canvas.primary();
+        }
+        auto it = e->canvas.rects.find(id);
+        if (it == e->canvas.rects.end()) {
+            return fail("node not found", -4);
+        }
+        e->panX = e->viewW / 2 - it->second.cx() * e->zoom;
+        e->panY = e->viewH / 2 - it->second.cy() * e->zoom;
+        e->viewInit = true;
         ++e->rev;
         return ok();
     }
@@ -1359,115 +1027,34 @@ std::string applyOne(MotuEngine *e, const Json &j)
         ++e->rev;
         return ok();
     }
-    if (cmd == "delete_selection") {
+    if (cmd == "set_annotations") {
+        e->annotations = j.boolean("on", !e->annotations);
+        ++e->rev;
+        return ok();
+    }
+    if (cmd == "set_focus_mode" || cmd == "set_layout") {
+        return ok();
+    }
+    if (cmd == "delete_selection" && !e->selStrokes.empty()) {
         Json k;
         motu::parseJson(R"({"phase":"down","key":"Delete"})", k);
         return onKey(e, k);
     }
-    if (cmd == "set_layout") {
-        return ok();
-    }
-    // ---- 模型命令（都需要导图） ----
-    if (e->kind != "map" && e->kind != "studyset") {
+    // ---- 卡片画布命令（都需要导图） ----
+    if (!isMapKind(e)) {
         return fail("当前笔记类型不支持 " + cmd, -5);
     }
-    if (cmd == "add_child" || cmd == "add_sibling") {
-        const bool child = cmd == "add_child";
-        Node *ref = findNode(e, j.str(child ? "parent" : "node", "$selection"));
-        if (ref == nullptr) {
-            return fail("node not found", -4);
-        }
-        snapshot(e);
-        std::string id;
-        if (child || ref->parent.empty()) {
-            id = addChild(e, ref, j.str("title"), -1);
-        } else {
-            const std::string refId = ref->id;
-            Node *parent = findNode(e, ref->parent);
-            int index = -1;
-            for (size_t i = 0; i < parent->children.size(); ++i) {
-                if (parent->children[i] == refId) {
-                    index = static_cast<int>(i) + 1;
-                }
-            }
-            id = addChild(e, parent, j.str("title"), index);
-        }
-        changed(e);
-        return "{\"ok\":true,\"node\":" + jsonQuote(id) + "}";
+    bool ch = false;
+    const std::string r = e->canvas.command(j, viewOf(e), ch);
+    if (r.empty()) {
+        return fail("unknown cmd: " + cmd, -2);
     }
-    Node *n = findNode(e, j.str("node", "$selection"));
-    if (cmd == "select") {
-        const Json *nj = j.get("node");
-        if (nj == nullptr || nj->isNull()) {
-            e->m.selection.clear();
-        } else if (n != nullptr) {
-            e->m.selection = n->id;
-        }
+    if (ch) {
+        changed(e);
+    } else {
         ++e->rev;
-        return ok();
     }
-    if (n == nullptr) {
-        return fail("node not found", -4);
-    }
-    if (cmd == "set_title") {
-        snapshot(e);
-        n->title = j.str("title");
-        changed(e);
-        return ok();
-    }
-    if (cmd == "set_collapsed" || cmd == "toggle_collapsed") {
-        snapshot(e);
-        n->collapsed = cmd == "toggle_collapsed" ? !n->collapsed : j.boolean("collapsed");
-        changed(e);
-        return ok();
-    }
-    if (cmd == "delete_node") {
-        if (n->parent.empty()) {
-            return fail("不能删除根节点", -3);
-        }
-        snapshot(e);
-        deleteNode(e, n->id);
-        changed(e);
-        return ok();
-    }
-    if (cmd == "move_node") {
-        const std::string nodeId = n->id;
-        const std::string oldParent = n->parent;
-        Node *np = findNode(e, j.str("new_parent"));
-        if (np == nullptr || oldParent.empty()) {
-            return fail("bad move", -3);
-        }
-        std::vector<std::string> sub;
-        collectSubtree(e, nodeId, sub);
-        for (const auto &s : sub) {
-            if (s == np->id) {
-                return fail("不能移到自己的子树里", -3);
-            }
-        }
-        snapshot(e);
-        const std::string npId = np->id;
-        if (Node *op = findNode(e, oldParent)) {
-            auto &ch = op->children;
-            for (size_t i = 0; i < ch.size(); ++i) {
-                if (ch[i] == nodeId) {
-                    ch.erase(ch.begin() + static_cast<long>(i));
-                    break;
-                }
-            }
-        }
-        Node *target = findNode(e, npId);
-        const int index = static_cast<int>(j.num("index", -1));
-        auto &ch = target->children;
-        if (index < 0 || index > static_cast<int>(ch.size())) {
-            ch.push_back(nodeId);
-        } else {
-            ch.insert(ch.begin() + index, nodeId);
-        }
-        findNode(e, nodeId)->parent = npId;
-        changed(e);
-        return ok();
-    }
-    return fail("unknown cmd: " + cmd, -2);
+    return r;
 }
 
 // ---------------- 绘制 ----------------
@@ -1656,136 +1243,6 @@ void drawStroke(motu::Raster &r, const std::vector<Pt> &pts, const Stroke &s, fl
     r.polyline(xy.data(), ws.data(), pts.size(), c);
 }
 
-/** 聚焦模式下当前分支（选中节点的祖先 + 子树）之外的节点透明度 20%；拖动中的子树 35% */
-float nodeAlpha(MotuEngine *e, const std::string &id)
-{
-    if (!e->dragNode.empty() && e->drag == MotuEngine::Drag::NodeDrag && inSubtree(e, e->dragNode, id)) {
-        return 0.35f;
-    }
-    if (!e->focusMode || e->m.selection.empty()) {
-        return 1;
-    }
-    Node *sel = findNode(e, e->m.selection);
-    if (sel == nullptr || sel->parent.empty()) {
-        return 1;  // 选中中心主题：全图都是当前分支
-    }
-    if (inSubtree(e, sel->id, id)) {
-        return 1;
-    }
-    for (Node *a = findNode(e, sel->parent); a != nullptr; a = a->parent.empty() ? nullptr : findNode(e, a->parent)) {
-        if (a->id == id) {
-            return 1;
-        }
-    }
-    return 0.2f;
-}
-
-void drawNode(MotuEngine *e, motu::Raster &r, const Node &n, const Box &b, float x, float y, float scale, float alpha,
-              uint8_t *buf, uint32_t width, uint32_t height)
-{
-    const float z = e->zoom;
-    const float w = b.w * z * scale, h = b.h * z * scale;
-    const bool sel = n.id == e->m.selection;
-    const Rgba bc = motu::withAlpha(branchColor(e, n, b.branch), alpha);
-    const float rad = (b.depth == 0 ? 20.0f : 14.0f) * z * scale;
-    if (sel) {
-        r.strokeRoundRect(x - 3 * scale, y - 3 * scale, w + 6 * scale, h + 6 * scale, rad + 3 * scale, 4 * z * scale,
-                          motu::withAlpha(e->theme.selection, 0.25f * alpha));
-    }
-    Rgba textColor = motu::withAlpha(e->theme.nodeText, alpha);
-    if (b.depth == 0) {
-        r.fillRoundRect(x, y, w, h, rad, motu::withAlpha(e->theme.rootFill, alpha));
-        textColor = motu::withAlpha(e->theme.rootText, alpha);
-    } else {
-        r.fillRoundRect(x, y, w, h, rad, motu::withAlpha(e->theme.nodeFill, alpha));
-        r.strokeRoundRect(x, y, w, h, rad, 1 * z * scale, motu::withAlpha(bc, 0.55f));
-        r.fillRoundRect(x + 1.5f * z * scale, y + 8 * z * scale, 3 * z * scale, h - 16 * z * scale, 1.5f * z * scale, bc);
-    }
-    if (sel) {
-        r.strokeRoundRect(x, y, w, h, rad, 2 * z * scale, motu::withAlpha(e->theme.selection, alpha));
-    }
-    // 标题：真机上用系统字体；否则画文字条
-    const float fs = b.fontSize * z * scale;
-    const float tx = x + (b.depth == 0 ? 20 : 17) * z * scale;
-    const float tw = textWidth(n.title, b.fontSize) * z * scale;
-    if (!motu::stubDrawText(buf, width, height, n.title, tx, y + h / 2, fs, textColor, b.depth <= 1)) {
-        r.fillRoundRect(tx, y + h / 2 - fs * 0.28f, tw, fs * 0.56f, fs * 0.28f, motu::withAlpha(textColor, 0.45f));
-    }
-}
-
-void drawMap(MotuEngine *e, motu::Raster &r, float scale, uint8_t *buf, uint32_t width, uint32_t height)
-{
-    layout(e);
-    const float z = e->zoom;
-    auto X = [&](float cx) { return (cx * z + e->panX) * scale; };
-    auto Y = [&](float cy) { return (cy * z + e->panY) * scale; };
-    // 连线
-    for (const auto &n : e->m.nodes) {
-        if (n.parent.empty()) {
-            continue;
-        }
-        auto it = e->boxes.find(n.id);
-        auto ip = e->boxes.find(n.parent);
-        if (it == e->boxes.end() || ip == e->boxes.end()) {
-            continue;
-        }
-        const Box &b = it->second, &p = ip->second;
-        const float x0 = X(p.x + p.w), y0 = Y(p.y + p.h / 2), x3 = X(b.x), y3 = Y(b.y + b.h / 2);
-        const float mx = (x0 + x3) / 2;
-        const float lw = (b.depth == 1 ? 3.0f : (b.depth == 2 ? 2.0f : 1.5f)) * z * scale;
-        r.cubic(x0, y0, mx, y0, mx, y3, x3, y3, lw, motu::withAlpha(branchColor(e, n, b.branch), nodeAlpha(e, n.id)));
-    }
-    // 节点
-    for (const auto &n : e->m.nodes) {
-        auto it = e->boxes.find(n.id);
-        if (it == e->boxes.end()) {
-            continue;
-        }
-        const Box &b = it->second;
-        const float x = X(b.x), y = Y(b.y), w = b.w * z * scale, h = b.h * z * scale;
-        if (x > r.width() || y > r.height() || x + w + 20 * scale < 0 || y + h < 0) {
-            continue;
-        }
-        const float alpha = nodeAlpha(e, n.id);
-        drawNode(e, r, n, b, x, y, scale, alpha, buf, width, height);
-        if (n.id == e->dropTarget) {
-            // 拖放目标：accent 粗描边
-            const float rad = (b.depth == 0 ? 20.0f : 14.0f) * z * scale;
-            r.strokeRoundRect(x - 4 * scale, y - 4 * scale, w + 8 * scale, h + 8 * scale, rad + 4 * scale, 3 * scale,
-                              e->theme.selection);
-        }
-        // 折叠 / 展开按钮：折叠时实心圆 + 子节点数；选中且展开时空心圆 + 减号
-        if (!n.children.empty()) {
-            const Rgba bc = motu::withAlpha(branchColor(e, n, b.branch), alpha);
-            const float cx = x + w + 9 * z * scale, cy = y + h / 2;
-            if (n.collapsed) {
-                r.fillCircle(cx, cy, 8 * z * scale, bc);
-                const std::string cnt = std::to_string(n.children.size());
-                const float fs = 10 * z * scale;
-                if (!motu::stubDrawText(buf, width, height, cnt, cx - fs * 0.3f * static_cast<float>(cnt.size()), cy, fs,
-                                        motu::rgbaFromHex("#FFFFFF", {}), true)) {
-                    r.fillCircle(cx, cy, 2.5f * z * scale, motu::rgbaFromHex("#FFFFFF", {}));
-                }
-            } else if (n.id == e->m.selection && !n.parent.empty()) {
-                r.fillCircle(cx, cy, 7 * z * scale, e->theme.nodeFill);
-                r.strokeRoundRect(cx - 7 * z * scale, cy - 7 * z * scale, 14 * z * scale, 14 * z * scale, 7 * z * scale,
-                                  1.2f * z * scale, bc);
-                r.segment(cx - 3.5f * z * scale, cy, cx + 3.5f * z * scale, cy, 1.5f * z * scale, 1.5f * z * scale, bc);
-            }
-        }
-    }
-    // 拖动中的节点：跟手的半透明副本
-    if (e->drag == MotuEngine::Drag::NodeDrag && !e->dragNode.empty()) {
-        Node *n = findNode(e, e->dragNode);
-        auto it = e->boxes.find(e->dragNode);
-        if (n != nullptr && it != e->boxes.end()) {
-            const Box &b = it->second;
-            const float gx = (e->dragVX - 12) * scale, gy = e->dragVY * scale - b.h * z * scale / 2;
-            drawNode(e, r, *n, b, gx, gy, scale, 0.85f, buf, width, height);
-        }
-    }
-}
-
 /** 套索路径、笔迹选区框 */
 void drawSelection(MotuEngine *e, motu::Raster &r, float scale)
 {
@@ -1815,7 +1272,7 @@ void drawSelection(MotuEngine *e, motu::Raster &r, float scale)
     }
 }
 
-/** 缩略图：面板 + 节点色块 + 当前视口（accent 描边） */
+/** 缩略图：面板 + 卡片色块 + 当前视口（accent 描边） */
 void drawMinimap(MotuEngine *e, motu::Raster &r, float scale)
 {
     MiniMap m;
@@ -1828,15 +1285,21 @@ void drawMinimap(MotuEngine *e, motu::Raster &r, float scale)
     r.fillRoundRect((m.x) * S, (m.y + 2) * S, m.w * S, m.h * S, 12 * S, motu::rgbaFromHex("#0F0F172A", {}));
     r.fillRoundRect(m.x * S, m.y * S, m.w * S, m.h * S, 12 * S, panel);
     r.strokeRoundRect(m.x * S, m.y * S, m.w * S, m.h * S, 12 * S, 1 * S, border);
-    for (const auto &n : e->m.nodes) {
-        auto it = e->boxes.find(n.id);
-        if (it == e->boxes.end()) {
+    for (const auto &c : e->m.doc.cards) {
+        auto it = e->canvas.rects.find(c.id);
+        if (it == e->canvas.rects.end()) {
             continue;
         }
-        const Box &b = it->second;
-        const Rgba c = b.depth == 0 ? e->theme.rootFill : motu::withAlpha(branchColor(e, n, b.branch), 0.75f);
+        const motu::CRect &b = it->second;
+        Rgba col = e->theme.selection;
+        for (const auto &kv : e->theme.branch) {
+            if (kv.first == c.color) {
+                col = kv.second;
+            }
+        }
         const float bw = std::max(2.0f, b.w * m.s), bh = std::max(1.5f, b.h * m.s);
-        r.fillRoundRect((b.x * m.s + m.ox) * S, (b.y * m.s + m.oy) * S, bw * S, bh * S, std::min(bh / 2, 2.0f) * S, c);
+        r.fillRoundRect((b.x * m.s + m.ox) * S, (b.y * m.s + m.oy) * S, bw * S, bh * S, std::min(bh / 2, 2.0f) * S,
+                        motu::withAlpha(col, 0.75f));
     }
     // 视口
     float vx0 = (-e->panX / e->zoom) * m.s + m.ox, vy0 = (-e->panY / e->zoom) * m.s + m.oy;
@@ -1851,6 +1314,82 @@ void drawMinimap(MotuEngine *e, motu::Raster &r, float scale)
     }
 }
 
+motu::CardTheme cardTheme(const MotuEngine *e)
+{
+    motu::CardTheme t;
+    t.dark = e->theme.dark;
+    t.cardFill = e->theme.dark ? motu::rgbaFromHex("#1E2435", {}) : motu::rgbaFromHex("#FFFFFF", {});
+    t.cardText = e->theme.nodeText;
+    t.subText = e->theme.dark ? motu::rgbaFromHex("#8A94AD", {}) : motu::rgbaFromHex("#64748B", {});
+    t.line = e->theme.dark ? motu::rgbaFromHex("#2A3247", {}) : motu::rgbaFromHex("#E2E8F0", {});
+    t.accent = e->theme.selection;
+    t.relLine = e->theme.dark ? motu::rgbaFromHex("#6B7690", {}) : motu::rgbaFromHex("#94A3B8", {});
+    t.colors = e->theme.branch;
+    return t;
+}
+
+/** 画一层：All 整帧；拖动中 Static（底色、网格、不动的卡片 / 线 / 笔迹）与 Moving（动的部分 + 缩略图）分开画 */
+void renderScene(MotuEngine *e, uint8_t *buf, uint32_t width, uint32_t height, float scale,
+                 motu::CardCanvas::Layer layer)
+{
+    using Layer = motu::CardCanvas::Layer;
+    const bool isMap = isMapKind(e);
+    motu::Raster r(buf, static_cast<int>(width), static_cast<int>(height));
+    if (layer != Layer::Moving) {
+        r.clear(isMap ? e->theme.canvas
+                      : (e->theme.dark ? motu::rgbaFromHex("#171C28", {}) : motu::rgbaFromHex("#FFFFFF", {})));
+        if (isMap && e->theme.dot.a > 0) {
+            const float g = e->theme.dotGap * e->zoom * scale;
+            if (g >= 8) {
+                const float ox = std::fmod(e->panX * scale, g), oy = std::fmod(e->panY * scale, g);
+                for (float y = oy < 0 ? oy + g : oy; y < height; y += g) {
+                    for (float x = ox < 0 ? ox + g : ox; x < width; x += g) {
+                        r.fillCircle(x, y, 1.2f * scale, e->theme.dot);
+                    }
+                }
+            }
+        } else if (!isMap) {
+            drawPaper(e, r, scale);
+        }
+    }
+    if (isMap) {
+        const motu::TextFn text = [&](const std::string &s, float x, float yc, float fs, Rgba c, bool bold) {
+            return motu::stubDrawText(buf, width, height, s, x, yc, fs, c, bold);
+        };
+        e->canvas.render(r, viewOf(e, scale), cardTheme(e), text, layer);
+    }
+    for (const auto &s : e->m.strokes) {
+        // 附着在被拖卡片上的笔迹跟着卡片动，属于动的一层；批注层笔迹不动
+        const bool mv = isMap && !s.node.empty() && e->canvas.moving(s.node);
+        if (layer != Layer::All && (layer == Layer::Moving) != mv) {
+            continue;
+        }
+        float ox = 0, oy = 0;
+        if (!strokeOrigin(e, s, ox, oy)) {
+            continue;
+        }
+        if (isMap && s.node.empty() && !e->annotations) {
+            continue;  // 批注层隐藏
+        }
+        drawStroke(r, s.pts, s, e->zoom, e->panX + ox * e->zoom, e->panY + oy * e->zoom, scale, 1);
+    }
+    if (layer != Layer::Moving) {
+        drawSelection(e, r, scale);
+    }
+    if (layer == Layer::All && e->drag == MotuEngine::Drag::Ink) {
+        drawStroke(r, e->cur.pts, e->cur, e->zoom, e->panX, e->panY, scale, 1);
+        if (!e->predicted.empty() && !e->cur.pts.empty()) {
+            std::vector<Pt> pr;
+            pr.push_back(e->cur.pts.back());
+            pr.insert(pr.end(), e->predicted.begin(), e->predicted.end());
+            drawStroke(r, pr, e->cur, e->zoom, e->panX, e->panY, scale, 0.5f);
+        }
+    }
+    if (isMap && layer != Layer::Static) {
+        drawMinimap(e, r, scale);
+    }
+}
+
 }  // namespace
 
 // ======================= C ABI =======================
@@ -1860,6 +1399,7 @@ extern "C" {
 MotuEngine *motu_engine_new(const char *assets_root_utf8)
 {
     auto *e = new MotuEngine();
+    bindCanvas(e);
     if (assets_root_utf8 != nullptr) {
         e->assets = assets_root_utf8;
     }
@@ -1916,52 +1456,51 @@ int32_t motu_engine_render_rgba(MotuEngine *e, uint32_t width, uint32_t height, 
     }
     e->viewW = width / scale;
     e->viewH = height / scale;
+    const bool isMap = isMapKind(e);
     if (!e->viewInit) {
         e->zoom = 1;
-        e->panX = (e->kind == "map" || e->kind == "studyset") ? 48 : 0;
-        e->panY = (e->kind == "map" || e->kind == "studyset") ? e->viewH / 2 : 0;
+        if (isMap) {
+            fitAll(e);
+            if (e->zoom > 1) {
+                const float k = 1 / e->zoom;
+                zoomAt(e, e->viewW / 2, (e->viewH - 120) / 2, k);
+            }
+        } else {
+            e->panX = 0;
+            e->panY = 0;
+        }
         e->viewInit = true;
     }
-    motu::Raster r(out_buf, static_cast<int>(width), static_cast<int>(height));
-    const bool isMap = e->kind == "map" || e->kind == "studyset";
-    r.clear(isMap ? e->theme.canvas : (e->theme.dark ? motu::rgbaFromHex("#171C28", {}) : motu::rgbaFromHex("#FFFFFF", {})));
-    if (isMap && e->theme.dot.a > 0) {
-        const float g = e->theme.dotGap * e->zoom * scale;
-        if (g >= 8) {
-            const float ox = std::fmod(e->panX * scale, g), oy = std::fmod(e->panY * scale, g);
-            for (float y = oy < 0 ? oy + g : oy; y < height; y += g) {
-                for (float x = ox < 0 ? ox + g : ox; x < width; x += g) {
-                    r.fillCircle(x, y, 1.2f * scale, e->theme.dot);
-                }
-            }
-        }
-    } else if (!isMap) {
-        drawPaper(e, r, scale);
-    }
+    using Layer = motu::CardCanvas::Layer;
     if (isMap) {
-        drawMap(e, r, scale, out_buf, width, height);
+        e->canvas.relayout();
     }
-    for (const auto &s : e->m.strokes) {
-        float ox = 0, oy = 0;
-        if (!strokeOrigin(e, s, ox, oy)) {
-            continue;
+    const size_t n = static_cast<size_t>(width) * height * 4;
+    if (isMap && e->canvas.layeredDrag()) {
+        // 拖动中：静态层（不动的部分）只在拖动开始 / 视口变了时画一次，之后每帧拷贝 + 只画动的部分
+        MotuEngine::LayerCache &c = e->layer;
+        if (!c.valid || c.gen != e->canvas.dragGen() || c.w != width || c.h != height || c.scale != scale ||
+            c.zoom != e->zoom || c.panX != e->panX || c.panY != e->panY || c.buf.size() != n) {
+            c.buf.resize(n);
+            renderScene(e, c.buf.data(), width, height, scale, Layer::Static);
+            c.valid = true;
+            c.gen = e->canvas.dragGen();
+            c.w = width;
+            c.h = height;
+            c.scale = scale;
+            c.zoom = e->zoom;
+            c.panX = e->panX;
+            c.panY = e->panY;
         }
-        const float alpha = isMap && !s.node.empty() ? nodeAlpha(e, s.node) : (e->focusMode && isMap ? 0.2f : 1.0f);
-        drawStroke(r, s.pts, s, e->zoom, e->panX + ox * e->zoom, e->panY + oy * e->zoom, scale, alpha);
+        std::memcpy(out_buf, c.buf.data(), n);
+        renderScene(e, out_buf, width, height, scale, Layer::Moving);
+        return 0;
     }
-    drawSelection(e, r, scale);
-    if (e->drag == MotuEngine::Drag::Ink) {
-        drawStroke(r, e->cur.pts, e->cur, e->zoom, e->panX, e->panY, scale, 1);
-        if (!e->predicted.empty() && !e->cur.pts.empty()) {
-            std::vector<Pt> pr;
-            pr.push_back(e->cur.pts.back());
-            pr.insert(pr.end(), e->predicted.begin(), e->predicted.end());
-            drawStroke(r, pr, e->cur, e->zoom, e->panX, e->panY, scale, 0.5f);
-        }
+    if (isMap && e->layer.buf.size() != n) {
+        e->layer.buf.resize(n);  // 先备好静态层缓冲，第一次拖动时不用现申请 18MB（真机曾耗 200ms）
     }
-    if (isMap) {
-        drawMinimap(e, r, scale);
-    }
+    e->layer.valid = false;
+    renderScene(e, out_buf, width, height, scale, Layer::All);
     return 0;
 }
 
@@ -1970,7 +1509,10 @@ char *motu_engine_hit_test(MotuEngine *e, float x, float y)
     if (e == nullptr) {
         return nullptr;
     }
-    const std::string id = hitNode(e, x, y);
+    e->canvas.relayout();
+    float cx = 0, cy = 0;
+    toContent(e, x, y, cx, cy);
+    const std::string id = e->canvas.hitCard(cx, cy);
     return id.empty() ? nullptr : dupStr(id);
 }
 
@@ -1979,20 +1521,25 @@ char *motu_engine_get_state_json(MotuEngine *e)
     if (e == nullptr) {
         return nullptr;
     }
+    e->canvas.relayout();
+    const std::string first = e->m.doc.cards.empty() ? "" : e->m.doc.cards[0].id;
+    const std::string sel = e->canvas.primary();
     std::string o = "{\"kind\":" + jsonQuote(e->kind) + ",\"engine\":\"stub\",\"rev\":" + std::to_string(e->rev) +
-                     ",\"title\":" + jsonQuote(e->m.nodes.empty() ? "" : e->m.nodes[0].title) +
-                     ",\"can_undo\":" + (e->undo.empty() ? "false" : "true") +
-                     ",\"can_redo\":" + (e->redo.empty() ? "false" : "true") +
-                     ",\"selection\":" + (e->m.selection.empty() ? "null" : jsonQuote(e->m.selection)) +
-                     ",\"sel_rev\":" + std::to_string(e->selRev) +
-                     ",\"root\":" + jsonQuote(e->m.nodes.empty() ? "" : e->m.nodes[0].id) +
-                     ",\"tool\":" + jsonQuote(e->tool) + ",\"theme\":" + jsonQuote(e->theme.id) +
-                     ",\"writing\":" + (e->drag == MotuEngine::Drag::Ink ? "true" : "false") + ",\"viewport\":{\"pan_x\":" +
-                     std::to_string(e->panX) + ",\"pan_y\":" + std::to_string(e->panY) + ",\"zoom\":" + std::to_string(e->zoom) +
-                     "},\"stroke_count\":" + std::to_string(e->m.strokes.size()) +
-                     ",\"selected_strokes\":" + std::to_string(e->selStrokes.size()) +
-                     ",\"focus_mode\":" + (e->focusMode ? "true" : "false") +
-                     ",\"minimap\":" + (e->minimap ? "true" : "false");
+                    ",\"title\":" + jsonQuote(e->m.doc.cards.empty() ? "" : e->m.doc.cards[0].title) +
+                    ",\"can_undo\":" + (e->undo.empty() ? "false" : "true") +
+                    ",\"can_redo\":" + (e->redo.empty() ? "false" : "true") +
+                    ",\"selection\":" + (sel.empty() ? "null" : jsonQuote(sel)) +
+                    ",\"sel_rev\":" + std::to_string(e->canvas.selRev) + ",\"root\":" + jsonQuote(first) +
+                    ",\"tool\":" + jsonQuote(e->tool) + ",\"theme\":" + jsonQuote(e->theme.id) +
+                    ",\"writing\":" + (e->drag == MotuEngine::Drag::Ink ? "true" : "false") + ",\"viewport\":{\"pan_x\":" +
+                    std::to_string(e->panX) + ",\"pan_y\":" + std::to_string(e->panY) + ",\"zoom\":" + std::to_string(e->zoom) +
+                    "},\"stroke_count\":" + std::to_string(e->m.strokes.size()) +
+                    ",\"selected_strokes\":" + std::to_string(e->selStrokes.size()) +
+                    ",\"card_count\":" + std::to_string(e->m.doc.cards.size()) +
+                    ",\"link_count\":" + std::to_string(e->m.doc.links.size()) +
+                    ",\"frame_count\":" + std::to_string(e->m.doc.frames.size()) +
+                    ",\"annotations\":" + (e->annotations ? "true" : "false") +
+                    ",\"minimap\":" + (e->minimap ? "true" : "false");
     {
         float mx = 0, my = 0, mw = 0, mh = 0;
         if (minimapRect(e, mx, my, mw, mh)) {
@@ -2001,25 +1548,12 @@ char *motu_engine_get_state_json(MotuEngine *e)
             o += mb;
         }
     }
-    o += ",\"nodes\":[";
-    layout(e);
-    for (size_t i = 0; i < e->m.nodes.size(); ++i) {
-        const Node &n = e->m.nodes[i];
-        o += (i ? "," : "");
-        o += "{\"id\":" + jsonQuote(n.id) + ",\"parent\":" + (n.parent.empty() ? "null" : jsonQuote(n.parent)) +
-             ",\"title\":" + jsonQuote(n.title) + ",\"collapsed\":" + (n.collapsed ? "true" : "false");
-        auto it = e->boxes.find(n.id);
-        if (it != e->boxes.end()) {
-            // 视图逻辑坐标（提议字段：外壳据此放标题编辑框、做命中缓存）
-            const Box &b = it->second;
-            char buf[128];
-            snprintf(buf, sizeof(buf), ",\"rect\":[%.1f,%.1f,%.1f,%.1f]", b.x * e->zoom + e->panX, b.y * e->zoom + e->panY,
-                     b.w * e->zoom, b.h * e->zoom);
-            o += buf;
-        }
-        o += "}";
+    if (isMapKind(e)) {
+        o += e->canvas.stateJson(viewOf(e));
+    } else {
+        o += ",\"nodes\":[]";
     }
-    return dupStr(o + "]}");
+    return dupStr(o + "}");
 }
 
 char *motu_engine_last_error(MotuEngine *e)
@@ -2055,13 +1589,14 @@ int32_t motu_engine_new_map_from_template(MotuEngine *e, const char *template_id
     }
     e->kind = "map";
     e->m = Model();
+    bindCanvas(e);
     e->undo.clear();
     e->redo.clear();
-    buildFromTemplate(e, *root, "");
-    if (title_utf8 != nullptr && title_utf8[0] != '\0' && !e->m.nodes.empty()) {
-        e->m.nodes[0].title = title_utf8;
+    e->canvas.fromTree(*root);
+    if (title_utf8 != nullptr && title_utf8[0] != '\0' && !e->m.doc.cards.empty()) {
+        e->m.doc.cards[0].title = title_utf8;
+        e->canvas.relayout();
     }
-    e->m.selection = e->m.nodes.empty() ? "" : e->m.nodes[0].id;
     e->viewInit = false;
     changed(e);
     return 0;

@@ -172,12 +172,22 @@ double stateNum(MotuEngine *e, const char *key)
     motu::Json st;
     return motu::parseJson(state(e), st) ? st.num(key, -1) : -1;
 }
+double g_tMs = 1000;
 void pointer(MotuEngine *e, const char *phase, const char *tool, float x, float y)
 {
-    char buf[200];
-    std::snprintf(buf, sizeof(buf), R"({"cmd":"pointer","phase":"%s","id":1,"tool":"%s","x":%.1f,"y":%.1f,"pressure":0.5,"t_ms":0})",
-                  phase, tool, x, y);
+    g_tMs += 500;  // 每次 +500ms：连续两次点按不会被当成双击
+    char buf[220];
+    std::snprintf(buf, sizeof(buf), R"({"cmd":"pointer","phase":"%s","id":1,"tool":"%s","x":%.1f,"y":%.1f,"pressure":0.5,"t_ms":%.1f})",
+                  phase, tool, x, y, g_tMs);
     apply(e, buf);
+}
+std::string selKind(MotuEngine *e)
+{
+    motu::Json st;
+    if (!motu::parseJson(state(e), st) || st.get("sel") == nullptr) {
+        return "";
+    }
+    return st.get("sel")->str("kind");
 }
 void dragLine(MotuEngine *e, const char *tool, float x0, float y0, float x1, float y1, int steps)
 {
@@ -211,12 +221,13 @@ int main(int argc, char **argv)
     const float scale = 2.0f;
     std::vector<uint8_t> frame(W * H * 4);
 
-    std::printf("1. 新建导图 + 节点命令\n");
+    std::printf("1. 新建导图 + 卡片命令\n");
     MotuEngine *e = motu_engine_new(assets.empty() ? nullptr : assets.c_str());
     expect(e != nullptr, "motu_engine_new");
     expect(motu_engine_new_map_note(e, "民事法律行为") == 0, "new_map_note");
+    motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
     std::string r = apply(e, R"({"cmd":"add_child","parent":"$root","title":"意思表示"})");
-    expect(r.find("\"node\"") != std::string::npos, "add_child 返回新节点 id");
+    expect(r.find("\"node\"") != std::string::npos, "add_child 返回新卡片 id");
     apply(e, R"({"cmd":"add_child","parent":"$selection","title":"对话方式"})");
     apply(e, R"({"cmd":"add_sibling","node":"$selection","title":"非对话方式"})");
     apply(e, R"({"cmd":"add_child","parent":"$root","title":"生效要件"})");
@@ -224,128 +235,222 @@ int main(int argc, char **argv)
     apply(e, R"({"cmd":"set_title","node":"$selection","title":"行为能力"})");
     apply(e, R"({"cmd":"add_child","parent":"$root","title":"无效与可撤销"})");
     std::string st = state(e);
-    expect(st.find("行为能力") != std::string::npos, "键盘 Tab 加子节点 + set_title");
+    expect(st.find("行为能力") != std::string::npos, "键盘 Tab 加相连子卡片 + set_title");
+    expect(stateNum(e, "card_count") == 7 && stateNum(e, "link_count") == 6, "7 张卡片、6 条层级线");
+    expect(nodeByTitle(e, "非对话方式").parent == nodeByTitle(e, "意思表示").id, "同级 = 连到同一个上游");
     expect(st.find("\"can_undo\":true") != std::string::npos, "can_undo");
-
-    std::printf("2. 笔迹（pointer 输入层）\n");
-    // 外壳绑定 Surface 时会先渲染一帧确定视口，之后才有输入；这里照做
+    apply(e, R"({"cmd":"tidy"})");
     motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
-    apply(e, R"({"cmd":"set_brush","brush":"pen","color":"#F0586A","width":2.4})");
-    apply(e, R"({"cmd":"pointer","phase":"down","id":0,"tool":"pen","x":120,"y":360,"pressure":0.3,"t_ms":0})");
-    for (int i = 1; i <= 40; ++i) {
-        char buf[256];
-        std::snprintf(buf, sizeof(buf),
-                      R"({"cmd":"pointer","phase":"move","id":0,"tool":"pen","x":%.1f,"y":%.1f,"pressure":%.2f,"t_ms":%d,"coalesced":[{"x":%.1f,"y":%.1f,"pressure":%.2f}]})",
-                      120 + i * 6.0, 360 + 30 * std::sin(i / 4.0), 0.3 + i / 80.0, i * 8, 117 + i * 6.0,
-                      360 + 30 * std::sin((i - 0.5) / 4.0), 0.3 + i / 80.0);
-        apply(e, buf);
+    {
+        NodeInfo root = nodeByTitle(e, "民事法律行为"), k1 = nodeByTitle(e, "意思表示");
+        expect(k1.x > root.x + root.w, "整理：向右逻辑图，子卡片在上游右侧");
     }
-    apply(e, R"({"cmd":"pointer","phase":"up","id":0,"tool":"pen","x":360,"y":360,"pressure":0,"t_ms":400})");
-    expect(state(e).find("\"stroke_count\":1") != std::string::npos, "落笔-移动-抬笔生成 1 条笔迹");
+
+    std::printf("2. 笔迹（批注层 + 附着卡片）\n");
+    apply(e, R"({"cmd":"set_brush","brush":"pen","color":"#F0586A","width":2.4})");
+    apply(e, R"({"cmd":"fit"})");
+    motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+    pointer(e, "down", "pen", 60, 900 / 2 + 300);
+    for (int i = 1; i <= 30; ++i) {
+        pointer(e, "move", "pen", 60 + i * 6.0f, 750 + 20 * std::sin(i / 4.0f));
+    }
+    pointer(e, "up", "pen", 240, 750);
+    expect(stateNum(e, "stroke_count") == 1, "空白处写一笔 = 批注层墨迹");
     apply(e, R"({"cmd":"set_brush","brush":"highlighter","color":"#EAC54F","width":14})");
     apply(e, R"({"cmd":"ink_point","x":140,"y":420,"pressure":0.5,"tilt_x":0,"tilt_y":0,"t_ms":500})");
     apply(e, R"({"cmd":"ink_point","x":330,"y":420,"pressure":0.5,"tilt_x":0,"tilt_y":0,"t_ms":520})");
     apply(e, R"({"cmd":"ink_end","snap":true})");
-    expect(state(e).find("\"stroke_count\":2") != std::string::npos, "低层 ink_point / ink_end");
+    expect(stateNum(e, "stroke_count") == 2, "低层 ink_point / ink_end");
 
-    std::printf("3. 撤销 / 重做 / 选中 / 命中测试\n");
+    std::printf("3. 撤销 / 重做 / 命中测试\n");
     apply(e, R"({"cmd":"undo"})");
-    expect(state(e).find("\"stroke_count\":1") != std::string::npos, "undo 撤掉荧光笔");
+    expect(stateNum(e, "stroke_count") == 1, "undo 撤掉荧光笔");
     apply(e, R"({"cmd":"redo"})");
-    expect(state(e).find("\"stroke_count\":2") != std::string::npos, "redo 恢复");
+    expect(stateNum(e, "stroke_count") == 2, "redo 恢复");
     motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
-    char *hit = motu_engine_hit_test(e, 60, 250);
-    expect(hit != nullptr, "hit_test 命中根节点");
-    motu_string_free(hit);
+    {
+        NodeInfo root = nodeByTitle(e, "民事法律行为");
+        char *hit = motu_engine_hit_test(e, root.x + root.w / 2, root.y + root.h / 2);
+        expect(hit != nullptr, "hit_test 命中卡片");
+        motu_string_free(hit);
+    }
     r = apply(e, R"({"cmd":"frobnicate"})");
     expect(r.find("unknown cmd") != std::string::npos && r.find("\"code\":-2") != std::string::npos, "未知命令返回 -2");
 
-    std::printf("4. 导图交互：拖节点换父级 / 折叠 / 附着笔迹 / 套索 / 缩略图 / 聚焦\n");
+    std::printf("4. 卡片画布交互（05 文档）\n");
+    apply(e, R"({"cmd":"set_tool","tool":"select"})");
     motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
     {
-        NodeInfo a = nodeByTitle(e, "对话方式"), b = nodeByTitle(e, "行为能力"), g = nodeByTitle(e, "生效要件");
-        expect(a.found && b.found && g.found, "状态里有节点 rect");
-        dragLine(e, "finger", a.x + a.w / 2, a.y + a.h / 2, g.x + g.w / 2, g.y + g.h / 2, 12);
-        expect(nodeByTitle(e, "对话方式").parent == g.id, "手指拖节点到「生效要件」上 → 换父节点");
-        apply(e, R"({"cmd":"undo"})");
-        expect(nodeByTitle(e, "对话方式").parent != g.id, "换父节点可撤销");
-        apply(e, R"({"cmd":"redo"})");
-
-        motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
-        g = nodeByTitle(e, "生效要件");
-        pointer(e, "down", "finger", g.x + g.w + 9, g.y + g.h / 2);
-        pointer(e, "up", "finger", g.x + g.w + 9, g.y + g.h / 2);
-        expect(nodeByTitle(e, "生效要件").collapsed, "点节点右侧圆点 → 折叠");
-        pointer(e, "down", "finger", g.x + g.w + 9, g.y + g.h / 2);
-        pointer(e, "up", "finger", g.x + g.w + 9, g.y + g.h / 2);
-        expect(!nodeByTitle(e, "生效要件").collapsed, "再点 → 展开");
-
-        // 在「无效与可撤销」上写一笔，把它拖去「意思表示」下面，笔迹跟着走（在新位置能擦掉）
-        apply(e, R"({"cmd":"set_brush","brush":"pen","color":"#2C2F36","width":2.4})");
-        motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
-        NodeInfo w = nodeByTitle(e, "无效与可撤销");
-        const double before = stateNum(e, "stroke_count");
-        dragLine(e, "pen", w.x + 10, w.y + w.h / 2, w.x + w.w - 10, w.y + w.h / 2, 10);
-        expect(stateNum(e, "stroke_count") == before + 1, "在节点上写一笔");
-        NodeInfo yi = nodeByTitle(e, "意思表示");
-        dragLine(e, "finger", w.x + w.w / 2, w.y + w.h / 2, yi.x + yi.w / 2, yi.y + yi.h / 2, 12);
+        // a. 手指拖卡片：自由移动 + 8px 网格吸附，下游不跟随
+        NodeInfo w = nodeByTitle(e, "无效与可撤销"), root0 = nodeByTitle(e, "民事法律行为");
+        dragLine(e, "finger", w.x + w.w / 2, w.y + w.h / 2, w.x + w.w / 2 + 37, w.y + w.h / 2 + 61, 8);
         motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
         NodeInfo w2 = nodeByTitle(e, "无效与可撤销");
-        expect(w2.parent == yi.id && (std::fabs(w2.x - w.x) > 20 || std::fabs(w2.y - w.y) > 20), "节点换了位置");
-        writePng(outDir + "/frame_map_attached.png", frame, W, H);
-        apply(e, R"({"cmd":"set_tool","tool":"eraser"})");
-        dragLine(e, "pen", w2.x + w2.w / 2 - 4, w2.y + w2.h / 2, w2.x + w2.w / 2 + 4, w2.y + w2.h / 2, 2);
-        expect(stateNum(e, "stroke_count") == before, "在节点新位置擦掉附着笔迹（笔迹跟随节点）");
-        apply(e, R"({"cmd":"undo"})");
+        expect(std::fabs(w2.x - w.x) > 20 && std::fabs(w2.y - w.y) > 30, "拖动卡片移动");
+        motu::Json stj;
+        motu::parseJson(state(e), stj);
+        const double zoom = stj.get("viewport")->num("zoom", 1);
+        const double panX = stj.get("viewport")->num("pan_x", 0);
+        const double cxContent = (w2.x - panX) / zoom;
+        expect(std::fabs(cxContent - std::round(cxContent / 8) * 8) < 0.6, "卡片左上角吸附 8px 网格");
+        expect(std::fabs(nodeByTitle(e, "民事法律行为").x - root0.x) < 0.5, "上游不跟着动");
 
-        // 套索：圈住刚才那笔 → 选中 → Delete 删除
-        apply(e, R"({"cmd":"set_tool","tool":"lasso"})");
+        // b. 选中后从右侧连接点拖到空白处：新建卡片并连好线，请求编辑标题
+        NodeInfo k = nodeByTitle(e, "行为能力");
+        pointer(e, "down", "finger", k.x + k.w / 2, k.y + k.h / 2);
+        pointer(e, "up", "finger", k.x + k.w / 2, k.y + k.h / 2);
+        expect(selKind(e) == "card", "点卡片 = 选中");
+        const double cards0 = stateNum(e, "card_count"), links0 = stateNum(e, "link_count");
+        dragLine(e, "finger", k.x + k.w, k.y + k.h / 2, k.x + k.w + 160, k.y + k.h / 2 + 10, 10);
+        expect(stateNum(e, "card_count") == cards0 + 1 && stateNum(e, "link_count") == links0 + 1, "连接点拉到空白处 = 新卡片 + 层级线");
+        expect(state(e).find("\"edit_req\":{\"id\":\"c") != std::string::npos, "新卡片请求编辑标题");
+        apply(e, R"({"cmd":"set_title","node":"$selection","title":"完全行为能力"})");
+
+        // b2. 移动把手：笔按在选中卡片上方的四向箭头上拖动 = 移动卡片（笔工具下也不写字）；拖动中分层绘制，连画两帧一致
         motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
-        w2 = nodeByTitle(e, "无效与可撤销");
-        const float lx0 = w2.x - 8, ly0 = w2.y - 8, lx1 = w2.x + w2.w + 8, ly1 = w2.y + w2.h + 8;
-        pointer(e, "down", "pen", lx0, ly0);
-        pointer(e, "move", "pen", lx1, ly0);
-        pointer(e, "move", "pen", lx1, ly1);
-        pointer(e, "move", "pen", lx0, ly1);
-        pointer(e, "up", "pen", lx0, ly0 + 2);
-        expect(stateNum(e, "selected_strokes") == 1, "套索选中 1 笔");
-        motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
-        writePng(outDir + "/frame_map_lasso.png", frame, W, H);
-        const double withInk = stateNum(e, "stroke_count");
-        apply(e, R"({"cmd":"key","phase":"down","key":"Delete","mods":0})");
-        expect(stateNum(e, "stroke_count") == withInk - 1, "Delete 删除选中的笔迹");
-        apply(e, R"({"cmd":"set_tool","tool":"pen"})");
-
-        // 删除节点时附着笔迹一起删
-        apply(e, R"({"cmd":"undo"})");
-        const double c0 = stateNum(e, "stroke_count");
-        apply(e, (std::string(R"({"cmd":"delete_node","node":")") + w2.id + "\"}").c_str());
-        expect(stateNum(e, "stroke_count") == c0 - 1, "删节点连带删附着笔迹");
-        apply(e, R"({"cmd":"undo"})");
-
-        // 缩略图：点右下角面板 → 视口跳转
-        motu::Json st;
-        motu::parseJson(state(e), st);
-        const motu::Json *mr = st.get("minimap_rect");
-        expect(mr != nullptr && mr->arr.size() == 4, "状态里有 minimap_rect");
-        if (mr != nullptr && mr->arr.size() == 4) {
-            const float mx = static_cast<float>(mr->arr[0].n), my = static_cast<float>(mr->arr[1].n);
-            const double px0 = st.get("viewport")->num("pan_x", 0);
-            pointer(e, "down", "finger", mx + 8, my + 55);
-            pointer(e, "up", "finger", mx + 8, my + 55);
-            motu::Json st2;
-            motu::parseJson(state(e), st2);
-            expect(std::fabs(st2.get("viewport")->num("pan_x", 0) - px0) > 1, "点缩略图左侧 → 视口平移");
+        {
+            const std::string st = state(e);
+            const size_t hi = st.find("\"handle\":[");
+            expect(hi != std::string::npos, "选中卡片有移动把手");
+            float hx = 0, hy = 0;
+            if (hi != std::string::npos) {
+                std::sscanf(st.c_str() + hi + 10, "%f,%f", &hx, &hy);
+            }
+            const NodeInfo before = nodeByTitle(e, "完全行为能力");
+            const double strokes0 = stateNum(e, "stroke_count");
+            pointer(e, "down", "pen", hx, hy);
+            pointer(e, "move", "pen", hx + 40, hy + 30);
+            std::vector<uint8_t> f1(frame.size()), f2(frame.size());
+            motu_engine_render_rgba(e, W, H, scale, f1.data(), f1.size());
+            motu_engine_render_rgba(e, W, H, scale, f2.data(), f2.size());
+            expect(f1 == f2, "拖动中静态层缓存重用，连画两帧一致");
+            pointer(e, "move", "pen", hx + 80, hy + 60);
+            pointer(e, "up", "pen", hx + 80, hy + 60);
+            motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+            const NodeInfo after = nodeByTitle(e, "完全行为能力");
+            expect(std::fabs(after.x - before.x - 80) < 12 && std::fabs(after.y - before.y - 60) < 12,
+                   "按住把手拖动 = 移动卡片");
+            expect(stateNum(e, "stroke_count") == strokes0, "把手上拖动不留笔迹");
         }
-        r = apply(e, R"({"cmd":"focus","node":"$selection"})");
-        expect(r.find("\"ok\":true") != std::string::npos, "focus 居中到选中节点");
-        apply(e, (std::string(R"({"cmd":"select","node":")") + nodeByTitle(e, "意思表示").id + "\"}").c_str());
-        apply(e, R"({"cmd":"set_focus_mode","on":true})");
+
+        // c. 画面底部空白处新建 P → 子卡片 Q，再新建 R；从 R 的连接点拉到 Q（已有上游）：自动降为关系线 + Toast
+        apply(e, R"({"cmd":"add_card","x":40,"y":440,"title":"P"})");
+        apply(e, R"({"cmd":"add_child","parent":"$selection","title":"Q"})");
+        apply(e, R"({"cmd":"add_card","x":40,"y":380,"title":"R"})");
         motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
-        writePng(outDir + "/frame_map_focus.png", frame, W, H);
-        expect(state(e).find("\"focus_mode\":true") != std::string::npos, "聚焦模式");
-        apply(e, R"({"cmd":"set_focus_mode","on":false})");
-        apply(e, R"({"cmd":"fit"})");
+        NodeInfo rr = nodeByTitle(e, "R"), q = nodeByTitle(e, "Q");
+        const double links1 = stateNum(e, "link_count");
+        dragLine(e, "finger", rr.x + rr.w, rr.y + rr.h / 2, q.x + q.w / 2, q.y + q.h / 2, 12);
+        expect(state(e).find("已有上游，已改为关系线") != std::string::npos, "第二条层级线进来自动变关系线（Toast）");
+        expect(stateNum(e, "link_count") == links1 + 1, "关系线已建立");
+        apply(e, R"({"cmd":"delete_node","node":"$selection"})");
+
+        // d. 点连线 = 选中连线，切换层级 / 关系，再删除
+        motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+        NodeInfo root = nodeByTitle(e, "民事法律行为"), yi = nodeByTitle(e, "意思表示");
+        const float lx = root.x + root.w + (yi.x - root.x - root.w) * 0.5f;
+        const float ly = (root.y + root.h / 2 + yi.y + yi.h / 2) / 2;
+        pointer(e, "down", "finger", lx, ly);
+        pointer(e, "up", "finger", lx, ly);
+        const bool linkSel = selKind(e) == "link";
+        expect(linkSel, "点曲线中段 = 选中连线");
+        if (linkSel) {
+            apply(e, R"({"cmd":"set_link","kind":"toggle"})");
+            expect(state(e).find("\"link_kind\":\"rel\"") != std::string::npos, "层级线 → 关系线");
+            apply(e, R"({"cmd":"set_link","kind":"toggle"})");
+            expect(state(e).find("\"link_kind\":\"tree\"") != std::string::npos, "关系线 → 层级线");
+        }
+
+        // e. 鼠标在“选择”工具下框选两张卡片，左对齐
+        motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+        NodeInfo a1 = nodeByTitle(e, "对话方式"), a2 = nodeByTitle(e, "非对话方式");
+        const float bx0 = std::min(a1.x, a2.x) - 10, by0 = std::min(a1.y, a2.y) - 10;
+        const float bx1 = std::max(a1.x + a1.w, a2.x + a2.w) + 10, by1 = std::max(a1.y + a1.h, a2.y + a2.h) + 10;
+        dragLine(e, "mouse", bx0, by0, bx1, by1, 6);
+        expect(selKind(e) == "cards", "框选 2 张卡片");
+        apply(e, R"({"cmd":"set_card","density":"toggle"})");
+        apply(e, R"({"cmd":"set_card","density":"toggle"})");
+        apply(e, R"({"cmd":"align","mode":"right"})");
+        motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+        a1 = nodeByTitle(e, "对话方式");
+        a2 = nodeByTitle(e, "非对话方式");
+        expect(std::fabs((a1.x + a1.w) - (a2.x + a2.w)) < 0.6, "右对齐");
+
+        // f. 加容器（框住选中的两张），拖容器标题栏：卡片一起走
+        apply(e, R"({"cmd":"add_frame"})");
+        expect(stateNum(e, "frame_count") == 1 && selKind(e) == "frame", "框选后加容器");
+        motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+        motu::Json sj;
+        motu::parseJson(state(e), sj);
+        const motu::Json *srect = sj.get("sel")->get("rect");
+        const float fx = static_cast<float>(srect->arr[0].n) + 40, fy = static_cast<float>(srect->arr[1].n) + 8;
+        const NodeInfo before1 = nodeByTitle(e, "对话方式");
+        dragLine(e, "finger", fx, fy, fx + 80, fy + 40, 8);
+        motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+        const NodeInfo after1 = nodeByTitle(e, "对话方式");
+        expect(std::fabs(after1.x - before1.x) > 30, "拖容器：里面的卡片一起走");
+
+        // g. 折叠中心主题：下游隐藏
+        apply(e, R"({"cmd":"toggle_collapsed","node":"$root"})");
+        motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+        expect(!nodeByTitle(e, "意思表示").found, "折叠后层级下游隐藏");
+        writePng(outDir + "/frame_cards_collapsed.png", frame, W, H);
+        apply(e, R"({"cmd":"toggle_collapsed","node":"$root"})");
+
+        // h. 双击空白：新建卡片
+        const double c0 = stateNum(e, "card_count");
+        apply(e, R"({"cmd":"pointer","phase":"down","id":1,"tool":"finger","x":12,"y":12,"pressure":0.5,"t_ms":90000})");
+        apply(e, R"({"cmd":"pointer","phase":"up","id":1,"tool":"finger","x":12,"y":12,"pressure":0.5,"t_ms":90050})");
+        apply(e, R"({"cmd":"pointer","phase":"down","id":1,"tool":"finger","x":13,"y":13,"pressure":0.5,"t_ms":90200})");
+        apply(e, R"({"cmd":"pointer","phase":"up","id":1,"tool":"finger","x":13,"y":13,"pressure":0.5,"t_ms":90250})");
+        expect(stateNum(e, "card_count") == c0 + 1, "双击空白新建卡片");
+
+        // i. 笔写在卡片上：附着卡片，拖卡片后在新位置能擦掉
+        apply(e, R"({"cmd":"set_tool","tool":"pen"})");
+        motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+        NodeInfo t = nodeByTitle(e, "完全行为能力");
+        const double s0 = stateNum(e, "stroke_count");
+        dragLine(e, "pen", t.x + 12, t.y + t.h / 2, t.x + t.w - 12, t.y + t.h / 2, 10);
+        expect(stateNum(e, "stroke_count") == s0 + 1, "在卡片上写一笔");
+        dragLine(e, "finger", t.x + t.w / 2, t.y + t.h / 2 - 6, t.x + t.w / 2 + 90, t.y + t.h / 2 + 120, 10);
+        motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+        NodeInfo t2 = nodeByTitle(e, "完全行为能力");
+        apply(e, R"({"cmd":"set_tool","tool":"eraser"})");
+        dragLine(e, "pen", t2.x + t2.w / 2 - 4, t2.y + t2.h / 2, t2.x + t2.w / 2 + 4, t2.y + t2.h / 2, 2);
+        expect(stateNum(e, "stroke_count") == s0, "附着笔迹跟随卡片（在新位置擦掉）");
+        apply(e, R"({"cmd":"set_tool","tool":"pen"})");
+        motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+        writePng(outDir + "/frame_cards.png", frame, W, H);
+    }
+
+    std::printf("4b. 存盘 / 读回 / 旧版节点树转换\n");
+    {
+        const std::string note = outDir + "/cards_note";
+        MotuEngine *e2 = motu_engine_new(assets.empty() ? nullptr : assets.c_str());
+        motu_engine_open_map_note(e2, note.c_str());
+        apply(e2, R"({"cmd":"add_child","parent":"$root","title":"甲"})");
+        apply(e2, R"({"cmd":"add_child","parent":"$root","title":"乙"})");
+        motu_engine_free(e2);
+        MotuEngine *e3 = motu_engine_new(assets.empty() ? nullptr : assets.c_str());
+        motu_engine_open_map_note(e3, note.c_str());
+        expect(stateNum(e3, "card_count") == 3 && stateNum(e3, "link_count") == 2, "存盘后读回：3 张卡片 2 条线");
+        motu_engine_free(e3);
+        const std::string legacy = outDir + "/legacy_note";
+#ifdef _WIN32
+        FILE *lf = _wfopen(std::filesystem::u8path(legacy + ".stub.json").c_str(), L"wb");
+#else
+        FILE *lf = fopen((legacy + ".stub.json").c_str(), "wb");
+#endif
+        const char *lj = R"({"kind":"map","nextId":4,"nodes":[{"id":"n1","title":"根","parent":"","children":["n2","n3"]},)"
+                         R"({"id":"n2","title":"子一","parent":"n1","children":[]},{"id":"n3","title":"子二","parent":"n1","children":[]}],)"
+                         R"("strokes":[{"color":"#000","width":2,"brush":"pen","node":"n2","pts":[1,2,0.5,10,2,0.5]}]})";
+        std::fwrite(lj, 1, std::strlen(lj), lf);
+        std::fclose(lf);
+        MotuEngine *e4 = motu_engine_new(assets.empty() ? nullptr : assets.c_str());
+        motu_engine_open_map_note(e4, legacy.c_str());
+        expect(stateNum(e4, "card_count") == 3 && stateNum(e4, "link_count") == 2 && stateNum(e4, "stroke_count") == 1,
+               "旧版节点树 → 卡片 + 层级线，附着笔迹保留");
+        motu_engine_free(e4);
     }
 
     std::printf("5. 渲染\n");

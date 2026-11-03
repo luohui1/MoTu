@@ -37,6 +37,11 @@ struct InkStroke {
     uint64_t seq = 0;                             // 提交序号（引擎内容包含该序号后丢弃）
 };
 
+/** 内容层里变化的矩形（像素） */
+struct DirtyRect {
+    int x = 0, y = 0, w = 0, h = 0;
+};
+
 struct RenderStats {
     float fps = 0;
     float frameAvgMs = 0;
@@ -60,11 +65,14 @@ public:
     void resize(int width, int height);
 
     /**
-     * 引擎新内容（整帧预乘 BGRA，stride = w*4），附带视口、已包含的提交序号，以及与上一帧相比的脏矩形。
-     * 上传策略（避免一次传 20MB 卡帧）：视口没变且脏区小 → 只传脏区；否则分批（每 vsync 若干行）传进后备纹理，传完再切换。
+     * 引擎新内容（整帧预乘 BGRA，stride = w*4），附带视口、已包含的提交序号，以及与上一帧相比变化的矩形
+     * （full = 视口 / 尺寸变了，整帧都算变化）。上传策略（避免一次传 20MB 卡帧）：
+     *   同一视口的局部变化 → 排进脏区队列，每 vsync 按预算从最新一帧传进前台纹理；新帧到来只追加脏区，不会从头重来；
+     *   视口变了 → 分批（每 vsync 若干行）传进后备纹理，传完再切换；期间到来的同视口变化，已传过的行记进脏区队列切换后补传。
+     * 渲染线程还没取走上一帧时，两帧的脏区合并（不丢）。pixels 换回一块可复用的整帧缓冲（池里没有就是空的）。
      */
-    void setContent(std::vector<uint8_t> &&pixels, int w, int h, const Viewport &vp, uint64_t includedSeq, int dx,
-                    int dy, int dw, int dh);
+    void setContent(std::vector<uint8_t> &&pixels, int w, int h, const Viewport &vp, uint64_t includedSeq,
+                    std::vector<DirtyRect> &&dirty, bool full);
     /** 当前（预测）视口：内容层与笔迹按它变换 */
     void setView(const Viewport &vp);
     void setLiveStroke(const InkStroke &s, int64_t inputNs);
@@ -103,10 +111,11 @@ private:
         int w = 0, h = 0;
         Viewport vp;
         uint64_t seq = 0;
-        int dx = 0, dy = 0, dw = 0, dh = 0;
+        std::vector<DirtyRect> rects;
+        bool full = true;
     };
     Upload incoming_;          // 工作线程交来的最新一帧（持 mu_）
-    std::vector<uint8_t> recycled_;  // 上传完回收的整帧缓冲，setContent 时还给调用方复用（持 mu_）
+    std::vector<std::vector<uint8_t>> pool_;  // 回收的整帧缓冲，setContent 时还给调用方复用（持 mu_，最多 3 块）
     bool contentNew_ = false;
     Viewport contentVp_;       // 当前显示纹理的视口（渲染线程）
     bool hasContent_ = false;
@@ -131,10 +140,12 @@ private:
     int front_ = 0;
     int texW_ = 0, texH_ = 0;      // 前台纹理尺寸
     int backW_ = 0, backH_ = 0;    // 后备纹理尺寸
-    // 分批上传进行中（渲染线程私有）
-    Upload chunk_;
-    bool chunking_ = false;
+    // 上传状态（渲染线程私有）：cur_ 是最新一帧，分批上传 / 脏区队列都从它取像素
+    Upload cur_;
+    bool chunking_ = false;        // 正在把 cur_ 分批传进后备纹理
     int chunkRow_ = 0;
+    std::deque<DirtyRect> queue_;  // 待传进前台纹理的脏区（分批上传期间暂存，切换后再传）
+    bool settled_ = true;          // cur_ 已完整上屏（已据它丢掉待提交笔迹）
     bool processUpload();          // 返回 true 表示还要继续下一帧
     void recycle(std::vector<uint8_t> &buf);
     std::vector<float> inkVerts_;

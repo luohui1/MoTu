@@ -1,0 +1,1965 @@
+// 见 card_canvas.h。尺寸与规则全部按 文档/05-导图交互设计.md（第 2–8 节）。
+#include "stub/card_canvas.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <set>
+
+namespace motu {
+
+namespace {
+
+constexpr float kFont = 15, kLineH = 22, kPadY = 10, kBar = 3, kPadL = 12, kPadR = 12;
+constexpr float kMinW = 120, kMinH = 44, kMaxW = 360, kMaxResizeW = 480;
+constexpr float kBodyFont = 13, kBodyH = 18;
+constexpr float kGrid = 8, kColGap = 72, kRowGap = 16;
+constexpr float kFrameBar = 32;
+/** 移动把手：圆心在选中框顶上方 kHandleGap（视图 vp），半径 kHandleR，命中半径 kHandleHit（不与上连接点的 14 重叠） */
+constexpr float kHandleGap = 36, kHandleR = 14, kHandleHit = 20;
+const char *kColorCycle[] = {"sky", "rose", "amber", "mint", "violet", "teal", "lemon", "pink"};
+
+/** 粗略字宽：ASCII 0.56em，其余 1em（与 stub_engine 一致） */
+float charW(unsigned char c, float fs) { return c < 0x80 ? fs * 0.56f : fs; }
+
+size_t utf8Len(unsigned char c) { return c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : 4; }
+
+float textW(const std::string &s, float fs)
+{
+    float w = 0;
+    for (size_t i = 0; i < s.size();) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        w += charW(c, fs);
+        i += utf8Len(c);
+    }
+    return w;
+}
+
+std::vector<std::string> wrap(const std::string &s, float fs, float maxW)
+{
+    std::vector<std::string> out;
+    std::string cur;
+    float w = 0;
+    for (size_t i = 0; i < s.size();) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        const size_t n = std::min(utf8Len(c), s.size() - i);
+        const float cw = charW(c, fs);
+        if (c == '\n' || (w + cw > maxW && !cur.empty())) {
+            out.push_back(cur);
+            cur.clear();
+            w = 0;
+            if (c == '\n') {
+                i += 1;
+                continue;
+            }
+        }
+        cur.append(s, i, n);
+        w += cw;
+        i += n;
+    }
+    if (!cur.empty() || out.empty()) {
+        out.push_back(cur);
+    }
+    return out;
+}
+
+std::string truncate(const std::string &s, float fs, float maxW)
+{
+    std::string out;
+    float w = 0;
+    for (size_t i = 0; i < s.size();) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        const size_t n = std::min(utf8Len(c), s.size() - i);
+        if (c == '\n') {
+            break;
+        }
+        if (w + charW(c, fs) > maxW - fs) {
+            return out + "…";
+        }
+        out.append(s, i, n);
+        w += charW(c, fs);
+        i += n;
+    }
+    return out;
+}
+
+float snap(float v) { return std::round(v / kGrid) * kGrid; }
+
+float distSeg(float px, float py, float ax, float ay, float bx, float by)
+{
+    const float dx = bx - ax, dy = by - ay;
+    const float l2 = dx * dx + dy * dy;
+    float t = l2 > 0 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0;
+    t = std::max(0.0f, std::min(1.0f, t));
+    return std::hypot(px - (ax + dx * t), py - (ay + dy * t));
+}
+
+void bez(const float p[8], float t, float &x, float &y)
+{
+    const float u = 1 - t;
+    x = u * u * u * p[0] + 3 * u * u * t * p[2] + 3 * u * t * t * p[4] + t * t * t * p[6];
+    y = u * u * u * p[1] + 3 * u * u * t * p[3] + 3 * u * t * t * p[5] + t * t * t * p[7];
+}
+
+const float kNormal[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
+
+std::string quote(const std::string &s) { return jsonQuote(s); }
+
+}  // namespace
+
+// ---------------- 查询 ----------------
+
+Card *CardCanvas::card(const std::string &id)
+{
+    for (auto &c : d->cards) {
+        if (c.id == id) {
+            return &c;
+        }
+    }
+    return nullptr;
+}
+
+const Card *CardCanvas::card(const std::string &id) const
+{
+    for (const auto &c : d->cards) {
+        if (c.id == id) {
+            return &c;
+        }
+    }
+    return nullptr;
+}
+
+Link *CardCanvas::link(const std::string &id)
+{
+    for (auto &l : d->links) {
+        if (l.id == id) {
+            return &l;
+        }
+    }
+    return nullptr;
+}
+
+Frame *CardCanvas::frame(const std::string &id)
+{
+    for (auto &f : d->frames) {
+        if (f.id == id) {
+            return &f;
+        }
+    }
+    return nullptr;
+}
+
+std::string CardCanvas::treeParent(const std::string &id) const
+{
+    for (const auto &l : d->links) {
+        if (l.kind == "tree" && l.to == id) {
+            return l.from;
+        }
+    }
+    return "";
+}
+
+std::vector<std::string> CardCanvas::treeChildren(const std::string &id) const
+{
+    std::vector<std::string> out;
+    for (const auto &l : d->links) {
+        if (l.kind == "tree" && l.from == id && card(l.to) != nullptr) {
+            out.push_back(l.to);
+        }
+    }
+    // 按当前纵向位置排序（整理 / 大纲都用这个顺序）
+    std::sort(out.begin(), out.end(), [this](const std::string &a, const std::string &b) {
+        const Card *ca = card(a), *cb = card(b);
+        return ca->y < cb->y;
+    });
+    return out;
+}
+
+int CardCanvas::descendantCount(const std::string &id) const
+{
+    int n = 0;
+    std::set<std::string> seen;
+    std::vector<std::string> stack = treeChildren(id);
+    while (!stack.empty()) {
+        const std::string c = stack.back();
+        stack.pop_back();
+        if (!seen.insert(c).second) {
+            continue;
+        }
+        ++n;
+        for (const auto &k : treeChildren(c)) {
+            stack.push_back(k);
+        }
+    }
+    return n;
+}
+
+bool CardCanvas::isAncestor(const std::string &anc, const std::string &id) const
+{
+    std::string cur = treeParent(id);
+    int guard = 0;
+    while (!cur.empty() && guard++ < 10000) {
+        if (cur == anc) {
+            return true;
+        }
+        cur = treeParent(cur);
+    }
+    return false;
+}
+
+bool CardCanvas::selected(const std::string &id) const
+{
+    return std::find(selCards.begin(), selCards.end(), id) != selCards.end();
+}
+
+void CardCanvas::relayout()
+{
+    rects.clear();
+    lines.clear();
+    // 折叠：隐藏层级下游
+    std::set<std::string> hidden;
+    for (const auto &c : d->cards) {
+        if (!c.collapsed) {
+            continue;
+        }
+        std::vector<std::string> stack = treeChildren(c.id);
+        while (!stack.empty()) {
+            const std::string k = stack.back();
+            stack.pop_back();
+            if (hidden.insert(k).second) {
+                for (const auto &g : treeChildren(k)) {
+                    stack.push_back(g);
+                }
+            }
+        }
+    }
+    for (const auto &c : d->cards) {
+        if (hidden.count(c.id) != 0) {
+            continue;
+        }
+        float w = c.w > 0 ? std::max(kMinW, std::min(kMaxResizeW, c.w))
+                          : std::max(kMinW, std::min(kMaxW, textW(c.title.empty() ? "新卡片" : c.title, kFont) + kBar + kPadL + kPadR + 2));
+        std::vector<std::string> ls = wrap(c.title, kFont, w - kBar - kPadL - kPadR);
+        float h = kPadY * 2 + static_cast<float>(ls.size()) * kLineH;
+        if (c.density == 1 && !c.body.empty()) {
+            h += kBodyH + 4;
+        }
+        h = std::max(kMinH, h);
+        CRect r;
+        r.x = c.x;
+        r.y = c.y;
+        r.w = w;
+        r.h = h;
+        rects[c.id] = r;
+        lines[c.id] = ls;
+    }
+    // 选中里去掉已不存在 / 被折叠隐藏的
+    std::vector<std::string> keep;
+    for (const auto &id : selCards) {
+        if (rects.count(id) != 0) {
+            keep.push_back(id);
+        }
+    }
+    selCards = keep;
+    if (!selLink.empty()) {
+        Link *l = link(selLink);
+        if (l == nullptr || rects.count(l->from) == 0 || rects.count(l->to) == 0) {
+            selLink.clear();
+        }
+    }
+    if (!selFrame.empty() && frame(selFrame) == nullptr) {
+        selFrame.clear();
+    }
+}
+
+// ---------------- 命中 ----------------
+
+std::string CardCanvas::hitCard(float cx, float cy) const
+{
+    for (auto it = d->cards.rbegin(); it != d->cards.rend(); ++it) {
+        auto r = rects.find(it->id);
+        if (r != rects.end() && r->second.hit(cx, cy)) {
+            return it->id;
+        }
+    }
+    return "";
+}
+
+void CardCanvas::portPoint(const CRect &r, int side, float &px, float &py) const
+{
+    switch (side) {
+        case 0: px = r.cx(); py = r.y; break;
+        case 1: px = r.r(); py = r.cy(); break;
+        case 2: px = r.cx(); py = r.b(); break;
+        default: px = r.x; py = r.cy(); break;
+    }
+}
+
+void CardCanvas::autoPorts(const CRect &a, const CRect &b, int &sa, int &sb) const
+{
+    const float dx = b.cx() - a.cx(), dy = b.cy() - a.cy();
+    if (std::fabs(dx) >= std::fabs(dy) * 0.8f) {
+        sa = dx >= 0 ? 1 : 3;
+        sb = dx >= 0 ? 3 : 1;
+    } else {
+        sa = dy >= 0 ? 2 : 0;
+        sb = dy >= 0 ? 0 : 2;
+    }
+}
+
+void CardCanvas::curve(const CRect &a, int sa, const CRect &b, int sb, float p[8]) const
+{
+    portPoint(a, sa, p[0], p[1]);
+    portPoint(b, sb, p[6], p[7]);
+    const float k = std::max(40.0f, std::hypot(p[6] - p[0], p[7] - p[1]) * 0.4f);
+    p[2] = p[0] + kNormal[sa][0] * k;
+    p[3] = p[1] + kNormal[sa][1] * k;
+    p[4] = p[6] + kNormal[sb][0] * k;
+    p[5] = p[7] + kNormal[sb][1] * k;
+}
+
+std::string CardCanvas::hitLink(float cx, float cy, float zoom) const
+{
+    const float thr = 12 / zoom;
+    std::string best;
+    float bestD = thr;
+    for (const auto &l : d->links) {
+        auto a = rects.find(l.from), b = rects.find(l.to);
+        if (a == rects.end() || b == rects.end()) {
+            continue;
+        }
+        float p[8];
+        int sa = 1, sb = 3;
+        autoPorts(a->second, b->second, sa, sb);
+        curve(a->second, sa, b->second, sb, p);
+        // 先包围盒
+        const float x0 = std::min(std::min(p[0], p[2]), std::min(p[4], p[6])) - thr;
+        const float x1 = std::max(std::max(p[0], p[2]), std::max(p[4], p[6])) + thr;
+        const float y0 = std::min(std::min(p[1], p[3]), std::min(p[5], p[7])) - thr;
+        const float y1 = std::max(std::max(p[1], p[3]), std::max(p[5], p[7])) + thr;
+        if (cx < x0 || cx > x1 || cy < y0 || cy > y1) {
+            continue;
+        }
+        float px = p[0], py = p[1];
+        for (int i = 1; i <= 16; ++i) {
+            float qx = 0, qy = 0;
+            bez(p, i / 16.0f, qx, qy);
+            const float dd = distSeg(cx, cy, px, py, qx, qy);
+            if (dd < bestD) {
+                bestD = dd;
+                best = l.id;
+            }
+            px = qx;
+            py = qy;
+        }
+    }
+    return best;
+}
+
+std::string CardCanvas::hitFrameBar(float cx, float cy) const
+{
+    for (auto it = d->frames.rbegin(); it != d->frames.rend(); ++it) {
+        if (cx >= it->x && cx <= it->x + it->w && cy >= it->y && cy <= it->y + kFrameBar) {
+            return it->id;
+        }
+    }
+    return "";
+}
+
+std::string CardCanvas::hitPort(float cx, float cy, float zoom, int &side) const
+{
+    const float thr = 14 / zoom;
+    for (const auto &id : selCards) {
+        auto r = rects.find(id);
+        if (r == rects.end()) {
+            continue;
+        }
+        for (int s = 0; s < 4; ++s) {
+            float px = 0, py = 0;
+            portPoint(r->second, s, px, py);
+            if (std::hypot(cx - px, cy - py) <= thr) {
+                side = s;
+                return id;
+            }
+        }
+    }
+    return "";
+}
+
+bool CardCanvas::moveHandle(float zoom, float &hx, float &hy) const
+{
+    float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f;
+    for (const auto &id : selCards) {
+        auto r = rects.find(id);
+        if (r == rects.end()) {
+            continue;
+        }
+        x0 = std::min(x0, r->second.x);
+        x1 = std::max(x1, r->second.r());
+        y0 = std::min(y0, r->second.y);
+    }
+    if (x1 < x0) {
+        return false;
+    }
+    hx = (x0 + x1) / 2;
+    hy = y0 - kHandleGap / zoom;  // 视图上固定在框顶上方 kHandleGap，避开上连接点
+    return true;
+}
+
+bool CardCanvas::hitMoveHandle(float cx, float cy, float zoom) const
+{
+    float hx = 0, hy = 0;
+    return moveHandle(zoom, hx, hy) && std::hypot(cx - hx, cy - hy) <= kHandleHit / zoom;
+}
+
+bool CardCanvas::layeredDrag() const
+{
+    return drag_ == Drag::CardMove || drag_ == Drag::CardResize || drag_ == Drag::FrameMove ||
+           drag_ == Drag::LinkFromPort;
+}
+
+bool CardCanvas::moving(const std::string &cardId) const
+{
+    return (drag_ == Drag::CardMove || drag_ == Drag::CardResize || drag_ == Drag::FrameMove) &&
+           dragOrig_.count(cardId) != 0;
+}
+
+void CardCanvas::beginMove()
+{
+    for (const auto &id : selCards) {
+        if (const Card *k = card(id)) {
+            dragOrig_[id] = {k->x, k->y};
+        }
+        if (withDownstream) {
+            std::vector<std::string> stack = treeChildren(id);
+            while (!stack.empty()) {
+                const std::string g = stack.back();
+                stack.pop_back();
+                if (dragOrig_.count(g) == 0) {
+                    const Card *gc = card(g);
+                    dragOrig_[g] = {gc->x, gc->y};
+                    for (const auto &h : treeChildren(g)) {
+                        stack.push_back(h);
+                    }
+                }
+            }
+        }
+    }
+}
+
+bool CardCanvas::bounds(float &x0, float &y0, float &x1, float &y1) const
+{
+    bool any = false;
+    auto add = [&](float ax, float ay, float bx, float by) {
+        if (!any) {
+            x0 = ax;
+            y0 = ay;
+            x1 = bx;
+            y1 = by;
+            any = true;
+            return;
+        }
+        x0 = std::min(x0, ax);
+        y0 = std::min(y0, ay);
+        x1 = std::max(x1, bx);
+        y1 = std::max(y1, by);
+    };
+    for (const auto &kv : rects) {
+        add(kv.second.x, kv.second.y, kv.second.r(), kv.second.b());
+    }
+    for (const auto &f : d->frames) {
+        add(f.x, f.y, f.x + f.w, f.y + f.h);
+    }
+    return any;
+}
+
+// ---------------- 建卡 / 连线 ----------------
+
+std::string CardCanvas::newId(const char *prefix)
+{
+    return std::string(prefix) + std::to_string(d->nextId++);
+}
+
+std::string CardCanvas::colorFor(const std::string &fromCard) const
+{
+    if (const Card *c = card(fromCard)) {
+        if (!c->color.empty()) {
+            return c->color;
+        }
+    }
+    return kColorCycle[d->cards.size() % (sizeof(kColorCycle) / sizeof(kColorCycle[0]))];
+}
+
+std::string CardCanvas::addCard(float cx, float cy, const std::string &title, const std::string &color)
+{
+    Card c;
+    c.id = newId("c");
+    c.title = title;
+    c.color = color;
+    c.x = grid ? snap(cx) : cx;
+    c.y = grid ? snap(cy) : cy;
+    d->cards.push_back(c);
+    relayout();
+    assignFrame(c.id);
+    return c.id;
+}
+
+std::string CardCanvas::addLink(const std::string &from, const std::string &to, const std::string &kind)
+{
+    if (from == to || card(from) == nullptr || card(to) == nullptr) {
+        return "";
+    }
+    for (const auto &l : d->links) {
+        if ((l.from == from && l.to == to) || (l.from == to && l.to == from)) {
+            return "";  // 两张卡片之间只连一条
+        }
+    }
+    Link l;
+    l.id = newId("l");
+    l.from = from;
+    l.to = to;
+    l.kind = kind;
+    if (kind == "tree") {
+        // 规则：层级线不成环；一张卡片只能有一条层级线进来
+        if (isAncestor(to, from) || from == to) {
+            l.kind = "rel";
+            toast = "层级线不能成环，已改为关系线";
+            ++toastRev;
+        } else if (!treeParent(to).empty()) {
+            l.kind = "rel";
+            toast = "这张卡片已有上游，已改为关系线";
+            ++toastRev;
+        }
+    }
+    if (l.kind == "rel") {
+        l.arrow = "to";
+    }
+    d->links.push_back(l);
+    return l.id;
+}
+
+void CardCanvas::assignFrame(const std::string &cardId)
+{
+    Card *c = card(cardId);
+    auto r = rects.find(cardId);
+    if (c == nullptr || r == rects.end()) {
+        return;
+    }
+    std::string best;
+    float bestA = 1e30f;
+    for (const auto &f : d->frames) {
+        const float cx = r->second.cx(), cy = r->second.cy();
+        if (cx >= f.x && cx <= f.x + f.w && cy >= f.y && cy <= f.y + f.h && f.w * f.h < bestA) {
+            bestA = f.w * f.h;
+            best = f.id;
+        }
+    }
+    c->frame = best;
+}
+
+void CardCanvas::deleteCards(const std::vector<std::string> &ids)
+{
+    std::set<std::string> dead(ids.begin(), ids.end());
+    d->cards.erase(std::remove_if(d->cards.begin(), d->cards.end(),
+                                  [&](const Card &c) { return dead.count(c.id) != 0; }),
+                   d->cards.end());
+    d->links.erase(std::remove_if(d->links.begin(), d->links.end(),
+                                  [&](const Link &l) { return dead.count(l.from) != 0 || dead.count(l.to) != 0; }),
+                   d->links.end());
+    selCards.clear();
+    relayout();
+}
+
+void CardCanvas::tidy(const std::vector<std::string> &ids)
+{
+    relayout();
+    std::set<std::string> s;
+    for (const auto &id : ids) {
+        if (rects.count(id) != 0) {
+            s.insert(id);
+        }
+    }
+    if (s.empty()) {
+        return;
+    }
+    std::function<float(const std::string &)> subH = [&](const std::string &id) -> float {
+        float sum = 0;
+        int n = 0;
+        for (const auto &k : treeChildren(id)) {
+            if (s.count(k) != 0) {
+                sum += subH(k);
+                ++n;
+            }
+        }
+        if (n > 0) {
+            sum += kRowGap * static_cast<float>(n - 1);
+        }
+        return std::max(rects[id].h, sum);
+    };
+    std::function<void(const std::string &, float, float)> place = [&](const std::string &id, float x, float top) {
+        Card *c = card(id);
+        const float h = subH(id);
+        c->x = snap(x);
+        c->y = snap(top + h / 2 - rects[id].h / 2);
+        float sum = 0;
+        std::vector<std::string> kids;
+        for (const auto &k : treeChildren(id)) {
+            if (s.count(k) != 0) {
+                kids.push_back(k);
+                sum += subH(k);
+            }
+        }
+        if (!kids.empty()) {
+            sum += kRowGap * static_cast<float>(kids.size() - 1);
+        }
+        float y = top + h / 2 - sum / 2;
+        for (const auto &k : kids) {
+            place(k, x + rects[id].w + kColGap, y);
+            y += subH(k) + kRowGap;
+        }
+    };
+    for (const auto &id : s) {
+        const std::string p = treeParent(id);
+        if (!p.empty() && s.count(p) != 0) {
+            continue;  // 不是这一组的根
+        }
+        const CRect r = rects[id];
+        place(id, r.x, r.cy() - subH(id) / 2);
+    }
+    relayout();
+}
+
+void CardCanvas::moveSelection(float dx, float dy, bool snapIt)
+{
+    for (const auto &id : selCards) {
+        if (Card *c = card(id)) {
+            c->x = snapIt ? snap(c->x + dx) : c->x + dx;
+            c->y = snapIt ? snap(c->y + dy) : c->y + dy;
+        }
+    }
+    relayout();
+}
+
+// ---------------- 指针 ----------------
+
+bool CardCanvas::down(float cx, float cy, const std::string &device, const std::string &tool, double tMs, float zoom)
+{
+    (void)tMs;
+    zoom_ = zoom;
+    ++dragGen_;
+    downX_ = lastX_ = curX_ = cx;
+    downY_ = lastY_ = curY_ = cy;
+    guideX_.clear();
+    guideY_.clear();
+    dragOrig_.clear();
+    relayout();
+    // 移动把手：按下即开始移动（不用先过 6 vp 阈值）
+    if (hitMoveHandle(cx, cy, zoom)) {
+        touch();
+        dragId_ = primary();
+        beginMove();
+        drag_ = Drag::CardMove;
+        return true;
+    }
+    int side = 0;
+    const std::string port = hitPort(cx, cy, zoom, side);
+    if (!port.empty()) {
+        drag_ = Drag::LinkFromPort;
+        dragId_ = port;
+        dragSide_ = side;
+        linkTarget_.clear();
+        return true;
+    }
+    // 选中卡片的四角把手：改宽度
+    const float hthr = 12 / zoom;
+    for (const auto &id : selCards) {
+        const CRect &r = rects[id];
+        const float cxs[2] = {r.x, r.r()}, cys[2] = {r.y, r.b()};
+        for (int i = 0; i < 2; ++i) {
+            for (int k = 0; k < 2; ++k) {
+                if (std::hypot(cx - cxs[i], cy - cys[k]) <= hthr) {
+                    drag_ = Drag::CardResize;
+                    dragId_ = id;
+                    resizeLeft_ = i == 0;
+                    dragW0_ = r.w;
+                    dragOrig_[id] = {r.x, r.y};
+                    return true;
+                }
+            }
+        }
+    }
+    // 选中容器的右下角：改大小
+    if (Frame *f = frame(selFrame)) {
+        if (std::hypot(cx - (f->x + f->w), cy - (f->y + f->h)) <= 16 / zoom) {
+            drag_ = Drag::FrameResize;
+            dragId_ = f->id;
+            dragOrig_[f->id] = {f->w, f->h};
+            return true;
+        }
+    }
+    const std::string c = hitCard(cx, cy);
+    if (!c.empty()) {
+        drag_ = Drag::CardPress;
+        dragId_ = c;
+        return true;
+    }
+    const std::string l = hitLink(cx, cy, zoom);
+    if (!l.empty()) {
+        drag_ = Drag::LinkPress;
+        dragId_ = l;
+        return true;
+    }
+    const std::string fb = hitFrameBar(cx, cy);
+    if (!fb.empty()) {
+        drag_ = Drag::FramePress;
+        dragId_ = fb;
+        return true;
+    }
+    if (device != "finger" && (tool == "select" || tool == "hand")) {
+        drag_ = Drag::Box;  // 笔 / 鼠标在“选择”工具下框选（手指在空白处是平移）
+        return true;
+    }
+    drag_ = Drag::None;
+    return false;
+}
+
+bool CardCanvas::move(float cx, float cy)
+{
+    curX_ = cx;
+    curY_ = cy;
+    const float moved = std::hypot(cx - downX_, cy - downY_);
+    const float thr = 6 / zoom_;
+    switch (drag_) {
+        case Drag::CardPress:
+            if (moved <= thr) {
+                return false;
+            }
+            if (!selected(dragId_)) {
+                selCards = {dragId_};
+                selLink.clear();
+                selFrame.clear();
+            }
+            touch();
+            beginMove();
+            drag_ = Drag::CardMove;
+            // fallthrough
+        case Drag::CardMove: {
+            const auto o = dragOrig_[dragId_];
+            float nx = o.first + (cx - downX_), ny = o.second + (cy - downY_);
+            if (grid) {
+                nx = snap(nx);
+                ny = snap(ny);
+            }
+            // 智能参考线：与其他卡片左 / 中 / 右、上 / 中 / 下对齐时吸附
+            guideX_.clear();
+            guideY_.clear();
+            const CRect me = rects[dragId_];
+            const float gthr = 6 / zoom_;
+            float bestDx = gthr, bestDy = gthr, adjX = 0, adjY = 0, gx = 0, gy = 0;
+            const float mine[3] = {nx, nx + me.w / 2, nx + me.w};
+            const float mineY[3] = {ny, ny + me.h / 2, ny + me.h};
+            for (const auto &kv : rects) {
+                if (dragOrig_.count(kv.first) != 0) {
+                    continue;
+                }
+                const float other[3] = {kv.second.x, kv.second.cx(), kv.second.r()};
+                const float otherY[3] = {kv.second.y, kv.second.cy(), kv.second.b()};
+                for (int i = 0; i < 3; ++i) {
+                    for (int k = 0; k < 3; ++k) {
+                        if (std::fabs(mine[i] - other[k]) < bestDx) {
+                            bestDx = std::fabs(mine[i] - other[k]);
+                            adjX = other[k] - mine[i];
+                            gx = other[k];
+                        }
+                        if (std::fabs(mineY[i] - otherY[k]) < bestDy) {
+                            bestDy = std::fabs(mineY[i] - otherY[k]);
+                            adjY = otherY[k] - mineY[i];
+                            gy = otherY[k];
+                        }
+                    }
+                }
+            }
+            if (bestDx < gthr) {
+                nx += adjX;
+                guideX_.push_back(gx);
+            }
+            if (bestDy < gthr) {
+                ny += adjY;
+                guideY_.push_back(gy);
+            }
+            const float dx = nx - o.first, dy = ny - o.second;
+            for (const auto &kv : dragOrig_) {
+                if (Card *k = card(kv.first)) {
+                    k->x = kv.second.first + dx;
+                    k->y = kv.second.second + dy;
+                }
+            }
+            relayout();
+            return true;
+        }
+        case Drag::CardResize: {
+            Card *k = card(dragId_);
+            if (k == nullptr) {
+                return false;
+            }
+            if (dragOrig_.size() == 1 && moved > 0) {
+                touch();
+                dragOrig_["_touched"] = {0, 0};
+            }
+            const auto o = dragOrig_[dragId_];
+            float w = dragW0_ + (resizeLeft_ ? -(cx - downX_) : (cx - downX_));
+            w = std::max(kMinW, std::min(kMaxResizeW, grid ? snap(w) : w));
+            k->w = w;
+            if (resizeLeft_) {
+                k->x = o.first + dragW0_ - w;
+            }
+            relayout();
+            return true;
+        }
+        case Drag::LinkFromPort:
+            linkTarget_ = hitCard(cx, cy);
+            if (linkTarget_ == dragId_) {
+                linkTarget_.clear();
+            }
+            return true;
+        case Drag::FramePress:
+            if (moved <= thr) {
+                return false;
+            }
+            touch();
+            if (const Frame *f = frame(dragId_)) {
+                dragOrig_[dragId_] = {f->x, f->y};
+            }
+            for (const auto &c : d->cards) {
+                if (c.frame == dragId_) {
+                    dragOrig_[c.id] = {c.x, c.y};
+                }
+            }
+            drag_ = Drag::FrameMove;
+            // fallthrough
+        case Drag::FrameMove: {
+            float dx = cx - downX_, dy = cy - downY_;
+            if (grid) {
+                dx = snap(dx);
+                dy = snap(dy);
+            }
+            for (const auto &kv : dragOrig_) {
+                if (Frame *f = frame(kv.first)) {
+                    f->x = kv.second.first + dx;
+                    f->y = kv.second.second + dy;
+                } else if (Card *k = card(kv.first)) {
+                    k->x = kv.second.first + dx;
+                    k->y = kv.second.second + dy;
+                }
+            }
+            relayout();
+            return true;
+        }
+        case Drag::FrameResize: {
+            Frame *f = frame(dragId_);
+            if (f == nullptr) {
+                return false;
+            }
+            if (dragOrig_.size() == 1) {
+                touch();
+                dragOrig_["_touched"] = {0, 0};
+            }
+            const auto o = dragOrig_[dragId_];
+            f->w = std::max(160.0f, grid ? snap(o.first + cx - downX_) : o.first + cx - downX_);
+            f->h = std::max(120.0f, grid ? snap(o.second + cy - downY_) : o.second + cy - downY_);
+            return true;
+        }
+        case Drag::Box:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool CardCanvas::up(float cx, float cy, bool cancel, double tMs)
+{
+    (void)tMs;
+    const Drag drag = drag_;
+    drag_ = Drag::None;
+    guideX_.clear();
+    guideY_.clear();
+    bool changed = false;
+    switch (drag) {
+        case Drag::CardPress:
+            if (!cancel) {
+                tapCard(dragId_);
+            }
+            break;
+        case Drag::CardMove:
+            for (const auto &kv : dragOrig_) {
+                assignFrame(kv.first);
+            }
+            changed = true;
+            break;
+        case Drag::CardResize:
+        case Drag::FrameMove:
+        case Drag::FrameResize:
+            changed = dragOrig_.size() > 1;
+            break;
+        case Drag::LinkFromPort: {
+            if (cancel) {
+                break;
+            }
+            if (!linkTarget_.empty()) {
+                touch();
+                if (!addLink(dragId_, linkTarget_, "tree").empty()) {
+                    changed = true;
+                }
+            } else if (std::hypot(cx - downX_, cy - downY_) > 24 / zoom_) {
+                // 松手在空白处：新建卡片并连好线（最常用）
+                touch();
+                const bool toLeft = cx < downX_ && std::fabs(cx - downX_) > std::fabs(cy - downY_);
+                const std::string id = addCard(toLeft ? cx - kMinW : cx, cy - kMinH / 2, "", colorFor(dragId_));
+                addLink(dragId_, id, "tree");
+                selCards = {id};
+                selLink.clear();
+                selFrame.clear();
+                ++selRev;
+                editCard = id;
+                ++editRev;
+                changed = true;
+            }
+            relayout();
+            break;
+        }
+        case Drag::LinkPress:
+            if (!cancel) {
+                selLink = dragId_;
+                selCards.clear();
+                selFrame.clear();
+                ++selRev;
+            }
+            break;
+        case Drag::FramePress:
+            if (!cancel) {
+                selFrame = dragId_;
+                selCards.clear();
+                selLink.clear();
+                ++selRev;
+            }
+            break;
+        case Drag::Box: {
+            const float x0 = std::min(downX_, cx), x1 = std::max(downX_, cx);
+            const float y0 = std::min(downY_, cy), y1 = std::max(downY_, cy);
+            selCards.clear();
+            for (const auto &c : d->cards) {
+                auto r = rects.find(c.id);
+                if (r != rects.end() && r->second.r() >= x0 && r->second.x <= x1 && r->second.b() >= y0 && r->second.y <= y1) {
+                    selCards.push_back(c.id);
+                }
+            }
+            selLink.clear();
+            selFrame.clear();
+            ++selRev;
+            break;
+        }
+        default:
+            break;
+    }
+    linkTarget_.clear();
+    dragOrig_.clear();
+    return changed;
+}
+
+void CardCanvas::tapCard(const std::string &id)
+{
+    if (card(id) == nullptr) {
+        return;
+    }
+    if (selCards.size() == 1 && selCards[0] == id && selLink.empty() && selFrame.empty()) {
+        editCard = id;  // 再点一下已选中的卡片 = 编辑标题
+        ++editRev;
+        return;
+    }
+    selCards = {id};
+    selLink.clear();
+    selFrame.clear();
+    ++selRev;
+}
+
+bool CardCanvas::tapEmpty(float cx, float cy, double tMs)
+{
+    const bool dbl = tMs - lastEmptyTap_ < 350 && std::hypot(cx - lastEmptyX_, cy - lastEmptyY_) < 24 / zoom_;
+    if (dbl) {
+        lastEmptyTap_ = -1e9;
+        touch();
+        const std::string id = addCard(cx - kMinW / 2, cy - kMinH / 2, "", colorFor(""));
+        selCards = {id};
+        selLink.clear();
+        selFrame.clear();
+        ++selRev;
+        editCard = id;
+        ++editRev;
+        return true;
+    }
+    lastEmptyTap_ = tMs;
+    lastEmptyX_ = cx;
+    lastEmptyY_ = cy;
+    if (!selCards.empty() || !selLink.empty() || !selFrame.empty()) {
+        selCards.clear();
+        selLink.clear();
+        selFrame.clear();
+        ++selRev;
+    }
+    return false;
+}
+
+bool CardCanvas::key(const std::string &k, std::string &result)
+{
+    result = "{\"ok\":true}";
+    relayout();
+    const std::string p = primary();
+    if (k == "Delete" || k == "Backspace") {
+        if (!selCards.empty()) {
+            touch();
+            deleteCards(selCards);
+            return true;
+        }
+        if (!selLink.empty()) {
+            touch();
+            d->links.erase(std::remove_if(d->links.begin(), d->links.end(), [&](const Link &l) { return l.id == selLink; }),
+                           d->links.end());
+            selLink.clear();
+            return true;
+        }
+        return false;
+    }
+    if (p.empty()) {
+        return false;
+    }
+    if (k == "Tab" || k == "Enter") {
+        touch();
+        const CRect r = rects[p];
+        std::string id;
+        if (k == "Tab") {
+            // 新建相连子卡片：放在右侧，排在已有子卡片下面
+            float y = r.y;
+            for (const auto &c : treeChildren(p)) {
+                if (rects.count(c) != 0) {
+                    y = std::max(y, rects[c].b() + kRowGap);
+                }
+            }
+            id = addCard(r.r() + kColGap, y, "", colorFor(p));
+            addLink(p, id, "tree");
+        } else {
+            // 同级 = 与当前卡片连到同一个上游卡片；没有上游就放在下方、不连线
+            const std::string up = treeParent(p);
+            id = addCard(r.x, r.b() + kRowGap, "", colorFor(p));
+            if (!up.empty()) {
+                addLink(up, id, "tree");
+            }
+        }
+        selCards = {id};
+        ++selRev;
+        relayout();
+        result = "{\"ok\":true,\"node\":" + quote(id) + "}";
+        return true;
+    }
+    if (k == " ") {
+        if (!treeChildren(p).empty()) {
+            touch();
+            card(p)->collapsed = !card(p)->collapsed;
+            relayout();
+            return true;
+        }
+        return false;
+    }
+    const float step = kGrid;
+    float dx = 0, dy = 0;
+    if (k == "ArrowLeft") {
+        dx = -step;
+    } else if (k == "ArrowRight") {
+        dx = step;
+    } else if (k == "ArrowUp") {
+        dy = -step;
+    } else if (k == "ArrowDown") {
+        dy = step;
+    } else {
+        return false;
+    }
+    touch();
+    moveSelection(dx, dy, false);
+    return true;
+}
+
+// ---------------- 命令 ----------------
+
+std::string CardCanvas::command(const Json &j, const CView &v, bool &changed)
+{
+    const std::string cmd = j.str("cmd");
+    relayout();
+    auto resolve = [&](const std::string &raw) -> std::string {
+        if (raw == "$selection" || raw.empty()) {
+            return primary();
+        }
+        if (raw == "$root") {
+            return d->cards.empty() ? "" : d->cards[0].id;
+        }
+        return raw;
+    };
+    auto centerX = [&]() { return (v.viewW / 2 - v.panX) / v.zoom; };
+    auto centerY = [&]() { return (v.viewH / 2 - v.panY) / v.zoom; };
+    auto okNode = [](const std::string &id) { return "{\"ok\":true,\"node\":" + quote(id) + "}"; };
+
+    if (cmd == "add_card") {
+        touch();
+        float cx = centerX() - kMinW / 2, cy = centerY() - kMinH / 2;
+        if (j.get("x") != nullptr) {
+            cx = (static_cast<float>(j.num("x")) - v.panX) / v.zoom;
+            cy = (static_cast<float>(j.num("y")) - v.panY) / v.zoom;
+        }
+        const std::string id = addCard(cx, cy, j.str("title"), colorFor(""));
+        selCards = {id};
+        selLink.clear();
+        selFrame.clear();
+        ++selRev;
+        changed = true;
+        return okNode(id);
+    }
+    if (cmd == "add_child" || cmd == "add_sibling") {
+        const std::string ref = resolve(j.str(cmd == "add_child" ? "parent" : "node", "$selection"));
+        if (ref.empty() || rects.count(ref) == 0) {
+            if (cmd == "add_child") {
+                touch();
+                const std::string id = addCard(centerX() - kMinW / 2, centerY() - kMinH / 2, j.str("title"), colorFor(""));
+                selCards = {id};
+                ++selRev;
+                changed = true;
+                return okNode(id);
+            }
+            return "{\"ok\":false,\"error\":\"node not found\",\"code\":-4}";
+        }
+        selCards = {ref};
+        std::string res;
+        key(cmd == "add_child" ? "Tab" : "Enter", res);
+        if (const Json *t = j.get("title")) {
+            if (t->isString() && !t->s.empty()) {
+                if (Card *c = card(primary())) {
+                    c->title = t->s;
+                    relayout();
+                }
+            }
+        }
+        changed = true;
+        return res;
+    }
+    if (cmd == "set_title") {
+        Card *c = card(resolve(j.str("node", "$selection")));
+        if (c == nullptr) {
+            return "{\"ok\":false,\"error\":\"node not found\",\"code\":-4}";
+        }
+        touch();
+        c->title = j.str("title");
+        relayout();
+        changed = true;
+        return "{\"ok\":true}";
+    }
+    if (cmd == "delete_node") {
+        const std::string id = resolve(j.str("node", "$selection"));
+        if (card(id) == nullptr) {
+            return "{\"ok\":false,\"error\":\"node not found\",\"code\":-4}";
+        }
+        touch();
+        deleteCards({id});
+        changed = true;
+        return "{\"ok\":true}";
+    }
+    if (cmd == "delete_selection") {
+        std::string res;
+        if (!selFrame.empty()) {
+            Json k;
+            parseJson("{\"cmd\":\"delete_frame\"}", k);
+            return command(k, v, changed);
+        }
+        changed = key("Delete", res);
+        return res;
+    }
+    if (cmd == "set_collapsed" || cmd == "toggle_collapsed") {
+        Card *c = card(resolve(j.str("node", "$selection")));
+        if (c == nullptr) {
+            return "{\"ok\":false,\"error\":\"node not found\",\"code\":-4}";
+        }
+        touch();
+        c->collapsed = cmd == "toggle_collapsed" ? !c->collapsed : j.boolean("collapsed");
+        relayout();
+        changed = true;
+        return "{\"ok\":true}";
+    }
+    if (cmd == "select") {
+        const Json *nj = j.get("node");
+        selLink.clear();
+        selFrame.clear();
+        if (nj == nullptr || nj->isNull()) {
+            selCards.clear();
+        } else if (card(resolve(nj->s)) != nullptr) {
+            selCards = {resolve(nj->s)};
+        }
+        ++selRev;
+        return "{\"ok\":true}";
+    }
+    if (cmd == "set_card") {
+        std::vector<std::string> ids = selCards;
+        if (j.get("node") != nullptr) {
+            ids = {resolve(j.str("node"))};
+        }
+        if (ids.empty()) {
+            return "{\"ok\":false,\"error\":\"no selection\",\"code\":-4}";
+        }
+        touch();
+        for (const auto &id : ids) {
+            Card *c = card(id);
+            if (c == nullptr) {
+                continue;
+            }
+            if (j.get("color") != nullptr) {
+                c->color = j.str("color");
+            }
+            if (j.get("body") != nullptr) {
+                c->body = j.str("body");
+            }
+            const std::string den = j.str("density");
+            if (den == "capsule") {
+                c->density = 0;
+            } else if (den == "card") {
+                c->density = 1;
+            } else if (den == "toggle") {
+                c->density = 1 - c->density;
+            }
+        }
+        relayout();
+        changed = true;
+        return "{\"ok\":true}";
+    }
+    if (cmd == "copy_selection") {
+        if (selCards.empty()) {
+            return "{\"ok\":false,\"error\":\"no selection\",\"code\":-4}";
+        }
+        touch();
+        std::map<std::string, std::string> map;
+        std::vector<std::string> copies;
+        for (const auto &id : selCards) {
+            Card c = *card(id);
+            c.id = newId("c");
+            c.x += 24;
+            c.y += 24;
+            map[id] = c.id;
+            copies.push_back(c.id);
+            d->cards.push_back(c);
+        }
+        std::vector<Link> extra;
+        for (const auto &l : d->links) {
+            if (map.count(l.from) != 0 && map.count(l.to) != 0) {
+                Link n = l;
+                n.id = newId("l");
+                n.from = map[l.from];
+                n.to = map[l.to];
+                extra.push_back(n);
+            }
+        }
+        d->links.insert(d->links.end(), extra.begin(), extra.end());
+        selCards = copies;
+        ++selRev;
+        relayout();
+        changed = true;
+        return "{\"ok\":true}";
+    }
+    if (cmd == "set_link") {
+        Link *l = link(j.str("link", selLink));
+        if (l == nullptr) {
+            return "{\"ok\":false,\"error\":\"no link\",\"code\":-4}";
+        }
+        touch();
+        std::string kind = j.str("kind");
+        if (kind == "toggle") {
+            kind = l->kind == "tree" ? "rel" : "tree";
+        }
+        if (kind == "tree" && l->kind != "tree") {
+            const std::string other = treeParent(l->to);
+            if (!other.empty() && other != l->from) {
+                toast = "这张卡片已有上游，不能改成层级线";
+                ++toastRev;
+            } else if (isAncestor(l->to, l->from)) {
+                toast = "层级线不能成环";
+                ++toastRev;
+            } else {
+                l->kind = "tree";
+                l->arrow = "none";
+            }
+        } else if (kind == "rel") {
+            l->kind = "rel";
+            if (l->arrow == "none") {
+                l->arrow = "to";
+            }
+        }
+        const std::string arrow = j.str("arrow");
+        if (arrow == "cycle") {
+            l->arrow = l->arrow == "none" ? "to" : (l->arrow == "to" ? "both" : "none");
+        } else if (!arrow.empty()) {
+            l->arrow = arrow;
+        }
+        if (j.get("label") != nullptr) {
+            l->label = j.str("label");
+        }
+        relayout();
+        changed = true;
+        return "{\"ok\":true}";
+    }
+    if (cmd == "delete_link") {
+        touch();
+        const std::string id = j.str("link", selLink);
+        d->links.erase(std::remove_if(d->links.begin(), d->links.end(), [&](const Link &l) { return l.id == id; }),
+                       d->links.end());
+        selLink.clear();
+        relayout();
+        changed = true;
+        return "{\"ok\":true}";
+    }
+    if (cmd == "align") {
+        if (selCards.size() < 2) {
+            return "{\"ok\":false,\"error\":\"需要至少两张卡片\",\"code\":-3}";
+        }
+        touch();
+        const std::string mode = j.str("mode");
+        float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
+        for (const auto &id : selCards) {
+            const CRect &r = rects[id];
+            x0 = std::min(x0, r.x);
+            y0 = std::min(y0, r.y);
+            x1 = std::max(x1, r.r());
+            y1 = std::max(y1, r.b());
+        }
+        std::vector<std::string> ids = selCards;
+        if (mode == "hdist" || mode == "vdist") {
+            const bool h = mode == "hdist";
+            std::sort(ids.begin(), ids.end(), [&](const std::string &a, const std::string &b) {
+                return h ? rects[a].x < rects[b].x : rects[a].y < rects[b].y;
+            });
+            float total = 0;
+            for (const auto &id : ids) {
+                total += h ? rects[id].w : rects[id].h;
+            }
+            const float gap = ((h ? x1 - x0 : y1 - y0) - total) / static_cast<float>(ids.size() - 1);
+            float pos = h ? x0 : y0;
+            for (const auto &id : ids) {
+                Card *c = card(id);
+                if (h) {
+                    c->x = pos;
+                    pos += rects[id].w + gap;
+                } else {
+                    c->y = pos;
+                    pos += rects[id].h + gap;
+                }
+            }
+        } else {
+            const float sameW = rects[primary()].w;
+            for (const auto &id : ids) {
+                Card *c = card(id);
+                const CRect &r = rects[id];
+                if (mode == "left") {
+                    c->x = x0;
+                } else if (mode == "right") {
+                    c->x = x1 - r.w;
+                } else if (mode == "hcenter") {
+                    c->x = (x0 + x1) / 2 - r.w / 2;
+                } else if (mode == "top") {
+                    c->y = y0;
+                } else if (mode == "bottom") {
+                    c->y = y1 - r.h;
+                } else if (mode == "vcenter") {
+                    c->y = (y0 + y1) / 2 - r.h / 2;
+                } else if (mode == "samew") {
+                    c->w = sameW;
+                }
+            }
+        }
+        relayout();
+        changed = true;
+        return "{\"ok\":true}";
+    }
+    if (cmd == "tidy") {
+        std::vector<std::string> ids = selCards;
+        if (ids.empty()) {
+            for (const auto &c : d->cards) {
+                ids.push_back(c.id);
+            }
+        }
+        touch();
+        tidy(ids);
+        changed = true;
+        return "{\"ok\":true}";
+    }
+    if (cmd == "add_frame") {
+        touch();
+        Frame f;
+        f.id = newId("f");
+        f.title = j.str("title", "容器");
+        f.color = j.str("color", "sky");
+        if (!selCards.empty()) {
+            float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
+            for (const auto &id : selCards) {
+                const CRect &r = rects[id];
+                x0 = std::min(x0, r.x);
+                y0 = std::min(y0, r.y);
+                x1 = std::max(x1, r.r());
+                y1 = std::max(y1, r.b());
+            }
+            f.x = snap(x0 - 24);
+            f.y = snap(y0 - 24 - kFrameBar);
+            f.w = snap(x1 - x0 + 48);
+            f.h = snap(y1 - y0 + 48 + kFrameBar);
+        } else {
+            f.x = snap(centerX() - f.w / 2);
+            f.y = snap(centerY() - f.h / 2);
+        }
+        // 容器画在卡片下面：插在最前
+        d->frames.push_back(f);
+        for (const auto &c : d->cards) {
+            assignFrame(c.id);
+        }
+        selFrame = f.id;
+        selCards.clear();
+        selLink.clear();
+        ++selRev;
+        changed = true;
+        return "{\"ok\":true,\"frame\":" + quote(f.id) + "}";
+    }
+    if (cmd == "set_frame") {
+        Frame *f = frame(j.str("frame", selFrame));
+        if (f == nullptr) {
+            return "{\"ok\":false,\"error\":\"no frame\",\"code\":-4}";
+        }
+        touch();
+        if (j.get("title") != nullptr) {
+            f->title = j.str("title");
+        }
+        if (j.get("color") != nullptr) {
+            f->color = j.str("color");
+        }
+        changed = true;
+        return "{\"ok\":true}";
+    }
+    if (cmd == "dissolve_frame" || cmd == "delete_frame") {
+        const std::string id = j.str("frame", selFrame);
+        if (frame(id) == nullptr) {
+            return "{\"ok\":false,\"error\":\"no frame\",\"code\":-4}";
+        }
+        touch();
+        std::vector<std::string> members;
+        for (auto &c : d->cards) {
+            if (c.frame == id) {
+                c.frame.clear();
+                members.push_back(c.id);
+            }
+        }
+        d->frames.erase(std::remove_if(d->frames.begin(), d->frames.end(), [&](const Frame &f) { return f.id == id; }),
+                        d->frames.end());
+        if (cmd == "delete_frame") {
+            deleteCards(members);
+        }
+        selFrame.clear();
+        ++selRev;
+        relayout();
+        changed = true;
+        return "{\"ok\":true}";
+    }
+    if (cmd == "set_grid") {
+        grid = j.boolean("on", !grid);
+        return "{\"ok\":true}";
+    }
+    if (cmd == "set_downstream") {
+        withDownstream = j.boolean("on", !withDownstream);
+        return "{\"ok\":true}";
+    }
+    return "";
+}
+
+// ---------------- 绘制 ----------------
+
+void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const TextFn &text, Layer layer) const
+{
+    const float z = v.zoom, s = v.scale;
+    // 分层：All 全画；Static 只画不动的；Moving 只画动的（被拖的卡片 / 容器、连到它们的线、橡皮筋、参考线）
+    auto want = [&](bool isMoving) { return layer == Layer::All || (layer == Layer::Moving) == isMoving; };
+    auto X = [&](float cx) { return (cx * z + v.panX) * s; };
+    auto Y = [&](float cy) { return (cy * z + v.panY) * s; };
+    auto S = [&](float len) { return len * z * s; };
+    auto colorOf = [&](const std::string &name) -> Rgba {
+        for (const auto &kv : t.colors) {
+            if (kv.first == name) {
+                return kv.second;
+            }
+        }
+        return t.accent;
+    };
+    auto drawText = [&](const std::string &str, float x, float yc, float fs, Rgba c, bool bold) {
+        if (!text(str, x, yc, fs, c, bold)) {
+            r.fillRoundRect(x, yc - fs * 0.28f, textW(str, fs), fs * 0.56f, fs * 0.28f, withAlpha(c, 0.45f));
+        }
+    };
+
+    // 1. 容器
+    for (const auto &f : d->frames) {
+        if (!want(drag_ == Drag::FrameMove && f.id == dragId_)) {
+            continue;
+        }
+        const Rgba c = colorOf(f.color);
+        const float fx = X(f.x), fy = Y(f.y), fw = S(f.w), fh = S(f.h);
+        r.fillRoundRect(fx, fy, fw, fh, S(14), withAlpha(c, 0.08f));
+        r.strokeRoundRect(fx, fy, fw, fh, S(14), S(1), withAlpha(c, f.id == selFrame ? 0.9f : 0.35f));
+        drawText(f.title.empty() ? "容器" : f.title, fx + S(14), fy + S(kFrameBar / 2), S(13), withAlpha(c, 0.95f), true);
+        if (f.id == selFrame) {
+            r.strokeRoundRect(fx - S(2), fy - S(2), fw + S(4), fh + S(4), S(16), S(2), t.accent);
+            r.fillRoundRect(fx + fw - S(7), fy + fh - S(7), S(14), S(14), S(3), t.cardFill);
+            r.strokeRoundRect(fx + fw - S(7), fy + fh - S(7), S(14), S(14), S(3), S(1.5f), t.accent);
+        }
+    }
+
+    // 2. 连线
+    for (const auto &l : d->links) {
+        auto a = rects.find(l.from), b = rects.find(l.to);
+        if (a == rects.end() || b == rects.end() || !want(moving(l.from) || moving(l.to))) {
+            continue;
+        }
+        float p[8];
+        int sa = 1, sb = 3;
+        autoPorts(a->second, b->second, sa, sb);
+        curve(a->second, sa, b->second, sb, p);
+        float q[8];
+        for (int i = 0; i < 4; ++i) {
+            q[i * 2] = X(p[i * 2]);
+            q[i * 2 + 1] = Y(p[i * 2 + 1]);
+        }
+        const bool sel = l.id == selLink;
+        const Card *down = card(l.to);
+        if (sel) {
+            r.cubic(q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], S(9), withAlpha(t.accent, 0.22f));
+        }
+        if (l.kind == "tree") {
+            r.cubic(q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], S(sel ? 3.0f : 2.0f),
+                    colorOf(down != nullptr ? down->color : ""));
+        } else {
+            // 关系线：虚线 1.5px 灰
+            const Rgba c = sel ? t.accent : t.relLine;
+            const float w = S(sel ? 2.5f : 1.5f), dash = S(7), gap = S(5);
+            float acc = 0, px = q[0], py = q[1];
+            bool on = true;
+            std::vector<float> seg = {px, py};
+            for (int i = 1; i <= 64; ++i) {
+                float bx = 0, by = 0;
+                bez(q, i / 64.0f, bx, by);
+                acc += std::hypot(bx - px, by - py);
+                if (on) {
+                    seg.push_back(bx);
+                    seg.push_back(by);
+                }
+                if (acc >= (on ? dash : gap)) {
+                    if (on && seg.size() >= 4) {
+                        std::vector<float> ws(seg.size() / 2, w);
+                        r.polyline(seg.data(), ws.data(), seg.size() / 2, c);
+                    }
+                    on = !on;
+                    acc = 0;
+                    seg.assign({bx, by});
+                }
+                px = bx;
+                py = by;
+            }
+            if (on && seg.size() >= 4) {
+                std::vector<float> ws(seg.size() / 2, w);
+                r.polyline(seg.data(), ws.data(), seg.size() / 2, c);
+            }
+            auto arrowAt = [&](float tipX, float tipY, float fromX, float fromY) {
+                const float ang = std::atan2(tipY - fromY, tipX - fromX), len = S(10);
+                for (int sgn = -1; sgn <= 1; sgn += 2) {
+                    const float a2 = ang + sgn * 0.45f;
+                    r.segment(tipX, tipY, tipX - std::cos(a2) * len, tipY - std::sin(a2) * len, w, w, c);
+                }
+            };
+            if (l.arrow == "to" || l.arrow == "both") {
+                arrowAt(q[6], q[7], q[4], q[5]);
+            }
+            if (l.arrow == "both") {
+                arrowAt(q[0], q[1], q[2], q[3]);
+            }
+        }
+        if (!l.label.empty()) {
+            float mx = 0, my = 0;
+            bez(q, 0.5f, mx, my);
+            const float fs = S(12), lw = textW(l.label, 12) * z * s + S(16);
+            r.fillRoundRect(mx - lw / 2, my - S(11), lw, S(22), S(11), t.cardFill);
+            r.strokeRoundRect(mx - lw / 2, my - S(11), lw, S(22), S(11), S(1), t.line);
+            drawText(l.label, mx - lw / 2 + S(8), my, fs, t.subText, false);
+        }
+        if (sel) {
+            r.fillCircle(q[0], q[1], S(5), t.accent);
+            r.fillCircle(q[6], q[7], S(5), t.accent);
+        }
+    }
+
+    // 3. 拉线中的橡皮筋
+    if (drag_ == Drag::LinkFromPort && want(true)) {
+        auto a = rects.find(dragId_);
+        if (a != rects.end()) {
+            float px = 0, py = 0;
+            portPoint(a->second, dragSide_, px, py);
+            const float k = std::max(40.0f, std::hypot(curX_ - px, curY_ - py) * 0.4f);
+            r.cubic(X(px), Y(py), X(px + kNormal[dragSide_][0] * k), Y(py + kNormal[dragSide_][1] * k), X(curX_), Y(curY_),
+                    X(curX_), Y(curY_), S(2), t.accent);
+            r.fillCircle(X(curX_), Y(curY_), S(4), t.accent);
+        }
+    }
+
+    // 4. 卡片
+    for (const auto &c : d->cards) {
+        auto it = rects.find(c.id);
+        if (it == rects.end() || !want(moving(c.id))) {
+            continue;
+        }
+        const CRect &b = it->second;
+        const float x = X(b.x), y = Y(b.y), w = S(b.w), h = S(b.h);
+        if (x > r.width() || y > r.height() || x + w + S(20) < 0 || y + h + S(20) < 0) {
+            continue;
+        }
+        const Rgba cc = colorOf(c.color);
+        const bool sel = selected(c.id);
+        r.fillRoundRect(x, y + S(2), w, h, S(10), Rgba{0.06f, 0.09f, 0.16f, 0.06f});
+        if (sel) {
+            r.strokeRoundRect(x - S(3), y - S(3), w + S(6), h + S(6), S(13), S(6), withAlpha(t.accent, 0.22f));
+        }
+        r.fillRoundRect(x, y, w, h, S(10), t.cardFill);
+        r.strokeRoundRect(x, y, w, h, S(10), S(sel ? 2.0f : 1.0f), sel ? t.accent : t.line);
+        r.fillRoundRect(x + S(1.5f), y + S(8), S(kBar), h - S(16), S(1.5f), cc);
+        // 标题
+        auto ls = lines.find(c.id);
+        const float tx = x + S(kBar + kPadL);
+        float ty = y + S(kPadY + kLineH / 2);
+        if (ls != lines.end()) {
+            for (const auto &line : ls->second) {
+                if (!line.empty()) {
+                    drawText(line, tx, ty, S(kFont), t.cardText, false);
+                } else if (c.title.empty()) {
+                    drawText("新卡片", tx, ty, S(kFont), withAlpha(t.subText, 0.7f), false);
+                }
+                ty += S(kLineH);
+            }
+        }
+        if (c.density == 1 && !c.body.empty()) {
+            drawText(truncate(c.body, kBodyFont, b.w - kBar - kPadL - kPadR), tx, ty - S(kLineH / 2) + S(kBodyH / 2 + 4),
+                     S(kBodyFont), t.subText, false);
+        }
+        // 折叠钮（左侧色条外）+ 折叠后的下游数字角标
+        if (!treeChildren(c.id).empty()) {
+            const float bx = x - S(11), by = y + h / 2;
+            r.fillCircle(bx, by, S(7), c.collapsed ? cc : t.cardFill);
+            r.strokeRoundRect(bx - S(7), by - S(7), S(14), S(14), S(7), S(1.2f), cc);
+            r.segment(bx - S(3.5f), by, bx + S(3.5f), by, S(1.5f), S(1.5f), c.collapsed ? t.cardFill : cc);
+            if (c.collapsed) {
+                r.segment(bx, by - S(3.5f), bx, by + S(3.5f), S(1.5f), S(1.5f), t.cardFill);
+                const std::string n = std::to_string(descendantCount(c.id));
+                const float bw = S(10) + textW(n, 11) * z * s;
+                r.fillRoundRect(x + w - bw / 2, y - S(9), bw, S(18), S(9), cc);
+                drawText(n, x + w - bw / 2 + S(5), y, S(11), t.cardFill, true);
+            }
+        }
+        if (sel) {
+            for (int sd = 0; sd < 4; ++sd) {
+                float px = 0, py = 0;
+                portPoint(b, sd, px, py);
+                r.fillCircle(X(px), Y(py), S(5), t.accent);
+                r.fillCircle(X(px), Y(py), S(2.2f), t.cardFill);
+            }
+            const float hx[2] = {x, x + w}, hy[2] = {y, y + h};
+            for (int i = 0; i < 2; ++i) {
+                for (int k = 0; k < 2; ++k) {
+                    r.fillRoundRect(hx[i] - S(4), hy[k] - S(4), S(8), S(8), S(2), t.cardFill);
+                    r.strokeRoundRect(hx[i] - S(4), hy[k] - S(4), S(8), S(8), S(2), S(1.5f), t.accent);
+                }
+            }
+        }
+    }
+
+    // 4b. 移动把手（四向箭头圆钮，视图上固定大小）
+    float hx = 0, hy = 0;
+    if (want(moving(primary())) && drag_ != Drag::Box && moveHandle(z, hx, hy)) {
+        const float cx = X(hx), cy = Y(hy), R = kHandleR * s;
+        const bool active = drag_ == Drag::CardMove;
+        r.fillCircle(cx, cy + 1.5f * s, R, Rgba{0.06f, 0.09f, 0.16f, 0.10f});
+        r.fillCircle(cx, cy, R, active ? t.accent : t.cardFill);
+        if (!active) {
+            r.strokeRoundRect(cx - R, cy - R, 2 * R, 2 * R, R, 1.5f * s, t.accent);
+        }
+        const Rgba ic = active ? t.cardFill : t.accent;
+        const float a = 8 * s, hw = 1.6f * s, head = 3.2f * s;
+        r.segment(cx - a, cy, cx + a, cy, hw, hw, ic);
+        r.segment(cx, cy - a, cx, cy + a, hw, hw, ic);
+        const float dirs[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (const auto &dv : dirs) {
+            const float tx = cx + dv[0] * a, ty = cy + dv[1] * a;
+            // 箭头两翼：沿反方向退 head，再向两侧张开 head
+            const float bx = tx - dv[0] * head, by = ty - dv[1] * head;
+            r.segment(tx, ty, bx - dv[1] * head, by + dv[0] * head, hw, hw, ic);
+            r.segment(tx, ty, bx + dv[1] * head, by - dv[0] * head, hw, hw, ic);
+        }
+    }
+
+    // 5. 拉线目标高亮
+    if (drag_ == Drag::LinkFromPort && !linkTarget_.empty() && want(true)) {
+        auto it = rects.find(linkTarget_);
+        if (it != rects.end()) {
+            const CRect &b = it->second;
+            r.strokeRoundRect(X(b.x) - S(3), Y(b.y) - S(3), S(b.w) + S(6), S(b.h) + S(6), S(13), S(2.5f), t.accent);
+        }
+    }
+    // 6. 框选
+    if (drag_ == Drag::Box) {
+        const float x0 = X(std::min(downX_, curX_)), y0 = Y(std::min(downY_, curY_));
+        const float x1 = X(std::max(downX_, curX_)), y1 = Y(std::max(downY_, curY_));
+        r.fillRoundRect(x0, y0, x1 - x0, y1 - y0, S(2), withAlpha(t.accent, 0.08f));
+        r.strokeRoundRect(x0, y0, x1 - x0, y1 - y0, S(2), S(1), t.accent);
+    }
+    // 7. 智能参考线
+    if (!want(true)) {
+        return;
+    }
+    for (float gx : guideX_) {
+        r.segment(X(gx), 0, X(gx), static_cast<float>(r.height()), s, s, withAlpha(t.accent, 0.8f));
+    }
+    for (float gy : guideY_) {
+        r.segment(0, Y(gy), static_cast<float>(r.width()), Y(gy), s, s, withAlpha(t.accent, 0.8f));
+    }
+}
+
+// ---------------- 序列化 ----------------
+
+std::string CardCanvas::toJson() const
+{
+    std::string o = "{\"nextId\":" + std::to_string(d->nextId) + ",\"cards\":[";
+    char buf[160];
+    for (size_t i = 0; i < d->cards.size(); ++i) {
+        const Card &c = d->cards[i];
+        std::snprintf(buf, sizeof(buf), ",\"x\":%.1f,\"y\":%.1f,\"w\":%.1f,\"density\":%d,\"collapsed\":%s", c.x, c.y, c.w,
+                      c.density, c.collapsed ? "true" : "false");
+        o += std::string(i ? "," : "") + "{\"id\":" + quote(c.id) + ",\"title\":" + quote(c.title) + ",\"body\":" +
+             quote(c.body) + ",\"color\":" + quote(c.color) + ",\"frame\":" + quote(c.frame) + buf + "}";
+    }
+    o += "],\"links\":[";
+    for (size_t i = 0; i < d->links.size(); ++i) {
+        const Link &l = d->links[i];
+        o += std::string(i ? "," : "") + "{\"id\":" + quote(l.id) + ",\"from\":" + quote(l.from) + ",\"to\":" + quote(l.to) +
+             ",\"kind\":" + quote(l.kind) + ",\"arrow\":" + quote(l.arrow) + ",\"label\":" + quote(l.label) + "}";
+    }
+    o += "],\"frames\":[";
+    for (size_t i = 0; i < d->frames.size(); ++i) {
+        const Frame &f = d->frames[i];
+        std::snprintf(buf, sizeof(buf), ",\"x\":%.1f,\"y\":%.1f,\"w\":%.1f,\"h\":%.1f", f.x, f.y, f.w, f.h);
+        o += std::string(i ? "," : "") + "{\"id\":" + quote(f.id) + ",\"title\":" + quote(f.title) + ",\"color\":" +
+             quote(f.color) + buf + "}";
+    }
+    return o + "]}";
+}
+
+void CardCanvas::fromJson(const Json &j)
+{
+    CardDoc doc;
+    doc.nextId = static_cast<int>(j.num("nextId", 1));
+    if (const Json *cs = j.get("cards")) {
+        for (const auto &cj : cs->arr) {
+            Card c;
+            c.id = cj.str("id");
+            c.title = cj.str("title");
+            c.body = cj.str("body");
+            c.color = cj.str("color");
+            c.frame = cj.str("frame");
+            c.x = static_cast<float>(cj.num("x"));
+            c.y = static_cast<float>(cj.num("y"));
+            c.w = static_cast<float>(cj.num("w"));
+            c.density = static_cast<int>(cj.num("density", 1));
+            c.collapsed = cj.boolean("collapsed");
+            doc.cards.push_back(c);
+        }
+    }
+    if (const Json *ls = j.get("links")) {
+        for (const auto &lj : ls->arr) {
+            Link l;
+            l.id = lj.str("id");
+            l.from = lj.str("from");
+            l.to = lj.str("to");
+            l.kind = lj.str("kind", "tree");
+            l.arrow = lj.str("arrow", "none");
+            l.label = lj.str("label");
+            doc.links.push_back(l);
+        }
+    }
+    if (const Json *fs = j.get("frames")) {
+        for (const auto &fj : fs->arr) {
+            Frame f;
+            f.id = fj.str("id");
+            f.title = fj.str("title");
+            f.color = fj.str("color", "sky");
+            f.x = static_cast<float>(fj.num("x"));
+            f.y = static_cast<float>(fj.num("y"));
+            f.w = static_cast<float>(fj.num("w", 480));
+            f.h = static_cast<float>(fj.num("h", 320));
+            doc.frames.push_back(f);
+        }
+    }
+    *d = doc;
+    selCards.clear();
+    selLink.clear();
+    selFrame.clear();
+    relayout();
+}
+
+void CardCanvas::fromTree(const Json &root)
+{
+    *d = CardDoc();
+    std::vector<std::string> all;
+    std::function<std::string(const Json &, const std::string &, int)> build = [&](const Json &n, const std::string &parent,
+                                                                                    int branch) -> std::string {
+        Card c;
+        c.id = newId("c");
+        c.title = n.str("title", "卡片");
+        c.color = n.str("color");
+        if (c.color.empty()) {
+            c.color = parent.empty() ? "sky" : (branch >= 0 ? kColorCycle[branch % 8] : colorFor(parent));
+        }
+        const std::string id = c.id;
+        d->cards.push_back(c);
+        all.push_back(id);
+        if (!parent.empty()) {
+            addLink(parent, id, "tree");
+        }
+        if (const Json *ch = n.get("children")) {
+            for (size_t i = 0; i < ch->arr.size(); ++i) {
+                build(ch->arr[i], id, parent.empty() ? static_cast<int>(i) + 1 : -1);
+            }
+        }
+        return id;
+    };
+    build(root, "", -1);
+    tidy(all);
+    selCards.clear();
+}
+
+std::string CardCanvas::stateJson(const CView &v) const
+{
+    auto vx = [&](float cx) { return cx * v.zoom + v.panX; };
+    auto vy = [&](float cy) { return cy * v.zoom + v.panY; };
+    char buf[200];
+    std::string o = ",\"nodes\":[";
+    bool first = true;
+    for (const auto &c : d->cards) {
+        auto it = rects.find(c.id);
+        if (it == rects.end()) {
+            continue;
+        }
+        const CRect &r = it->second;
+        const float m = 16;  // 命中缓存外扩：连接点 / 把手 / 折叠钮都算在卡片上
+        std::snprintf(buf, sizeof(buf), ",\"rect\":[%.1f,%.1f,%.1f,%.1f],\"hit\":[%.1f,%.1f,%.1f,%.1f]", vx(r.x), vy(r.y),
+                      r.w * v.zoom, r.h * v.zoom, vx(r.x) - m, vy(r.y) - m, r.w * v.zoom + 2 * m, r.h * v.zoom + 2 * m);
+        o += std::string(first ? "" : ",") + "{\"id\":" + quote(c.id) + ",\"title\":" + quote(c.title) +
+             ",\"parent\":" + quote(treeParent(c.id)) + ",\"collapsed\":" + (c.collapsed ? "true" : "false") + buf + "}";
+        first = false;
+    }
+    for (const auto &f : d->frames) {
+        std::snprintf(buf, sizeof(buf), ",\"rect\":[%.1f,%.1f,%.1f,%.1f]", vx(f.x), vy(f.y), f.w * v.zoom, kFrameBar * v.zoom);
+        o += std::string(first ? "" : ",") + "{\"id\":" + quote("frame:" + f.id) + ",\"title\":" + quote(f.title) + buf + "}";
+        first = false;
+    }
+    o += "]";
+    // 选中：外壳据此放气泡 / 换底部工具条
+    std::string kind = "none";
+    float sx = 0, sy = 0, sw = 0, sh = 0;
+    std::string extra;
+    if (!selCards.empty()) {
+        kind = selCards.size() == 1 ? "card" : "cards";
+        float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
+        for (const auto &id : selCards) {
+            auto it = rects.find(id);
+            if (it == rects.end()) {
+                continue;
+            }
+            x0 = std::min(x0, it->second.x);
+            y0 = std::min(y0, it->second.y);
+            x1 = std::max(x1, it->second.r());
+            y1 = std::max(y1, it->second.b());
+        }
+        sx = vx(x0);
+        sy = vy(y0);
+        sw = (x1 - x0) * v.zoom;
+        sh = (y1 - y0) * v.zoom;
+        if (const Card *c = card(primary())) {
+            extra = ",\"id\":" + quote(c->id) + ",\"color\":" + quote(c->color) + ",\"density\":" +
+                    quote(c->density == 0 ? "capsule" : "card") + ",\"collapsed\":" + (c->collapsed ? "true" : "false") +
+                    ",\"has_children\":" + (treeChildren(c->id).empty() ? "false" : "true") + ",\"body\":" + quote(c->body);
+        }
+    } else if (!selLink.empty()) {
+        for (const auto &l : d->links) {
+            if (l.id != selLink) {
+                continue;
+            }
+            auto a = rects.find(l.from), b = rects.find(l.to);
+            if (a != rects.end() && b != rects.end()) {
+                float p[8];
+                int sa = 1, sb = 3;
+                autoPorts(a->second, b->second, sa, sb);
+                curve(a->second, sa, b->second, sb, p);
+                float mx = 0, my = 0;
+                bez(p, 0.5f, mx, my);
+                kind = "link";
+                sx = vx(mx);
+                sy = vy(my);
+                extra = ",\"id\":" + quote(l.id) + ",\"link_kind\":" + quote(l.kind) + ",\"arrow\":" + quote(l.arrow) +
+                        ",\"label\":" + quote(l.label);
+            }
+        }
+    } else if (!selFrame.empty()) {
+        for (const auto &f : d->frames) {
+            if (f.id == selFrame) {
+                kind = "frame";
+                sx = vx(f.x);
+                sy = vy(f.y);
+                sw = f.w * v.zoom;
+                sh = f.h * v.zoom;
+                extra = ",\"id\":" + quote(f.id) + ",\"frame_title\":" + quote(f.title) + ",\"color\":" + quote(f.color);
+            }
+        }
+    }
+    std::snprintf(buf, sizeof(buf), ",\"count\":%zu,\"rect\":[%.1f,%.1f,%.1f,%.1f]", selCards.size(), sx, sy, sw, sh);
+    o += ",\"sel\":{\"kind\":" + quote(kind) + buf + extra + "}";
+    // 选中卡片的连接点（外壳 C 层：笔落在连接点上要拉线，不写字）
+    o += ",\"ports\":[";
+    bool fp = true;
+    for (const auto &id : selCards) {
+        auto it = rects.find(id);
+        if (it == rects.end()) {
+            continue;
+        }
+        for (int sd = 0; sd < 4; ++sd) {
+            float px = 0, py = 0;
+            portPoint(it->second, sd, px, py);
+            std::snprintf(buf, sizeof(buf), "%s[%.1f,%.1f]", fp ? "" : ",", vx(px), vy(py));
+            o += buf;
+            fp = false;
+        }
+    }
+    o += "]";
+    // 移动把手（外壳 C 层：笔 / 手指按在上面交给引擎移动卡片）
+    float hx = 0, hy = 0;
+    if (moveHandle(v.zoom, hx, hy)) {
+        std::snprintf(buf, sizeof(buf), ",\"handle\":[%.1f,%.1f]", vx(hx), vy(hy));
+        o += buf;
+    }
+    o += ",\"edit_req\":{\"id\":" + quote(editCard) + ",\"rev\":" + std::to_string(editRev) + "}";
+    o += ",\"toast\":{\"text\":" + quote(toast) + ",\"rev\":" + std::to_string(toastRev) + "}";
+    o += std::string(",\"grid\":") + (grid ? "true" : "false") + ",\"downstream\":" + (withDownstream ? "true" : "false") +
+         ",\"dragging\":" + (drag_ != Drag::None ? "true" : "false");
+    return o;
+}
+
+}  // namespace motu
