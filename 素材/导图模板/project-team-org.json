@@ -1,0 +1,65 @@
+{
+  "name": "项目团队组织架构",
+  "category": "通用",
+  "description": "典型项目团队的角色与汇报关系",
+  "layout": "org",
+  "root": {
+    "title": "项目发起人",
+    "children": [
+      {
+        "title": "项目经理",
+        "children": [
+          {
+            "title": "产品负责人",
+            "children": [
+              {
+                "title": "需求分析师"
+              },
+              {
+                "title": "UI/UX 设计"
+              }
+            ]
+          },
+          {
+            "title": "技术负责人",
+            "children": [
+              {
+                "title": "后端开发"
+              },
+              {
+                "title": "前端开发"
+              },
+              {
+                "title": "测试工程师"
+              }
+            ]
+          },
+          {
+            "title": "运营负责人",
+            "children": [
+              {
+                "title": "内容运营"
+              },
+              {
+                "title": "用户增长"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "项目委员会",
+        "children": [
+          {
+            "title": "财务代表"
+          },
+          {
+            "title": "法务代表"
+          }
+        ]
+      }
+    ]
+  },
+  "source": "原创整理(依据公开教材/大纲体系归纳)",
+  "license": "CC0-1.0"
+}

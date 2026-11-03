@@ -1,0 +1,77 @@
+{
+  "name": "番茄工作法",
+  "category": "学习方法",
+  "description": "番茄钟的流程与实践要点",
+  "layout": "logic-right",
+  "root": {
+    "title": "番茄工作法",
+    "children": [
+      {
+        "title": "基本流程",
+        "children": [
+          {
+            "title": "选定一项任务"
+          },
+          {
+            "title": "专注 25 分钟"
+          },
+          {
+            "title": "休息 5 分钟"
+          },
+          {
+            "title": "每 4 个番茄后长休息"
+          }
+        ]
+      },
+      {
+        "title": "规则",
+        "children": [
+          {
+            "title": "番茄不可拆分"
+          },
+          {
+            "title": "被打断就作废重来"
+          },
+          {
+            "title": "记录完成数量"
+          }
+        ]
+      },
+      {
+        "title": "准备",
+        "children": [
+          {
+            "title": "每日待办清单"
+          },
+          {
+            "title": "估算番茄数"
+          }
+        ]
+      },
+      {
+        "title": "复盘",
+        "children": [
+          {
+            "title": "计划与实际对比"
+          },
+          {
+            "title": "调整估算"
+          }
+        ]
+      },
+      {
+        "title": "常见问题",
+        "children": [
+          {
+            "title": "被打断如何处理"
+          },
+          {
+            "title": "任务太大如何拆"
+          }
+        ]
+      }
+    ]
+  },
+  "source": "原创整理(依据公开教材/大纲体系归纳)",
+  "license": "CC0-1.0"
+}

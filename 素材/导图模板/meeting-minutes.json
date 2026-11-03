@@ -1,0 +1,91 @@
+{
+  "name": "会议纪要",
+  "category": "通用",
+  "description": "会议记录的标准要素",
+  "layout": "logic-right",
+  "root": {
+    "title": "会议纪要",
+    "children": [
+      {
+        "title": "基本信息",
+        "children": [
+          {
+            "title": "主题"
+          },
+          {
+            "title": "时间与地点"
+          },
+          {
+            "title": "主持与记录人"
+          },
+          {
+            "title": "参会人员"
+          }
+        ]
+      },
+      {
+        "title": "议程",
+        "children": [
+          {
+            "title": "议题 1"
+          },
+          {
+            "title": "议题 2"
+          },
+          {
+            "title": "议题 3"
+          }
+        ]
+      },
+      {
+        "title": "讨论要点",
+        "children": [
+          {
+            "title": "各方观点"
+          },
+          {
+            "title": "分歧点"
+          }
+        ]
+      },
+      {
+        "title": "决议",
+        "children": [
+          {
+            "title": "已达成的决定"
+          },
+          {
+            "title": "待决事项"
+          }
+        ]
+      },
+      {
+        "title": "行动项",
+        "children": [
+          {
+            "title": "任务描述"
+          },
+          {
+            "title": "负责人"
+          },
+          {
+            "title": "截止日期"
+          }
+        ]
+      },
+      {
+        "title": "下次会议",
+        "children": [
+          {
+            "title": "时间"
+          },
+          {
+            "title": "准备事项"
+          }
+        ]
+      }
+    ]
+  },
+  "source": "原创整理(依据公开教材/大纲体系归纳)",
+  "license": "CC0-1.0"
+}

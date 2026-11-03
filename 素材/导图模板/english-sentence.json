@@ -1,0 +1,76 @@
+{
+  "name": "英语句子成分",
+  "category": "备考",
+  "description": "英语句子成分与词性的括号图",
+  "layout": "bracket",
+  "root": {
+    "title": "英语句子",
+    "children": [
+      {
+        "title": "主要成分",
+        "children": [
+          {
+            "title": "主语"
+          },
+          {
+            "title": "谓语"
+          },
+          {
+            "title": "宾语"
+          },
+          {
+            "title": "表语"
+          }
+        ]
+      },
+      {
+        "title": "次要成分",
+        "children": [
+          {
+            "title": "定语"
+          },
+          {
+            "title": "状语"
+          },
+          {
+            "title": "补语"
+          }
+        ]
+      },
+      {
+        "title": "词类",
+        "children": [
+          {
+            "title": "实词:名词、动词、形容词、副词、数词、代词"
+          },
+          {
+            "title": "虚词:介词、连词、冠词、感叹词"
+          }
+        ]
+      },
+      {
+        "title": "句型",
+        "note": "五大基本句型",
+        "children": [
+          {
+            "title": "S+V"
+          },
+          {
+            "title": "S+V+O"
+          },
+          {
+            "title": "S+V+P"
+          },
+          {
+            "title": "S+V+IO+DO"
+          },
+          {
+            "title": "S+V+O+OC"
+          }
+        ]
+      }
+    ]
+  },
+  "source": "原创整理(依据公开教材/大纲体系归纳)",
+  "license": "CC0-1.0"
+}

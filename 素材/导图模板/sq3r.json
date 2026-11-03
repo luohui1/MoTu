@@ -1,0 +1,91 @@
+{
+  "name": "SQ3R 阅读法",
+  "category": "学习方法",
+  "description": "Survey-Question-Read-Recite-Review 五步阅读法",
+  "layout": "logic-right",
+  "root": {
+    "title": "SQ3R 阅读法",
+    "children": [
+      {
+        "title": "Survey 概览",
+        "children": [
+          {
+            "title": "浏览标题与目录"
+          },
+          {
+            "title": "读摘要与结论"
+          },
+          {
+            "title": "看图表"
+          }
+        ]
+      },
+      {
+        "title": "Question 提问",
+        "children": [
+          {
+            "title": "把标题改成问题"
+          },
+          {
+            "title": "列出想解答的问题"
+          }
+        ]
+      },
+      {
+        "title": "Read 阅读",
+        "children": [
+          {
+            "title": "带着问题读"
+          },
+          {
+            "title": "逐节阅读"
+          },
+          {
+            "title": "标注重点"
+          }
+        ]
+      },
+      {
+        "title": "Recite 复述",
+        "children": [
+          {
+            "title": "合上书复述要点"
+          },
+          {
+            "title": "写下回答"
+          }
+        ]
+      },
+      {
+        "title": "Review 复习",
+        "children": [
+          {
+            "title": "全章回顾"
+          },
+          {
+            "title": "再次自测"
+          },
+          {
+            "title": "制作思维导图"
+          }
+        ]
+      },
+      {
+        "title": "适用材料",
+        "children": [
+          {
+            "title": "教材"
+          },
+          {
+            "title": "专业书"
+          },
+          {
+            "title": "论文"
+          }
+        ]
+      }
+    ]
+  },
+  "source": "原创整理(依据公开教材/大纲体系归纳)",
+  "license": "CC0-1.0"
+}

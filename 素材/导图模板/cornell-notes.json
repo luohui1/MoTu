@@ -1,0 +1,86 @@
+{
+  "name": "康奈尔笔记法",
+  "category": "学习方法",
+  "description": "康奈尔笔记的三区结构和使用流程",
+  "layout": "logic-right",
+  "root": {
+    "title": "康奈尔笔记法",
+    "children": [
+      {
+        "title": "笔记区(右侧主区)",
+        "children": [
+          {
+            "title": "听课/阅读时记录"
+          },
+          {
+            "title": "关键事实与公式"
+          },
+          {
+            "title": "使用缩写与符号"
+          }
+        ]
+      },
+      {
+        "title": "线索栏(左侧)",
+        "children": [
+          {
+            "title": "课后提炼关键词"
+          },
+          {
+            "title": "写出问题"
+          },
+          {
+            "title": "用于自我提问"
+          }
+        ]
+      },
+      {
+        "title": "总结区(底部)",
+        "children": [
+          {
+            "title": "用自己的话总结"
+          },
+          {
+            "title": "一两句话概括本页"
+          }
+        ]
+      },
+      {
+        "title": "使用流程",
+        "children": [
+          {
+            "title": "记录"
+          },
+          {
+            "title": "简化"
+          },
+          {
+            "title": "背诵"
+          },
+          {
+            "title": "思考"
+          },
+          {
+            "title": "复习"
+          }
+        ]
+      },
+      {
+        "title": "适用场景",
+        "children": [
+          {
+            "title": "听课"
+          },
+          {
+            "title": "读书"
+          },
+          {
+            "title": "会议"
+          }
+        ]
+      }
+    ]
+  },
+  "source": "原创整理(依据公开教材/大纲体系归纳)",
+  "license": "CC0-1.0"
+}

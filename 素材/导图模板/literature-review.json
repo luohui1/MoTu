@@ -1,0 +1,105 @@
+{
+  "name": "文献综述框架",
+  "category": "学术",
+  "description": "从检索到成文的文献综述结构",
+  "layout": "logic-right",
+  "root": {
+    "title": "文献综述",
+    "children": [
+      {
+        "title": "明确主题与范围",
+        "children": [
+          {
+            "title": "研究问题"
+          },
+          {
+            "title": "时间与领域边界"
+          },
+          {
+            "title": "纳入/排除标准"
+          }
+        ]
+      },
+      {
+        "title": "检索策略",
+        "children": [
+          {
+            "title": "数据库:知网、Web of Science、Google Scholar"
+          },
+          {
+            "title": "检索词与布尔式"
+          },
+          {
+            "title": "滚雪球法"
+          }
+        ]
+      },
+      {
+        "title": "文献筛选与记录",
+        "children": [
+          {
+            "title": "题录管理"
+          },
+          {
+            "title": "阅读矩阵:方法/结论/不足"
+          }
+        ]
+      },
+      {
+        "title": "组织综述",
+        "children": [
+          {
+            "title": "按时间线"
+          },
+          {
+            "title": "按主题"
+          },
+          {
+            "title": "按方法或学派"
+          }
+        ]
+      },
+      {
+        "title": "分析与评述",
+        "children": [
+          {
+            "title": "共识"
+          },
+          {
+            "title": "分歧与争议"
+          },
+          {
+            "title": "研究空白"
+          }
+        ]
+      },
+      {
+        "title": "写作结构",
+        "children": [
+          {
+            "title": "引言"
+          },
+          {
+            "title": "主体综述"
+          },
+          {
+            "title": "总结与展望"
+          }
+        ]
+      },
+      {
+        "title": "格式与引用",
+        "children": [
+          {
+            "title": "引用规范"
+          },
+          {
+            "title": "避免堆砌罗列"
+          }
+        ]
+      }
+    ]
+  },
+  "source": "原创整理(依据公开教材/大纲体系归纳)",
+  "license": "CC0-1.0"
+}

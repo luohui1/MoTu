@@ -1,0 +1,89 @@
+{
+  "name": "项目拆解(WBS)",
+  "category": "通用",
+  "description": "工作分解结构:从目标到可执行任务",
+  "layout": "logic-right",
+  "root": {
+    "title": "项目",
+    "children": [
+      {
+        "title": "启动",
+        "children": [
+          {
+            "title": "明确目标与范围"
+          },
+          {
+            "title": "干系人识别"
+          },
+          {
+            "title": "立项审批"
+          }
+        ]
+      },
+      {
+        "title": "规划",
+        "children": [
+          {
+            "title": "需求分析"
+          },
+          {
+            "title": "任务分解"
+          },
+          {
+            "title": "时间计划"
+          },
+          {
+            "title": "预算与资源"
+          },
+          {
+            "title": "风险清单"
+          }
+        ]
+      },
+      {
+        "title": "执行",
+        "children": [
+          {
+            "title": "任务分配"
+          },
+          {
+            "title": "进度跟踪"
+          },
+          {
+            "title": "沟通机制"
+          }
+        ]
+      },
+      {
+        "title": "监控",
+        "children": [
+          {
+            "title": "质量检查"
+          },
+          {
+            "title": "变更管理"
+          },
+          {
+            "title": "风险应对"
+          }
+        ]
+      },
+      {
+        "title": "收尾",
+        "children": [
+          {
+            "title": "验收交付"
+          },
+          {
+            "title": "复盘总结"
+          },
+          {
+            "title": "文档归档"
+          }
+        ]
+      }
+    ]
+  },
+  "source": "原创整理(依据公开教材/大纲体系归纳)",
+  "license": "CC0-1.0"
+}

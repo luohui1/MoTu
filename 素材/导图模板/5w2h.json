@@ -1,0 +1,90 @@
+{
+  "name": "5W2H 分析法",
+  "category": "通用",
+  "description": "七个问题梳理任何事项",
+  "layout": "logic-right",
+  "root": {
+    "title": "5W2H",
+    "children": [
+      {
+        "title": "What 做什么",
+        "children": [
+          {
+            "title": "目标"
+          },
+          {
+            "title": "交付物"
+          }
+        ]
+      },
+      {
+        "title": "Why 为什么",
+        "children": [
+          {
+            "title": "原因"
+          },
+          {
+            "title": "价值"
+          }
+        ]
+      },
+      {
+        "title": "Who 谁来做",
+        "children": [
+          {
+            "title": "负责人"
+          },
+          {
+            "title": "协作方"
+          }
+        ]
+      },
+      {
+        "title": "When 何时",
+        "children": [
+          {
+            "title": "起止时间"
+          },
+          {
+            "title": "关键节点"
+          }
+        ]
+      },
+      {
+        "title": "Where 在哪里",
+        "children": [
+          {
+            "title": "地点或平台"
+          }
+        ]
+      },
+      {
+        "title": "How 怎么做",
+        "children": [
+          {
+            "title": "步骤"
+          },
+          {
+            "title": "方法与工具"
+          }
+        ]
+      },
+      {
+        "title": "How much 多少",
+        "children": [
+          {
+            "title": "预算"
+          },
+          {
+            "title": "工作量"
+          },
+          {
+            "title": "衡量指标"
+          }
+        ]
+      }
+    ]
+  },
+  "source": "原创整理(依据公开教材/大纲体系归纳)",
+  "license": "CC0-1.0"
+}

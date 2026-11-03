@@ -1,0 +1,74 @@
+{
+  "name": "论证写作结构(PREP)",
+  "category": "通用",
+  "description": "观点—理由—例证—重申的论证结构",
+  "layout": "logic-right",
+  "root": {
+    "title": "PREP 论证",
+    "children": [
+      {
+        "title": "Point 观点",
+        "children": [
+          {
+            "title": "一句话说明立场"
+          }
+        ]
+      },
+      {
+        "title": "Reason 理由",
+        "children": [
+          {
+            "title": "理由 1"
+          },
+          {
+            "title": "理由 2"
+          },
+          {
+            "title": "理由 3"
+          }
+        ]
+      },
+      {
+        "title": "Example 例证",
+        "children": [
+          {
+            "title": "数据"
+          },
+          {
+            "title": "案例"
+          },
+          {
+            "title": "权威引用"
+          }
+        ]
+      },
+      {
+        "title": "Point 重申",
+        "children": [
+          {
+            "title": "总结观点"
+          },
+          {
+            "title": "提出建议"
+          }
+        ]
+      },
+      {
+        "title": "使用场景",
+        "children": [
+          {
+            "title": "申论大作文"
+          },
+          {
+            "title": "论文段落"
+          },
+          {
+            "title": "汇报发言"
+          }
+        ]
+      }
+    ]
+  },
+  "source": "原创整理(依据公开教材/大纲体系归纳)",
+  "license": "CC0-1.0"
+}

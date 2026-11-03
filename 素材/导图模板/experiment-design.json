@@ -1,0 +1,116 @@
+{
+  "name": "实验设计框架",
+  "category": "学术",
+  "description": "科研实验设计的要素与检查清单",
+  "layout": "logic-right",
+  "root": {
+    "title": "实验设计",
+    "children": [
+      {
+        "title": "提出问题与假设",
+        "children": [
+          {
+            "title": "研究问题"
+          },
+          {
+            "title": "零假设与备择假设"
+          }
+        ]
+      },
+      {
+        "title": "变量",
+        "children": [
+          {
+            "title": "自变量"
+          },
+          {
+            "title": "因变量"
+          },
+          {
+            "title": "控制变量"
+          },
+          {
+            "title": "混杂变量"
+          }
+        ]
+      },
+      {
+        "title": "对象与分组",
+        "children": [
+          {
+            "title": "样本量估计"
+          },
+          {
+            "title": "随机化"
+          },
+          {
+            "title": "对照组"
+          }
+        ]
+      },
+      {
+        "title": "实验流程",
+        "children": [
+          {
+            "title": "预实验"
+          },
+          {
+            "title": "正式实验"
+          },
+          {
+            "title": "重复次数"
+          }
+        ]
+      },
+      {
+        "title": "数据收集",
+        "children": [
+          {
+            "title": "测量工具"
+          },
+          {
+            "title": "记录规范"
+          }
+        ]
+      },
+      {
+        "title": "数据分析",
+        "children": [
+          {
+            "title": "描述统计"
+          },
+          {
+            "title": "显著性检验"
+          },
+          {
+            "title": "效应量"
+          }
+        ]
+      },
+      {
+        "title": "结果与讨论",
+        "children": [
+          {
+            "title": "结果解释"
+          },
+          {
+            "title": "局限性"
+          }
+        ]
+      },
+      {
+        "title": "伦理与合规",
+        "children": [
+          {
+            "title": "伦理审批"
+          },
+          {
+            "title": "知情同意"
+          }
+        ]
+      }
+    ]
+  },
+  "source": "原创整理(依据公开教材/大纲体系归纳)",
+  "license": "CC0-1.0"
+}
