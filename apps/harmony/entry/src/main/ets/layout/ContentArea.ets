@@ -11,6 +11,7 @@ import { Colors, Radius } from '../design/Tokens';
 import { NoteKind, NoteMeta } from '../workspace/NoteMeta';
 import { SplitPane } from './SplitPane';
 import { EngineView } from '../engine/EngineView';
+import { PenKitInkView } from '../engine/PenKitInkView';
 
 @Component
 export struct ContentArea {
@@ -96,7 +97,9 @@ export struct ContentArea {
 
   @Builder
   enginePane() {
-    if (this.model.openedNote() !== undefined) {
+    if (this.model.openedNote() !== undefined && this.openedKind() === NoteKind.Ink && this.model.inkBackend === 'penkit') {
+      PenKitInkView({ filePath: this.actions === undefined ? '' : this.actions.notePath(this.model.openedId) + '.hw' })
+    } else if (this.model.openedNote() !== undefined) {
       EngineView({
         noteId: this.model.openedId,
         kind: this.openedKind(),

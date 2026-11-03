@@ -121,6 +121,8 @@ export class AppModel {
   penColor: string = '#2C2F36';
   /** 笔尖落下中（工具栏淡出到 0.35） */
   writing: boolean = false;
+  /** 手写笔记的书写后端：'engine'（默认，Rust 引擎，两端一致）| 'penkit'（系统手写套件，降级备选，见 手写方案.md） */
+  inkBackend: string = 'engine';
 
   // —— 提示 ——
   toast: string = '';

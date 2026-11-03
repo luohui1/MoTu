@@ -12,6 +12,22 @@
 | `文档/03-技术架构.md` | 原生高性能路线：Rust 内容引擎（Skia / PDFium / 墨迹 / 公式 / 导图）+ ArkUI / WinUI 3 原生外壳；PoC 清单 | v0.1 草案 |
 | `设计/style-guide.html` | 可在浏览器打开的样式指南与三端界面样稿，支持深浅色 | v0.1 |
 
+## 鸿蒙外壳构建与运行
+
+工程在 `apps/harmony/`（HarmonyOS NEXT，API 12+，Stage 模型，ArkTS + C++ NAPI），说明见 [apps/harmony/README.md](apps/harmony/README.md)。
+
+1. 安装 DevEco Studio 5.0+（已验证 6.0.1，SDK API 21），装法见 [apps/harmony/环境搭建.md](apps/harmony/环境搭建.md)。
+2. 构建（hvigor 不接受含中文的工程路径，脚本会先把工程镜像到 `D:\motu\harmony`，并在构建前把 `素材/` 同步进 `rawfile/motu-assets/`）：
+
+   ```powershell
+   pwsh -File apps\harmony\tools\build.ps1
+   ```
+
+   产物：`D:\motu\harmony\entry\build\default\outputs\default\entry-default-unsigned.hap`。
+3. 真机（MatePad）：在 DevEco 打开镜像目录配置自动签名后运行，或 `hdc install -r <hap>`；开启开发者模式与 USB 调试的步骤见 `环境搭建.md` 第 6 节。
+4. Previewer：打开 `entry/src/main/ets/pages/GalleryPage.ets`（控件陈列）或 `pages/Index.ets`（平板主布局），设备选 Tablet。
+5. 内容引擎：默认编译 C++ 桩（示例导图 + 笔迹）；接入 Rust 引擎见 [apps/harmony/native/README.md](apps/harmony/native/README.md)，外壳与引擎的命令协议见 [apps/harmony/native/命令协议.md](apps/harmony/native/命令协议.md)（Windows 端遵守同一份）。
+
 ## 下一步
 
 1. 确认产品名、团队规模与主语言（影响 `03-技术架构.md` 的分工）。

@@ -36,6 +36,10 @@ export function moreMenu(model: AppModel, actions: AppActions | undefined) {
         const on: boolean = AppStorage.get<boolean>(GlassSwitch.KEY_BLUR) !== false;
         AppStorage.setOrCreate<boolean>(GlassSwitch.KEY_BLUR, !on);
       })
+    MenuItem({ content: model.inkBackend === 'penkit' ? '手写：改回墨图引擎' : '手写：改用系统 Pen Kit（降级）' })
+      .onClick(() => {
+        model.inkBackend = model.inkBackend === 'penkit' ? 'engine' : 'penkit';
+      })
     if (model.openedId.length > 0) {
       MenuItem({ content: '关闭笔记' })
         .onClick(() => actions?.closeNote())
