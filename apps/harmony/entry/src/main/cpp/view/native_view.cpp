@@ -714,11 +714,10 @@ std::string NativeView::nodeRect(const std::string &nodeId)
         for (const auto &n : nodes->arr) {
             const Json *r = n.get("rect");
             if (n.str("id") == nodeId && r != nullptr && r->arr.size() >= 4) {
-                char buf[160];
-                std::snprintf(buf, sizeof(buf), "{\"id\":%s,\"title\":%s,\"rect\":[%.1f,%.1f,%.1f,%.1f]}",
-                              jsonQuote(nodeId).c_str(), jsonQuote(n.str("title")).c_str(), r->arr[0].n, r->arr[1].n,
-                              r->arr[2].n, r->arr[3].n);
-                return buf;
+                char buf[96];
+                std::snprintf(buf, sizeof(buf), "\"rect\":[%.1f,%.1f,%.1f,%.1f],\"title_h\":%.1f}", r->arr[0].n,
+                              r->arr[1].n, r->arr[2].n, r->arr[3].n, n.num("title_h", r->arr[3].n));
+                return "{\"id\":" + jsonQuote(nodeId) + ",\"title\":" + jsonQuote(n.str("title")) + "," + buf;
             }
         }
     }
@@ -1046,21 +1045,8 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
             cmds.push_back(pointerJson("down", ev.id, "finger", downX_, downY_, 0.5f, 0, 0, tMs, ""));
         }
         cmds.push_back(pointerJson(cancel ? "cancel" : "up", ev.id, "finger", x, y, 0.5f, 0, 0, tMs, ""));
+        // 双击卡片编辑：引擎在第二下点按时发 edit_req（带点中的是标题 / 正文 / 公式），这里不再另发
         enqueue(std::move(cmds), true, 0);
-        // 双击节点 → 请求外壳弹出标题编辑框
-        if (!cancel && std::hypot(x - downX_, y - downY_) < 8) {
-            const int64_t now = nowNs();
-            const std::string hit = hitNodeCached(x, y);
-            if (!hit.empty() && hit.rfind("frame:", 0) != 0 && now - lastTapNs_ < 350000000LL &&
-                std::hypot(x - lastTapX_, y - lastTapY_) < 24) {
-                emit("{\"event\":\"edit\",\"node\":" + jsonQuote(hit) + "}");
-                lastTapNs_ = 0;
-            } else {
-                lastTapNs_ = now;
-                lastTapX_ = x;
-                lastTapY_ = y;
-            }
-        }
     }
     mode_ = Mode::None;
     activeId_ = -1;

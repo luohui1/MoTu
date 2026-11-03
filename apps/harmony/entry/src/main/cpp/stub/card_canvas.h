@@ -90,7 +90,8 @@ public:
     std::vector<std::string> selCards;
     std::string selLink, selFrame;
     int selRev = 0;                  // 用户点选（外壳据此弹出气泡）
-    std::string editCard;            // 请求外壳弹出标题编辑框
+    std::string editCard;            // 请求外壳编辑这张卡片
+    std::string editPart = "title";  // 编辑哪一块：title（标题框）/ body（正文面板）/ formula（公式面板）
     int editRev = 0;
     std::string toast;               // 请求外壳 Toast
     int toastRev = 0;
@@ -129,6 +130,15 @@ public:
     bool moveHandle(float zoom, float &hx, float &hy) const;
     bool hitMoveHandle(float cx, float cy, float zoom) const;
     bool bounds(float &x0, float &y0, float &x1, float &y1) const;
+    /** 卡片里各块的纵向范围（相对卡片顶，内容坐标）；没有正文 / 公式时对应区间为空 */
+    struct CardParts {
+        float titleB = 0;               // 标题行底（不含下内边距）
+        float bodyY = 0, bodyB = 0;     // 正文
+        float formY = 0, formB = 0;     // 公式图
+    };
+    CardParts parts(const Card &c) const;
+    /** (cx, cy) 落在卡片的哪一块：title / body / formula */
+    std::string partAt(const std::string &id, float cx, float cy) const;
 
     // —— 指针（内容坐标；返回 true 表示画布接管这次拖动 / 点按）——
     bool down(float cx, float cy, const std::string &device, const std::string &tool, double tMs, float zoom);
@@ -136,8 +146,8 @@ public:
     /** 抬起：返回 true 表示文档变了（需要存盘） */
     bool up(float cx, float cy, bool cancel, double tMs);
     bool dragging() const { return drag_ != Drag::None; }
-    /** 笔在卡片上轻点（书写路径识别出的点按）：选中 / 再点编辑 */
-    void tapCard(const std::string &id);
+    /** 在卡片上轻点（内容坐标）：选中 / 再点已选中的卡片 = 编辑点中的那一块 */
+    void tapCard(const std::string &id, float cx, float cy);
     /** 手指 / 笔在空白处轻点：取消选中；双击新建卡片 */
     bool tapEmpty(float cx, float cy, double tMs);
     /** 方向键微调等 */

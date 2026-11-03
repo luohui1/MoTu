@@ -221,6 +221,47 @@ static float formulaScale(const Card &c, float w)
     return c.fw > avail && c.fw > 0 ? avail / c.fw : 1.0f;
 }
 
+CardCanvas::CardParts CardCanvas::parts(const Card &c) const
+{
+    CardParts p;
+    auto ls = lines.find(c.id);
+    const size_t n = ls != lines.end() ? ls->second.size() : 0;
+    p.titleB = kPadY + static_cast<float>(n) * kLineH;
+    float y = p.titleB;
+    if (c.density == 1 && !c.body.empty()) {
+        p.bodyY = y;
+        p.bodyB = y + kBodyH + 4;
+        y = p.bodyB;
+    }
+    if (!c.formula.empty() && c.fw > 0 && c.fh > 0) {
+        auto r = rects.find(c.id);
+        const float k = r != rects.end() ? formulaScale(c, r->second.w) : 1.0f;
+        p.formY = y + (n > 0 ? kFormulaGap : 0);
+        p.formB = p.formY + c.fh * k;
+    }
+    return p;
+}
+
+std::string CardCanvas::partAt(const std::string &id, float cx, float cy) const
+{
+    (void)cx;
+    const Card *c = card(id);
+    auto r = rects.find(id);
+    if (c == nullptr || r == rects.end()) {
+        return "title";
+    }
+    const CardParts p = parts(*c);
+    const float ly = cy - r->second.y;
+    // 块与块之间的空隙按中线分给上下两块
+    if (p.formB > p.formY && ly >= p.formY - kFormulaGap / 2) {
+        return "formula";
+    }
+    if (p.bodyB > p.bodyY && ly >= p.bodyY) {
+        return "body";
+    }
+    return "title";
+}
+
 void CardCanvas::setImage(const std::string &key, const uint8_t *rgba, int w, int h)
 {
     if (key.empty() || rgba == nullptr || w <= 0 || h <= 0) {
@@ -923,7 +964,7 @@ bool CardCanvas::up(float cx, float cy, bool cancel, double tMs)
     switch (drag) {
         case Drag::CardPress:
             if (!cancel) {
-                tapCard(dragId_);
+                tapCard(dragId_, downX_, downY_);
             }
             break;
         case Drag::CardMove:
@@ -957,6 +998,7 @@ bool CardCanvas::up(float cx, float cy, bool cancel, double tMs)
                 selFrame.clear();
                 ++selRev;
                 editCard = id;
+                editPart = "title";
                 ++editRev;
                 changed = true;
             }
@@ -1002,13 +1044,15 @@ bool CardCanvas::up(float cx, float cy, bool cancel, double tMs)
     return changed;
 }
 
-void CardCanvas::tapCard(const std::string &id)
+void CardCanvas::tapCard(const std::string &id, float cx, float cy)
 {
     if (card(id) == nullptr) {
         return;
     }
     if (selCards.size() == 1 && selCards[0] == id && selLink.empty() && selFrame.empty()) {
-        editCard = id;  // 再点一下已选中的卡片 = 编辑标题
+        // 再点一下已选中的卡片 = 编辑点中的那一块（标题 / 正文 / 公式）
+        editCard = id;
+        editPart = partAt(id, cx, cy);
         ++editRev;
         return;
     }
@@ -1030,6 +1074,7 @@ bool CardCanvas::tapEmpty(float cx, float cy, double tMs)
         selFrame.clear();
         ++selRev;
         editCard = id;
+        editPart = "title";
         ++editRev;
         return true;
     }
@@ -1697,11 +1742,7 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
         }
         // 公式图（外壳渲染后交来；还没到时先显示 LaTeX 原文）
         if (!c.formula.empty() && c.fw > 0 && c.fh > 0) {
-            const size_t nLines = ls != lines.end() ? ls->second.size() : 0;
-            float fy = kPadY + static_cast<float>(nLines) * kLineH + (nLines > 0 ? kFormulaGap : 0);
-            if (c.density == 1 && !c.body.empty()) {
-                fy += kBodyH + 4;
-            }
+            const float fy = parts(c).formY;
             const float k = formulaScale(c, b.w);
             auto img = images.find(c.fkey);
             if (img != images.end()) {
@@ -1929,8 +1970,11 @@ std::string CardCanvas::stateJson(const CView &v) const
         }
         const CRect &r = it->second;
         const float m = 16;  // 命中缓存外扩：连接点 / 把手 / 折叠钮都算在卡片上
-        std::snprintf(buf, sizeof(buf), ",\"rect\":[%.1f,%.1f,%.1f,%.1f],\"hit\":[%.1f,%.1f,%.1f,%.1f]", vx(r.x), vy(r.y),
-                      r.w * v.zoom, r.h * v.zoom, vx(r.x) - m, vy(r.y) - m, r.w * v.zoom + 2 * m, r.h * v.zoom + 2 * m);
+        // title_h：标题行（含上下内边距）的高度，标题编辑框只盖这一条，不挡正文和公式
+        const float th = std::min(r.h, parts(c).titleB + kPadY);
+        std::snprintf(buf, sizeof(buf), ",\"rect\":[%.1f,%.1f,%.1f,%.1f],\"hit\":[%.1f,%.1f,%.1f,%.1f],\"title_h\":%.1f",
+                      vx(r.x), vy(r.y), r.w * v.zoom, r.h * v.zoom, vx(r.x) - m, vy(r.y) - m, r.w * v.zoom + 2 * m,
+                      r.h * v.zoom + 2 * m, th * v.zoom);
         o += std::string(first ? "" : ",") + "{\"id\":" + quote(c.id) + ",\"title\":" + quote(c.title) +
              ",\"parent\":" + quote(treeParent(c.id)) + ",\"collapsed\":" + (c.collapsed ? "true" : "false") + buf + "}";
         first = false;
@@ -2035,7 +2079,7 @@ std::string CardCanvas::stateJson(const CView &v) const
         o += std::string(asked.size() > 1 ? "," : "") + "{\"key\":" + quote(c.fkey) + ",\"tex\":" + quote(c.formula) + "}";
     }
     o += "]";
-    o += ",\"edit_req\":{\"id\":" + quote(editCard) + ",\"rev\":" + std::to_string(editRev) + "}";
+    o += ",\"edit_req\":{\"id\":" + quote(editCard) + ",\"part\":" + quote(editPart) + ",\"rev\":" + std::to_string(editRev) + "}";
     o += ",\"toast\":{\"text\":" + quote(toast) + ",\"rev\":" + std::to_string(toastRev) + "}";
     o += std::string(",\"grid\":") + (grid ? "true" : "false") + ",\"downstream\":" + (withDownstream ? "true" : "false") +
          ",\"dragging\":" + (drag_ != Drag::None ? "true" : "false");

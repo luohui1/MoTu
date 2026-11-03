@@ -33,6 +33,8 @@ export class NeededImage {
 /** edit_req / toast：rev 变了才处理 */
 export class RevItem {
   id: string = '';
+  /** edit_req：点中卡片的哪一块 —— title / body / formula */
+  part: string = '';
   text: string = '';
   rev: number = 0;
 }
@@ -42,6 +44,8 @@ export class NodeRectInfo {
   id: string = '';
   title: string = '';
   rect: number[] = [];
+  /** 卡片标题行（含上下内边距）的高度；标题编辑框只盖这一条 */
+  title_h: number = 0;
 }
 
 export class CanvasState {

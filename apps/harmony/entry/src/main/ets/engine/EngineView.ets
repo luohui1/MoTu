@@ -229,8 +229,6 @@ export struct EngineView {
       if (ev.on && this.mapTool() === MapTool.Pen && this.sel.kind !== 'none') {
         this.cardBarDismissed = true;
       }
-    } else if (ev.event === 'edit') {
-      this.beginEdit(ev.node);
     } else if (ev.event === 'render') {
       this.gpu = ev.gpu;
     }
@@ -252,6 +250,18 @@ export struct EngineView {
 
   // ---------------- 卡片标题 / 容器标题 / 连线标签编辑 ----------------
 
+  /** 引擎请求编辑（双击 / 再点已选中的卡片）：点中标题 → 贴卡片的标题框；正文 / 公式 → 对应面板 */
+  private beginEditPart(nodeId: string, part: string): void {
+    const onSel: boolean = this.sel.kind === 'card' && this.sel.id === nodeId;
+    if (part === 'formula' && onSel) {
+      this.openFormula();
+    } else if (part === 'body' && onSel) {
+      this.openBody();
+    } else {
+      this.beginEdit(nodeId);
+    }
+  }
+
   /** 卡片或容器（"frame:<id>"）标题；标题为空的新卡片编辑框留空、占位提示 */
   private beginEdit(nodeId: string, fresh: boolean = false): void {
     if (this.handle === 0 || nodeId.length === 0) {
@@ -271,11 +281,11 @@ export struct EngineView {
       this.editLabel = false;
       this.editText = blank ? '' : r.title;
       this.editPlaceholder = blank ? (r.title.length > 0 ? r.title : '输入标题') : '';
-      // 编辑框正好盖在卡片（容器为标题栏）上，之后随状态跟着卡片走（followEditor）
+      // 编辑框正好盖在卡片标题行（容器为标题栏）上，不挡正文和公式；之后随状态跟着卡片走（followEditor）
       this.editX = r.rect[0];
       this.editY = r.rect[1];
       this.editW = Math.max(r.rect[2], 160);
-      this.editH = Math.max(r.rect[3], 36);
+      this.editH = Math.max(r.title_h > 0 ? r.title_h : r.rect[3], 36);
       this.showEditor();
     } catch (e) {
       Log.w(`nodeRect 解析失败 ${raw}`);
@@ -494,7 +504,7 @@ export struct EngineView {
     this.selRect = s.rect;
     if (st.edit_req !== undefined && st.edit_req.rev !== this.lastEditRev) {
       this.lastEditRev = st.edit_req.rev;
-      this.beginEdit(st.edit_req.id);
+      this.beginEditPart(st.edit_req.id, st.edit_req.part);
     } else if (this.editing) {
       this.followEditor(st);
     }
@@ -580,7 +590,7 @@ export struct EngineView {
       if (n.id === this.editNode && n.rect.length >= 4) {
         this.editX = n.rect[0];
         this.editY = n.rect[1];
-        this.editH = Math.max(n.rect[3], 36);
+        this.editH = Math.max(n.title_h > 0 ? n.title_h : n.rect[3], 36);
         return;
       }
     }

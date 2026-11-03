@@ -137,8 +137,6 @@ private:
     float downX_ = 0, downY_ = 0, lastX_ = 0, lastY_ = 0;  // 逻辑像素
     InkStroke live_;
     std::vector<std::string> strokeCmds_;
-    int64_t lastTapNs_ = 0;
-    float lastTapX_ = 0, lastTapY_ = 0;
     ToolState tool_;
     float engineZoom_ = 1;
     struct NodeBox {
