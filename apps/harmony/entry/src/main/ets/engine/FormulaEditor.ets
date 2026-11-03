@@ -154,10 +154,15 @@ export struct FormulaEditor {
         GridItem() {
           Button({ type: ButtonType.Normal, stateEffect: true }) {
             Column({ space: 2 }) {
+              // 长的（arctan、Taylor）自动缩小字号放进格子，不截断
               Text(s.glyph)
-                .fontSize(18)
-                .fontColor(Colors.textPrimary)
+                .maxFontSize(18)
+                .minFontSize(10)
                 .maxLines(1)
+                .width('100%')
+                .padding({ left: 2, right: 2 })
+                .textAlign(TextAlign.Center)
+                .fontColor(Colors.textPrimary)
               Text(s.label)
                 .fontSize(10)
                 .fontColor(Colors.textTertiary)
