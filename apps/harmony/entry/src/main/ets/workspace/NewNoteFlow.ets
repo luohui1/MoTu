@@ -13,6 +13,7 @@ import { ButtonKind, MButton } from '../design/Buttons';
 import { MotuIcon } from '../design/MotuIcon';
 import { Colors, Dims, GlassLevel, Motion, Radius, TypeScale } from '../design/Tokens';
 import { NoteKind, NoteKinds } from './NoteMeta';
+import { TemplateGroup, TemplateInfo } from '../engine/AssetCatalog';
 
 function popIn(): TransitionEffect {
   return TransitionEffect.OPACITY
@@ -61,6 +62,17 @@ export struct NewNoteMenu {
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
+      if (kind === NoteKind.Map && this.model.templates.length > 0) {
+        // PRD 3.1 + 素材约定：思维导图笔记可"从模板创建"，模板列表来自引擎 motu_engine_list_templates()
+        Text('从模板')
+          .fontSize(12)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(Colors.accent)
+          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+          .borderRadius(Radius.pill)
+          .backgroundColor(Colors.accentSoft)
+          .onClick(() => this.actions?.chooseTemplate(''))
+      }
     }
     .width('100%')
     .height(this.model.touch() ? 60 : 52)
@@ -209,6 +221,85 @@ export struct TitleDialog {
   }
 }
 
+/** 从模板创建：按 category 分组列出 素材/导图模板（经引擎接口读取） */
+@Component
+export struct TemplatePicker {
+  @Consume('app') model: AppModel;
+  actions?: AppActions;
+
+  build() {
+    Stack() {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor(Colors.scrim)
+        .onClick(() => this.actions?.cancelNew())
+      Column() {
+        GlassPanel({ level: GlassLevel.L3, radius: Radius.lg, contentAlign: Alignment.TopStart }) {
+          Column({ space: 8 }) {
+            Row() {
+              Text('从模板创建思维导图')
+                .fontSize(this.model.isPc() ? TypeScale.pc.title : TypeScale.tablet.title)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(Colors.textPrimary)
+              Blank()
+              Text('空白导图')
+                .fontSize(13)
+                .fontColor(Colors.accent)
+                .onClick(() => this.actions?.chooseKind(NoteKind.Map))
+            }
+            .width('100%')
+            List({ space: 4 }) {
+              ForEach(this.model.templates, (g: TemplateGroup) => {
+                ListItemGroup({ header: this.groupHeader(g.category) }) {
+                  ForEach(g.items, (t: TemplateInfo) => {
+                    ListItem() {
+                      Column({ space: 2 }) {
+                        Text(t.name).fontSize(15).fontColor(Colors.textPrimary)
+                        Text(t.description)
+                          .fontSize(12)
+                          .fontColor(Colors.textTertiary)
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      }
+                      .alignItems(HorizontalAlign.Start)
+                      .width('100%')
+                      .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+                      .borderRadius(Radius.sm)
+                      .onClick(() => this.actions?.chooseTemplate(t.id))
+                    }
+                  }, (t: TemplateInfo) => t.id)
+                }
+              }, (g: TemplateGroup) => g.category)
+            }
+            .width('100%')
+            .layoutWeight(1)
+          }
+          .alignItems(HorizontalAlign.Start)
+          .padding(20)
+          .width('100%')
+          .height('100%')
+        }
+      }
+      .width('90%')
+      .height('80%')
+      .constraintSize({ maxWidth: Dims.dialogMaxWidth, maxHeight: 640 })
+      .transition(popIn())
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  @Builder
+  groupHeader(category: string) {
+    Text(category)
+      .fontSize(12)
+      .fontWeight(FontWeight.Medium)
+      .fontColor(Colors.textTertiary)
+      .padding({ left: 10, top: 10, bottom: 4 })
+  }
+}
+
 /** Index 顶层叠加：根据 newFlow 阶段显示菜单或标题对话框 */
 @Component
 export struct NewFlowOverlay {
@@ -220,6 +311,8 @@ export struct NewFlowOverlay {
       NewNoteMenu({ actions: this.actions })
     } else if (this.model.newFlow === NewFlowStage.Title) {
       TitleDialog({ actions: this.actions })
+    } else if (this.model.newFlow === NewFlowStage.Template) {
+      TemplatePicker({ actions: this.actions })
     }
   }
 }

@@ -5,19 +5,30 @@
  *   promptAction（Toast / 对话框）：https://developer.huawei.com/consumer/cn/doc/harmonyos-references/arkts-apis-uicontext-promptaction
  *   router：https://developer.huawei.com/consumer/cn/doc/harmonyos-references/arkts-apis-uicontext-router
  */
-import { common, Want } from '@kit.AbilityKit';
+import { common, ConfigurationConstant, Want } from '@kit.AbilityKit';
+import nativeEngine from 'libmotu_native.so';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { promptAction } from '@kit.ArkUI';
 import { AppActions } from './AppActions';
-import { AppModel, NewFlowStage, ViewMode } from './AppModel';
+import { AppModel, NewFlowStage, PickerKind, ViewMode } from './AppModel';
 import { DocRef, NoteKind, NoteMeta } from '../workspace/NoteMeta';
 import { Workspace } from '../workspace/Workspace';
 import { PdfImport } from '../workspace/PdfImport';
 import { EngineSink } from '../engine/EngineSink';
 import { EngineCommands } from '../engine/EngineCommands';
+import { AssetCatalog } from '../engine/AssetCatalog';
+import { AssetsInstaller } from '../engine/AssetsInstaller';
+import { BrushKind, PenSlot, TOOL_ERASER, TOOL_LASSO } from '../design/PenDock';
 import { Motion } from '../design/Tokens';
 import { Log } from '../common/Log';
 import { StoreKeys, WantKeys } from '../common/WantKeys';
+
+/** 新建笔记的初始化说明：EngineView 打开引擎后按它生成内容 */
+class NewNoteSpec {
+  kind: NoteKind = NoteKind.Map;
+  title: string = '';
+  templateId: string = '';
+}
 
 export class AppController implements AppActions {
   private model: AppModel;
@@ -29,6 +40,9 @@ export class AppController implements AppActions {
   /** 学习集新建流程里已选好的 PDF uri */
   private pendingPdfUri: string = '';
   private engines: Map<string, EngineSink> = new Map<string, EngineSink>();
+  private pendingSpecs: Map<string, NewNoteSpec> = new Map<string, NewNoteSpec>();
+  /** 只用来列模板 / 主题的引擎实例（不绑定 Surface） */
+  private catalogHandle: number = 0;
 
   constructor(model: AppModel, uiContext: UIContext, context: common.UIAbilityContext, storage: LocalStorage) {
     this.model = model;
@@ -39,12 +53,150 @@ export class AppController implements AppActions {
     this.pdf = new PdfImport(context, this.workspace);
   }
 
+  // ---------------- 素材（素材/README.md：外壳不自带模板 / 主题 / 纸张 / 图标） ----------------
+
+  /** 启动时调用：rawfile → 沙盒，再经引擎接口读取模板与主题列表 */
+  initAssets(): void {
+    this.model.assetsRoot = AssetsInstaller.install(this.context);
+    this.model.papers = AssetCatalog.listPapers(this.model.assetsRoot);
+    if (nativeEngine === undefined || nativeEngine.engineNew === undefined) {
+      return;  // Previewer
+    }
+    this.catalogHandle = nativeEngine.engineNew(this.model.assetsRoot);
+    if (this.catalogHandle !== 0) {
+      this.model.templates = AssetCatalog.parseTemplates(nativeEngine.listTemplates(this.catalogHandle));
+      this.model.themes = AssetCatalog.parseThemes(nativeEngine.listThemes(this.catalogHandle));
+    }
+    Log.i(`素材：模板 ${this.model.templates.length} 组，主题 ${this.model.themes.length} 套，纸张 ${this.model.papers.length} 种`);
+  }
+
+  dispose(): void {
+    if (this.catalogHandle !== 0) {
+      nativeEngine.engineFree(this.catalogHandle);
+      this.catalogHandle = 0;
+    }
+  }
+
+  assetsRoot(): string {
+    return this.model.assetsRoot;
+  }
+
+  notePath(noteId: string): string {
+    return this.workspace.noteDbPath(noteId);
+  }
+
+  initNewNote(noteId: string, handle: number): void {
+    const spec: NewNoteSpec | undefined = this.pendingSpecs.get(noteId);
+    if (spec !== undefined) {
+      this.pendingSpecs.delete(noteId);
+      if (spec.templateId.length > 0) {
+        if (nativeEngine.newMapFromTemplate(handle, spec.templateId, spec.title) !== 0) {
+          this.showToast(`模板创建失败：${nativeEngine.lastError(handle)}`);
+          nativeEngine.newMapNote(handle, spec.title);
+        }
+      } else if (spec.kind === NoteKind.Map || spec.kind === NoteKind.StudySet) {
+        nativeEngine.newMapNote(handle, spec.title);
+      } else {
+        // 富文本 / 手写 / 画布：命令协议提议的 new_note（引擎不支持时返回 unknown cmd，内容先空着）
+        nativeEngine.applyCommand(handle, EngineCommands.newNote(spec.kind, spec.title));
+      }
+    }
+    nativeEngine.setTheme(handle, this.model.themeId, this.isDark());
+    nativeEngine.applyCommand(handle, EngineCommands.setPaper(this.model.paperId));
+    this.pushTool(handle);
+  }
+
+  private isDark(): boolean {
+    try {
+      return this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // ---------------- 笔刷 ----------------
+
+  selectTool(tool: number): void {
+    this.model.penTool = tool;
+    const h: number = this.activeHandle();
+    if (h !== 0) {
+      this.pushTool(h);
+    }
+  }
+
+  selectColor(color: string): void {
+    this.model.penColor = color;
+    if (this.model.penTool < this.model.penSlots.length) {
+      // 颜色点改当前笔刷槽的颜色（数组整体替换，触发刷新）
+      const slots: PenSlot[] = this.model.penSlots.slice();
+      const old: PenSlot = slots[this.model.penTool];
+      slots[this.model.penTool] = new PenSlot(old.kind, color, old.width);
+      this.model.penSlots = slots;
+    }
+    const h: number = this.activeHandle();
+    if (h !== 0) {
+      this.pushTool(h);
+    }
+  }
+
+  private pushTool(handle: number): void {
+    const t: number = this.model.penTool;
+    if (t === TOOL_ERASER) {
+      nativeEngine.applyCommand(handle, EngineCommands.setTool('eraser'));
+    } else if (t === TOOL_LASSO) {
+      nativeEngine.applyCommand(handle, EngineCommands.setTool('lasso'));
+    } else if (t < this.model.penSlots.length) {
+      const slot: PenSlot = this.model.penSlots[t];
+      nativeEngine.applyCommand(handle, EngineCommands.setTool('pen'));
+      nativeEngine.applyCommand(handle, EngineCommands.setBrush(slot.kind === BrushKind.Fountain ? 'fountain' :
+      slot.kind.toString(), slot.color, slot.width));
+    }
+  }
+
+  private activeHandle(): number {
+    const sink: EngineSink | undefined = this.engines.get(this.model.openedId);
+    return sink === undefined ? 0 : sink.handleId();
+  }
+
+  // ---------------- 主题 / 纸张 ----------------
+
+  openPicker(kind: number): void {
+    if (kind === PickerKind.Theme) {
+      this.model.picker = PickerKind.Theme;
+    } else if (kind === PickerKind.Paper) {
+      this.model.picker = PickerKind.Paper;
+    } else {
+      this.model.picker = PickerKind.None;
+    }
+  }
+
+  closePicker(): void {
+    this.model.picker = PickerKind.None;
+  }
+
+  setTheme(themeId: string): void {
+    this.model.themeId = themeId;
+    const h: number = this.activeHandle();
+    if (h !== 0 && nativeEngine.setTheme(h, themeId, this.isDark()) !== 0) {
+      this.showToast(`主题加载失败：${nativeEngine.lastError(h)}`);
+    }
+  }
+
+  setPaper(paperId: string): void {
+    this.model.paperId = paperId;
+    const h: number = this.activeHandle();
+    if (h !== 0) {
+      nativeEngine.applyCommand(h, EngineCommands.setPaper(paperId));
+    }
+  }
+
   // ---------------- 新建流程（PRD 3.1） ----------------
 
   startNew(): void {
     this.model.newTitle = '';
     this.model.newDocName = '';
     this.pendingPdfUri = '';
+    this.model.newTemplateId = '';
     this.uiContext.animateTo({ duration: Motion.baseMs, curve: Motion.base() }, () => {
       this.model.newFlow = NewFlowStage.Menu;
     });
@@ -59,6 +211,28 @@ export class AppController implements AppActions {
       return;
     }
     this.model.newTitle = '';
+    this.model.newDocName = '';
+    this.model.newTemplateId = '';
+    this.model.newFlow = NewFlowStage.Title;
+  }
+
+  chooseTemplate(templateId: string): void {
+    this.model.newKind = NoteKind.Map;
+    if (templateId.length === 0) {
+      // 打开模板列表
+      this.model.newFlow = NewFlowStage.Template;
+      return;
+    }
+    this.model.newTemplateId = templateId;
+    let name: string = '';
+    for (const g of this.model.templates) {
+      for (const t of g.items) {
+        if (t.id === templateId) {
+          name = t.name;
+        }
+      }
+    }
+    this.model.newTitle = name;
     this.model.newDocName = '';
     this.model.newFlow = NewFlowStage.Title;
   }
@@ -79,9 +253,11 @@ export class AppController implements AppActions {
   confirmTitle(title: string): void {
     const kind: NoteKind = this.model.newKind;
     const uri: string = this.pendingPdfUri;
+    const templateId: string = this.model.newTemplateId;
     this.pendingPdfUri = '';
+    this.model.newTemplateId = '';
     this.model.newFlow = NewFlowStage.Closed;
-    this.createNote(kind, title, uri);
+    this.createNote(kind, title, uri, templateId);
   }
 
   cancelNew(): void {
@@ -91,9 +267,14 @@ export class AppController implements AppActions {
     });
   }
 
-  private async createNote(kind: NoteKind, title: string, pdfUri: string): Promise<void> {
+  private async createNote(kind: NoteKind, title: string, pdfUri: string, templateId: string): Promise<void> {
     try {
       const meta: NoteMeta = this.workspace.create(kind, title, []);
+      const spec: NewNoteSpec = new NewNoteSpec();
+      spec.kind = kind;
+      spec.title = title;
+      spec.templateId = templateId;
+      this.pendingSpecs.set(meta.id, spec);
       if (pdfUri.length > 0) {
         const doc: DocRef = await this.pdf.adopt(pdfUri, meta.id);
         meta.docs = [doc];
@@ -240,7 +421,7 @@ export class AppController implements AppActions {
   /** 文件管理器"用墨图打开"的 PDF：直接建学习集 */
   async openExternalPdf(uri: string): Promise<void> {
     const name: string = PdfImport.displayName(uri);
-    await this.createNote(NoteKind.StudySet, PdfImport.titleFromName(name), uri);
+    await this.createNote(NoteKind.StudySet, PdfImport.titleFromName(name), uri, '');
   }
 
   // ---------------- 视图与编辑 ----------------

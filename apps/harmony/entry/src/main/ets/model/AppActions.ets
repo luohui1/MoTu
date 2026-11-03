@@ -34,6 +34,23 @@ export interface AppActions {
   openGallery(): void;
   showToast(msg: string): void;
 
+  /** 新建菜单里"思维导图笔记 → 从模板创建" */
+  chooseTemplate(templateId: string): void;
+  /** 沙盒素材目录（motu_engine_new 的 assets_root） */
+  assetsRoot(): string;
+  /** 笔记数据文件路径（motu_engine_open_map_note 的 path） */
+  notePath(noteId: string): string;
+  /** EngineView 打开引擎后调用：新建的笔记按类型 / 模板初始化内容，再同步主题与笔刷 */
+  initNewNote(noteId: string, handle: number): void;
+  /** 笔刷盘选择 */
+  selectTool(tool: number): void;
+  selectColor(color: string): void;
+  /** 主题 / 纸张面板 */
+  openPicker(kind: number): void;
+  closePicker(): void;
+  setTheme(themeId: string): void;
+  setPaper(paperId: string): void;
+
   /** EngineView 挂载 / 卸载时登记，外壳的撤销重做等命令经它转发给引擎 */
   registerEngine(noteId: string, sink: EngineSink | undefined): void;
   /** 笔尖落下 / 抬起（工具栏淡出到 0.35） */

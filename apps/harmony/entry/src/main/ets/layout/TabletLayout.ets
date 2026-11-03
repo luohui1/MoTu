@@ -146,12 +146,8 @@ export struct TabletLayout {
           selectedTool: this.model.penTool,
           selectedColor: this.model.penColor,
           writing: this.model.writing,
-          onSelectTool: (t: number) => {
-            this.model.penTool = t;
-          },
-          onSelectColor: (c: string) => {
-            this.model.penColor = c;
-          },
+          onSelectTool: (t: number) => this.actions?.selectTool(t),
+          onSelectColor: (c: string) => this.actions?.selectColor(c),
           onConfigureSlot: (slot: number) => this.actions?.showToast(`笔刷槽 ${slot + 1} 配置：下一版接入`)
         })
           .position({ x: '50%', y: '100%' })

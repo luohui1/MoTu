@@ -7,4 +7,6 @@ export interface EngineSink {
   send(json: string): string;
   /** 引擎状态快照 JSON */
   state(): string;
+  /** NAPI 句柄（主题、笔刷等直接调 NAPI 的场合用） */
+  handleId(): number;
 }

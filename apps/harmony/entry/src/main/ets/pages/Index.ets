@@ -21,6 +21,7 @@ import { TabletLayout } from '../layout/TabletLayout';
 import { DesktopLayout } from '../layout/DesktopLayout';
 import { handleGlobalShortcut } from '../layout/Shortcuts';
 import { NewFlowOverlay } from '../workspace/NewNoteFlow';
+import { AssetPickerOverlay } from '../workspace/AssetPickers';
 import { ContinuationState } from '../system/Continuation';
 import { StoreKeys } from '../common/WantKeys';
 import { Colors } from '../design/Tokens';
@@ -44,8 +45,13 @@ struct Index {
     const st: LocalStorage = shared !== undefined ? shared : new LocalStorage();
     this.controller = new AppController(this.model, this.getUIContext(), ctx, st);
     this.onSafeArea();
+    this.controller.initAssets();
     this.controller.reloadNotes();
     this.onPending();
+  }
+
+  aboutToDisappear(): void {
+    this.controller?.dispose();
   }
 
   onSafeArea(): void {
@@ -92,8 +98,10 @@ struct Index {
       } else {
         TabletLayout({ actions: this.controller })
       }
-      // 新建流程叠加层（L3 菜单 / 对话框）
+      // 新建流程叠加层（L3 菜单 / 对话框 / 模板列表）
       NewFlowOverlay({ actions: this.controller })
+      // 主题 / 纸张选择（L3）
+      AssetPickerOverlay({ actions: this.controller })
     }
     .width('100%')
     .height('100%')

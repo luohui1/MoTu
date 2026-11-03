@@ -3,7 +3,7 @@
  * 依据：bindMenu https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-universal-attributes-menu
  */
 import { AppActions } from '../model/AppActions';
-import { AppModel } from '../model/AppModel';
+import { AppModel, PickerKind } from '../model/AppModel';
 import { Breakpoint, LayoutOverride } from './Breakpoint';
 import { GlassSwitch } from '../design/Tokens';
 
@@ -15,6 +15,10 @@ function applyOverride(model: AppModel, o: LayoutOverride): void {
 @Builder
 export function moreMenu(model: AppModel, actions: AppActions | undefined) {
   Menu() {
+    MenuItem({ content: '导图主题…' })
+      .onClick(() => actions?.openPicker(PickerKind.Theme))
+    MenuItem({ content: '手写纸张…' })
+      .onClick(() => actions?.openPicker(PickerKind.Paper))
     MenuItem({ content: '控件陈列（设计样稿）' })
       .onClick(() => actions?.openGallery())
     MenuItemGroup({ header: '布局（调试用）' }) {

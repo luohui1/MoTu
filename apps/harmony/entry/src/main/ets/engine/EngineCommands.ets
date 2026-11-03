@@ -141,6 +141,17 @@ class NodeCmd {
   }
 }
 
+class NewNoteCmd {
+  cmd: string = 'new_note';
+  kind: string = 'map';
+  title: string = '';
+}
+
+class PaperCmd {
+  cmd: string = 'set_paper';
+  id: string = 'blank';
+}
+
 class FitCmd {
   cmd: string = 'fit';
   width: number = 0;
@@ -260,6 +271,21 @@ export class EngineCommands {
 
   static select(node: string): string {
     return JSON.stringify(new NodeCmd('select', node));
+  }
+
+  /** 提议命令：新建富文本 / 手写 / 画布笔记（协议第 3 节"提议新增"） */
+  static newNote(kind: string, title: string): string {
+    const c: NewNoteCmd = new NewNoteCmd();
+    c.kind = kind;
+    c.title = title;
+    return JSON.stringify(c);
+  }
+
+  /** 提议命令：手写纸张（id 为 素材/纸张/ 的文件名去掉 -light/-dark.svg） */
+  static setPaper(id: string): string {
+    const c: PaperCmd = new PaperCmd();
+    c.id = id;
+    return JSON.stringify(c);
   }
 
   static fit(width: number, height: number): string {

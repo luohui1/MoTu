@@ -8,6 +8,7 @@
 import { NoteKind, NoteMeta } from '../workspace/NoteMeta';
 import { LayoutMode, LayoutOverride } from '../layout/Breakpoint';
 import { defaultPenSlots, PenSlot } from '../design/PenDock';
+import { PaperInfo, TemplateGroup, ThemeInfo } from '../engine/AssetCatalog';
 
 /** 内容区视图（平板顶部 / PC 工具条的分段控件：文档 | 导图 | 大纲 | 卡片墙；PC 多一个"复习"） */
 export enum ViewMode {
@@ -51,7 +52,16 @@ export enum PhoneTab {
 export enum NewFlowStage {
   Closed = 0,
   Menu = 1,
-  Title = 2
+  Title = 2,
+  /** 思维导图笔记 → 从模板创建 */
+  Template = 3
+}
+
+/** 素材选择面板（L3） */
+export enum PickerKind {
+  None = 0,
+  Theme = 1,
+  Paper = 2
 }
 
 @Observed
@@ -93,6 +103,17 @@ export class AppModel {
   newTitle: string = '';
   /** 学习集：已选 PDF 的文件名（对话框里显示） */
   newDocName: string = '';
+  /** 从模板创建：选中的模板 id（空 = 空白导图） */
+  newTemplateId: string = '';
+
+  // —— 素材（全部来自 素材/，经引擎接口或沙盒副本读取） ——
+  assetsRoot: string = '';
+  templates: TemplateGroup[] = [];
+  themes: ThemeInfo[] = [];
+  papers: PaperInfo[] = [];
+  themeId: string = 'default-fresh';
+  paperId: string = 'blank';
+  picker: PickerKind = PickerKind.None;
 
   // —— 书写工具 ——
   penSlots: PenSlot[] = defaultPenSlots();
