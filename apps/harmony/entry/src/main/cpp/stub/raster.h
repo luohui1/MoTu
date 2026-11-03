@@ -1,5 +1,8 @@
-// C++ 桩用的极简软件光栅：预乘 BGRA8，按 SDF 求覆盖率做 1px 抗锯齿。
-// 只为联调：真正的渲染在 Rust 引擎（Skia）里。
+// 导图 / 纸张 / 笔迹的 2D 绘制，输出预乘 BGRA8。
+// 鸿蒙上走 ArkGraphics 2D Native Drawing（OH_Drawing_*，Skia 扫描线抗锯齿），画布绑定在同一块像素上；
+// 其他平台（本机 MSVC 测试）用下面的软件实现（按 SDF 求覆盖率做 1px 抗锯齿，慢，只为联调）。
+// 依据：OH_Drawing_Canvas* / Pen / Brush / Path / RoundRect（API 11 / 12，已对照 SDK native_drawing/*.h 核对）
+//   https://developer.huawei.com/consumer/cn/doc/harmonyos-references/capi-drawing-canvas-h
 #ifndef MOTU_STUB_RASTER_H
 #define MOTU_STUB_RASTER_H
 
@@ -7,6 +10,21 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+
+#if defined(__OHOS__) && !defined(MOTU_RASTER_SOFTWARE)
+#define MOTU_RASTER_NDRAW 1
+#include <native_drawing/drawing_bitmap.h>
+#include <native_drawing/drawing_brush.h>
+#include <native_drawing/drawing_canvas.h>
+#include <native_drawing/drawing_path.h>
+#include <native_drawing/drawing_pen.h>
+#include <native_drawing/drawing_point.h>
+#include <native_drawing/drawing_rect.h>
+#include <native_drawing/drawing_round_rect.h>
+#include <native_drawing/drawing_types.h>
+#else
+#define MOTU_RASTER_NDRAW 0
+#endif
 
 namespace motu {
 
@@ -61,13 +79,58 @@ inline Rgba withAlpha(Rgba c, float a)
 
 class Raster {
 public:
-    Raster(uint8_t *px, int w, int h) : px_(px), w_(w), h_(h) {}
+    Raster(uint8_t *px, int w, int h) : px_(px), w_(w), h_(h)
+    {
+#if MOTU_RASTER_NDRAW
+        OH_Drawing_Image_Info info{w, h, COLOR_FORMAT_BGRA_8888, ALPHA_FORMAT_PREMUL};
+        bitmap_ = OH_Drawing_BitmapCreateFromPixels(&info, px, static_cast<uint32_t>(w) * 4);
+        if (bitmap_ != nullptr) {
+            canvas_ = OH_Drawing_CanvasCreate();
+            OH_Drawing_CanvasBind(canvas_, bitmap_);
+            pen_ = OH_Drawing_PenCreate();
+            OH_Drawing_PenSetAntiAlias(pen_, true);
+            OH_Drawing_PenSetCap(pen_, LINE_ROUND_CAP);
+            OH_Drawing_PenSetJoin(pen_, LINE_ROUND_JOIN);
+            brush_ = OH_Drawing_BrushCreate();
+            OH_Drawing_BrushSetAntiAlias(brush_, true);
+            path_ = OH_Drawing_PathCreate();
+        }
+#endif
+    }
+    ~Raster()
+    {
+#if MOTU_RASTER_NDRAW
+        if (path_ != nullptr) {
+            OH_Drawing_PathDestroy(path_);
+        }
+        if (brush_ != nullptr) {
+            OH_Drawing_BrushDestroy(brush_);
+        }
+        if (pen_ != nullptr) {
+            OH_Drawing_PenDestroy(pen_);
+        }
+        if (canvas_ != nullptr) {
+            OH_Drawing_CanvasDestroy(canvas_);
+        }
+        if (bitmap_ != nullptr) {
+            OH_Drawing_BitmapDestroy(bitmap_);
+        }
+#endif
+    }
+    Raster(const Raster &) = delete;
+    Raster &operator=(const Raster &) = delete;
 
     int width() const { return w_; }
     int height() const { return h_; }
 
     void clear(Rgba c)
     {
+#if MOTU_RASTER_NDRAW
+        if (canvas_ != nullptr) {
+            OH_Drawing_CanvasClear(canvas_, argb(c));
+            return;
+        }
+#endif
         const uint8_t b = to8(c.b * c.a), g = to8(c.g * c.a), r = to8(c.r * c.a), a = to8(c.a);
         for (int i = 0; i < w_ * h_; ++i) {
             uint8_t *p = px_ + i * 4;
@@ -96,6 +159,15 @@ public:
     void fillRoundRect(float x, float y, float w, float h, float r, Rgba c)
     {
         r = std::min(r, std::min(w, h) / 2);
+#if MOTU_RASTER_NDRAW
+        if (canvas_ != nullptr) {
+            OH_Drawing_BrushSetColor(brush_, argb(c));
+            OH_Drawing_CanvasAttachBrush(canvas_, brush_);
+            drawRoundRect(x, y, w, h, r);
+            OH_Drawing_CanvasDetachBrush(canvas_);
+            return;
+        }
+#endif
         const float cx = x + w / 2, cy = y + h / 2, hw = w / 2, hh = h / 2;
         forBox(x - 1, y - 1, x + w + 1, y + h + 1, [&](int px, int py) {
             float d = sdRoundRect(px + 0.5f - cx, py + 0.5f - cy, hw, hh, r);
@@ -106,6 +178,15 @@ public:
     void strokeRoundRect(float x, float y, float w, float h, float r, float lw, Rgba c)
     {
         r = std::min(r, std::min(w, h) / 2);
+#if MOTU_RASTER_NDRAW
+        if (canvas_ != nullptr) {
+            setPen(lw, c);
+            OH_Drawing_CanvasAttachPen(canvas_, pen_);
+            drawRoundRect(x, y, w, h, r);
+            OH_Drawing_CanvasDetachPen(canvas_);
+            return;
+        }
+#endif
         const float cx = x + w / 2, cy = y + h / 2, hw = w / 2, hh = h / 2;
         forBox(x - lw - 1, y - lw - 1, x + w + lw + 1, y + h + lw + 1, [&](int px, int py) {
             float d = std::fabs(sdRoundRect(px + 0.5f - cx, py + 0.5f - cy, hw, hh, r)) - lw / 2;
@@ -115,6 +196,17 @@ public:
 
     void fillCircle(float cx, float cy, float rad, Rgba c)
     {
+#if MOTU_RASTER_NDRAW
+        if (canvas_ != nullptr) {
+            OH_Drawing_BrushSetColor(brush_, argb(c));
+            OH_Drawing_CanvasAttachBrush(canvas_, brush_);
+            OH_Drawing_Point *pt = OH_Drawing_PointCreate(cx, cy);
+            OH_Drawing_CanvasDrawCircle(canvas_, pt, rad);
+            OH_Drawing_PointDestroy(pt);
+            OH_Drawing_CanvasDetachBrush(canvas_);
+            return;
+        }
+#endif
         forBox(cx - rad - 1, cy - rad - 1, cx + rad + 1, cy + rad + 1, [&](int px, int py) {
             float d = std::hypot(px + 0.5f - cx, py + 0.5f - cy) - rad;
             blend(px, py, c, clamp01(0.5f - d));
@@ -124,6 +216,15 @@ public:
     /** 变宽线段（胶囊），w0 / w1 为两端线宽 */
     void segment(float x0, float y0, float x1, float y1, float w0, float w1, Rgba c)
     {
+#if MOTU_RASTER_NDRAW
+        if (canvas_ != nullptr) {
+            setPen((w0 + w1) / 2, c);
+            OH_Drawing_CanvasAttachPen(canvas_, pen_);
+            OH_Drawing_CanvasDrawLine(canvas_, x0, y0, x1, y1);
+            OH_Drawing_CanvasDetachPen(canvas_);
+            return;
+        }
+#endif
         const float m = std::max(w0, w1) / 2 + 1;
         const float bx = x1 - x0, by = y1 - y0;
         const float len2 = bx * bx + by * by;
@@ -150,6 +251,12 @@ public:
             fillCircle(xy[0], xy[1], ws[0] / 2, c);
             return;
         }
+#if MOTU_RASTER_NDRAW
+        if (canvas_ != nullptr) {
+            polylineNd(xy, ws, n, c);
+            return;
+        }
+#endif
         if (c.a >= 0.999f) {
             for (size_t i = 1; i < n; ++i) {
                 segment(xy[i * 2 - 2], xy[i * 2 - 1], xy[i * 2], xy[i * 2 + 1], ws[i - 1], ws[i], c);
@@ -201,6 +308,18 @@ public:
 
     void cubic(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3, float w, Rgba c)
     {
+#if MOTU_RASTER_NDRAW
+        if (canvas_ != nullptr) {
+            OH_Drawing_PathReset(path_);
+            OH_Drawing_PathMoveTo(path_, x0, y0);
+            OH_Drawing_PathCubicTo(path_, x1, y1, x2, y2, x3, y3);
+            setPen(w, c);
+            OH_Drawing_CanvasAttachPen(canvas_, pen_);
+            OH_Drawing_CanvasDrawPath(canvas_, path_);
+            OH_Drawing_CanvasDetachPen(canvas_);
+            return;
+        }
+#endif
         const int n = 24;
         float xy[(n + 1) * 2], ws[n + 1];
         for (int i = 0; i <= n; ++i) {
@@ -216,6 +335,79 @@ private:
     uint8_t *px_;
     int w_, h_;
     std::vector<uint8_t> mask_;  // polyline 半透明合成用的覆盖率缓冲
+#if MOTU_RASTER_NDRAW
+    OH_Drawing_Bitmap *bitmap_ = nullptr;
+    OH_Drawing_Canvas *canvas_ = nullptr;
+    OH_Drawing_Pen *pen_ = nullptr;
+    OH_Drawing_Brush *brush_ = nullptr;
+    OH_Drawing_Path *path_ = nullptr;
+
+    static uint32_t argb(Rgba c)
+    {
+        auto b8 = [](float v) -> uint32_t { return static_cast<uint32_t>(std::lround(clamp01(v) * 255)); };
+        return (b8(c.a) << 24) | (b8(c.r) << 16) | (b8(c.g) << 8) | b8(c.b);
+    }
+    void setPen(float width, Rgba c)
+    {
+        OH_Drawing_PenSetWidth(pen_, std::max(0.5f, width));
+        OH_Drawing_PenSetColor(pen_, argb(c));
+    }
+    void drawRoundRect(float x, float y, float w, float h, float r)
+    {
+        OH_Drawing_Rect *rect = OH_Drawing_RectCreate(x, y, x + w, y + h);
+        OH_Drawing_RoundRect *rr = OH_Drawing_RoundRectCreate(rect, r, r);
+        OH_Drawing_CanvasDrawRoundRect(canvas_, rr);
+        OH_Drawing_RoundRectDestroy(rr);
+        OH_Drawing_RectDestroy(rect);
+    }
+    /** 折线：等宽时一条路径一次描边（半透明也不会在关节叠色）；变宽（压感）时逐段画，半透明套一层 SaveLayer 统一合成 */
+    void polylineNd(const float *xy, const float *ws, size_t n, Rgba c)
+    {
+        float wmin = ws[0], wmax = ws[0];
+        float x0 = xy[0], y0 = xy[1], x1 = x0, y1 = y0;
+        for (size_t i = 0; i < n; ++i) {
+            wmin = std::min(wmin, ws[i]);
+            wmax = std::max(wmax, ws[i]);
+            x0 = std::min(x0, xy[i * 2]);
+            y0 = std::min(y0, xy[i * 2 + 1]);
+            x1 = std::max(x1, xy[i * 2]);
+            y1 = std::max(y1, xy[i * 2 + 1]);
+        }
+        if (wmax - wmin < 0.25f) {
+            OH_Drawing_PathReset(path_);
+            OH_Drawing_PathMoveTo(path_, xy[0], xy[1]);
+            for (size_t i = 1; i < n; ++i) {
+                OH_Drawing_PathLineTo(path_, xy[i * 2], xy[i * 2 + 1]);
+            }
+            setPen((wmin + wmax) / 2, c);
+            OH_Drawing_CanvasAttachPen(canvas_, pen_);
+            OH_Drawing_CanvasDrawPath(canvas_, path_);
+            OH_Drawing_CanvasDetachPen(canvas_);
+            return;
+        }
+        const bool layer = c.a < 0.999f;
+        Rgba opaque = c;
+        if (layer) {
+            const float m = wmax / 2 + 2;
+            OH_Drawing_Rect *bounds = OH_Drawing_RectCreate(x0 - m, y0 - m, x1 + m, y1 + m);
+            OH_Drawing_Brush *alpha = OH_Drawing_BrushCreate();
+            OH_Drawing_BrushSetAlpha(alpha, static_cast<uint8_t>(std::lround(clamp01(c.a) * 255)));
+            OH_Drawing_CanvasSaveLayer(canvas_, bounds, alpha);
+            OH_Drawing_BrushDestroy(alpha);
+            OH_Drawing_RectDestroy(bounds);
+            opaque.a = 1;
+        }
+        OH_Drawing_CanvasAttachPen(canvas_, pen_);
+        for (size_t i = 1; i < n; ++i) {
+            setPen((ws[i - 1] + ws[i]) / 2, opaque);
+            OH_Drawing_CanvasDrawLine(canvas_, xy[i * 2 - 2], xy[i * 2 - 1], xy[i * 2], xy[i * 2 + 1]);
+        }
+        OH_Drawing_CanvasDetachPen(canvas_);
+        if (layer) {
+            OH_Drawing_CanvasRestore(canvas_);
+        }
+    }
+#endif
 
     static uint8_t to8(float v) { return static_cast<uint8_t>(std::lround(clamp01(v) * 255.0f)); }
     static float clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }

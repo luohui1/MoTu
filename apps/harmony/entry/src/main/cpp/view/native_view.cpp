@@ -367,9 +367,11 @@ void NativeView::renderContentLocked(uint64_t seq)
         return;
     }
     frame_.resize(static_cast<size_t>(w) * h * 4);
+    const int64_t t0 = nowNs();
     if (motu_engine_render_rgba(engine_->engine, w, h, scale_, frame_.data(), frame_.size()) != 0) {
         return;
     }
+    const int64_t t1 = nowNs();
     readStateLocked();
     Viewport vp;
     {
@@ -427,6 +429,8 @@ void NativeView::renderContentLocked(uint64_t seq)
     gl_.setClearColor(frame_[2] / 255.0f, frame_[1] / 255.0f, frame_[0] / 255.0f);
     std::vector<uint8_t> copy(frame_);
     gl_.setContent(std::move(copy), static_cast<int>(w), static_cast<int>(h), vp, seq, dx, dy, dw, dh);
+    LOGI("[引擎重画] 绘制 %{public}.1f ms，含比较 / 拷贝共 %{public}.1f ms，脏区 %{public}dx%{public}d",
+         (t1 - t0) / 1e6, (nowNs() - t0) / 1e6, dw, dh);
     refreshPrediction();
 }
 

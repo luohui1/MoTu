@@ -1452,7 +1452,7 @@ std::string applyOne(MotuEngine *e, const Json &j)
 // ---------------- 绘制 ----------------
 
 /**
- * 纸张（素材/纸张/*.svg 的近似画法；桩里没有 SVG 渲染器，按各 SVG 的图案参数画线）。
+ * 纸张（素材/纸张/ 下各 svg 的近似画法；桩里没有 SVG 渲染器，按各 SVG 的图案参数画线）。
  * 1mm = 3.78 逻辑像素（96dpi）；平铺图案随视口平移 / 缩放，A4 版式（康奈尔、周计划）沿纵向一页接一页。
  */
 void drawPaper(MotuEngine *e, motu::Raster &r, float scale)
