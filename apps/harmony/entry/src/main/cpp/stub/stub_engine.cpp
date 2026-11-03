@@ -771,14 +771,24 @@ std::string onPointer(MotuEngine *e, const Json &j)
         e->drag = MotuEngine::Drag::None;
         if (drag == MotuEngine::Drag::Ink) {
             e->drag = MotuEngine::Drag::Ink;
-            // 笔轻点：不留墨点，当作点选（卡片 / 连线 / 容器 / 空白取消选中、双击空白新建卡片）。
-            // 真笔点一下有十几个报点，所以按“没挪动 + 短”判断；紧接着上一笔（书写中）点的点、顿号仍是墨点
-            float spread = 0;  // 各点离第一点的最远距离（视图 vp）
-            for (const auto &p : e->cur.pts) {
-                spread = std::max(spread, std::hypot(p.x - e->cur.pts[0].x, p.y - e->cur.pts[0].y) * e->zoom);
+            // 笔轻点卡片内容区（标题 / 正文 / 公式）或容器标题栏：不留墨点，当作点选 / 编辑。
+            // 空白处、卡片拉高后的手写区一律留墨（停顿后写的点、“主”字上那一点不会被吞；取消选中用手指点空白）。
+            // 外壳 C 层抬笔时已按同一规则判定并据此决定画不画这一笔（"tap" 字段），这里照用，两边一致才不闪
+            bool tap = false;
+            if (const Json *tj = j.get("tap")) {
+                tap = tj->b;
+            } else {
+                float spread = 0;  // 各点离第一点的最远距离（视图 vp）；真笔点一下有十几个报点，按“没挪动 + 短”判断
+                for (const auto &p : e->cur.pts) {
+                    spread = std::max(spread, std::hypot(p.x - e->cur.pts[0].x, p.y - e->cur.pts[0].y) * e->zoom);
+                }
+                float dcx = 0, dcy = 0;
+                toContent(e, e->downX, e->downY, dcx, dcy);
+                const bool still = std::hypot(x - e->downX, y - e->downY) < 3 && spread < 3;
+                const bool quick = e->cur.pts.size() <= 3 || (tMs - e->downMs < 250 && tMs - e->lastInkEndMs > 700);
+                const bool target = !e->canvas.hitCardContent(dcx, dcy).empty() || !e->canvas.hitFrameBar(dcx, dcy).empty();
+                tap = still && quick && target;
             }
-            const bool still = std::hypot(x - e->downX, y - e->downY) < 3 && spread < 3;
-            const bool tap = still && (e->cur.pts.size() <= 3 || (tMs - e->downMs < 250 && tMs - e->lastInkEndMs > 700));
             if (tap && isMap) {
                 inkEnd(e, false);
                 float dcx = 0, dcy = 0;

@@ -366,6 +366,13 @@ void NativeView::readStateLocked()
             b.y = (static_cast<float>(r->arr[1].n) - vp.panY) / vp.zoom;
             b.w = static_cast<float>(r->arr[2].n) / vp.zoom;
             b.h = static_cast<float>(r->arr[3].n) / vp.zoom;
+            b.tx = b.ty = b.tw = b.th = 0;
+            if (const Json *rc = n.get("rect"); rc != nullptr && rc->arr.size() >= 4) {
+                b.tx = (static_cast<float>(rc->arr[0].n) - vp.panX) / vp.zoom;
+                b.ty = (static_cast<float>(rc->arr[1].n) - vp.panY) / vp.zoom;
+                b.tw = static_cast<float>(rc->arr[2].n) / vp.zoom;
+                b.th = static_cast<float>(n.num("content_h", rc->arr[3].n)) / vp.zoom;
+            }
             boxes.push_back(b);
         }
     }
@@ -557,6 +564,31 @@ std::string NativeView::hitNodeCached(float x, float y)
         }
     }
     return "";
+}
+
+bool NativeView::penTap(float x, float y, int64_t nowNs)
+{
+    // 与引擎（stub_engine.cpp 笔轻点）同一规则：各点都在 3 vp 内、< 250 ms、距上一笔留墨 > 700 ms，
+    // 且落在卡片内容区 / 容器标题栏上；空白处和卡片手写区一律是墨点
+    if (live_.pts.empty() || std::hypot(x - downX_, y - downY_) >= 3 || nowNs - penDownNs_ >= 250000000LL ||
+        nowNs - lastInkUpNs_ <= 700000000LL) {
+        return false;
+    }
+    std::lock_guard<std::mutex> lk(vpMu_);
+    const float z = std::max(liveVp_.zoom, 0.01f);
+    for (const auto &p : live_.pts) {
+        if (std::hypot(p.x - live_.pts[0].x, p.y - live_.pts[0].y) * z >= 3) {
+            return false;
+        }
+    }
+    float wx = 0, wy = 0;
+    liveVp_.toContent(downX_ * scale_, downY_ * scale_, wx, wy);
+    for (const auto &b : nodeBoxes_) {
+        if (b.tw > 0 && wx >= b.tx && wx <= b.tx + b.tw && wy >= b.ty && wy <= b.ty + b.th) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool NativeView::nearPortCached(float x, float y)
@@ -854,6 +886,7 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
             penDown_ = true;
             downX_ = lastX_ = x;
             downY_ = lastY_ = y;
+            penDownNs_ = ev.timeStamp;
             emit("{\"event\":\"writing\",\"on\":true}");
             // 笔落在选中卡片的连接点上是拉线，交给引擎，不出墨
             if (!rubber && tool_.tool == "pen" && gpu_ && !inMinimap(x, y) && !nearPortCached(x, y)) {
@@ -948,15 +981,24 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
         }
         // UP / CANCEL
         const char *phase = ev.type == OH_NATIVEXCOMPONENT_CANCEL ? "cancel" : "up";
-        const std::string cmd = pointerJson(phase, ev.id, toolName, x, y, pressure, tiltX, tiltY, tMs, "");
+        std::string cmd = pointerJson(phase, ev.id, toolName, x, y, pressure, tiltX, tiltY, tMs, "");
         if (mode_ == Mode::Ink) {
+            // 轻点卡片 / 容器 = 点选：这一笔不交 GPU 画（不会先出一个点再消失），"tap" 告诉引擎按点选处理
+            const bool tap = ev.type != OH_NATIVEXCOMPONENT_CANCEL && penTap(x, y, ev.timeStamp);
+            cmd.insert(cmd.size() - 1, tap ? ",\"tap\":true" : ",\"tap\":false");
             strokeCmds_.push_back(cmd);
-            const uint64_t seq = nextSeq_++;
-            live_.seq = seq;
-            InkStroke done = live_;
-            gl_.addPendingStroke(std::move(done));
-            gl_.clearLiveStroke();
-            enqueue(std::move(strokeCmds_), true, seq);
+            if (tap) {
+                gl_.clearLiveStroke();
+                enqueue(std::move(strokeCmds_), true, 0);
+            } else {
+                lastInkUpNs_ = ev.timeStamp;
+                const uint64_t seq = nextSeq_++;
+                live_.seq = seq;
+                InkStroke done = live_;
+                gl_.addPendingStroke(std::move(done));
+                gl_.clearLiveStroke();
+                enqueue(std::move(strokeCmds_), true, seq);
+            }
             strokeCmds_.clear();
         } else {
             enqueue({cmd}, true, 0);
