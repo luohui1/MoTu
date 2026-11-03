@@ -15,17 +15,21 @@ import { display, window } from '@kit.ArkUI';
 import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import { StoreKeys, WantKeys } from '../common/WantKeys';
 import { Log } from '../common/Log';
+import { PenKitContext } from '../common/PenKitContext';
 import { ContinuationState } from '../system/Continuation';
 
 export default class EntryAbility extends UIAbility {
   private storage: LocalStorage = new LocalStorage();
   private mainWindow: window.Window | undefined = undefined;
+  private debugLaunch: boolean = false;
   private sizeListener: (size: window.Size) => void = (size: window.Size) => {
     this.updateWindowSize(size.width, size.height);
   };
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     Log.i(`EntryAbility onCreate reason=${launchParam.launchReason}`);
+    // Pen Kit 手写套件的笔刷引擎要求先设置全局上下文，否则 new HandwriteController() 抛 TypeError
+    PenKitContext.set(this.context);
     // 跟随系统深浅色（设计规范 6：深浅色"跟随系统 + 手动"，手动切换在设置页里调用 setColorMode）
     try {
       this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
@@ -148,6 +152,10 @@ export default class EntryAbility extends UIAbility {
       }
       const page: Object | undefined = params[WantKeys.DEBUG_PAGE];
       if (page !== undefined) {
+        this.debugLaunch = true;
+        this.mainWindow?.setWindowKeepScreenOn(true).catch((err: BusinessError) => {
+          Log.w(`setWindowKeepScreenOn 失败 ${err.code}`);
+        });
         this.storage.set<string>(StoreKeys.PENDING_PAGE, page.toString());
       }
     }
@@ -170,6 +178,12 @@ export default class EntryAbility extends UIAbility {
   }
 
   private setupWindow(win: window.Window): void {
+    if (this.debugLaunch) {
+      // 调试启动（hdc 自测，带 motu.debugPage）：保持亮屏，避免自测中途灭屏锁屏
+      win.setWindowKeepScreenOn(true).catch((err: BusinessError) => {
+        Log.w(`setWindowKeepScreenOn 失败 ${err.code}`);
+      });
+    }
     const isPc: boolean = deviceInfo.deviceType === '2in1';
     if (!isPc) {
       // 手机 / 平板：沉浸式，内容延伸到状态栏下（设计规范 6：标题栏沉浸式）

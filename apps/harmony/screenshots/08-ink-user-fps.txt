@@ -1,0 +1,101 @@
+
+order:0 fps=38
+order:1 fpsJitters=41661563;;24975312;;8332031;;16663907;;16681250;;16651093;;16669063;;16663125;;16666406;;16666406;;16663750;;16666719;;16666875;;16668125;;16673438;;16658281;;16666666;;16691928;;16642031;;16661875;;16664375;;16669062;;16666875;;16660625;;16664688;;16672187;;16657032;;16666093;;16666407;;16672343;;16664532;;8323750;;8335156;;8331719;;208347812;;16642656;;16662344
+order:2 refreshrate=120
+order:3 timestamp=1793689934536
+
+order:0 fps=14
+order:1 fpsJitters=8317344;;8336406;;74994687;;24996563;;16674844;;8321718;;8336719;;474969219;;16665937;;25002500;;8329063;;8335000;;83327344
+order:2 refreshrate=60
+order:3 timestamp=1793689935538
+
+order:0 fps=3
+order:1 fpsJitters=508309532;;33324531
+order:2 refreshrate=120
+order:3 timestamp=1793689936541
+
+order:0 fps=40
+order:1 fpsJitters=8321250;;8327968;;25012188;;16662239;;8326042;;25002188;;16668281;;8330469;;8333333;;16666198;;16667500;;16665000;;8332656;;8334219;;16663750;;16665312;;16670938;;8333333;;8327604;;16667813;;16696094;;16627187;;16666250;;8330469;;8334844;;308315312;;25006094;;8329062;;8329219;;16666875;;16675781;;16679532;;16646875;;16660000;;16663125;;16669062;;8328906;;25004375;;16670625
+order:2 refreshrate=120
+order:3 timestamp=1793689937537
+
+order:0 fps=27
+order:1 fpsJitters=16668125;;8330625;;8352656;;16649062;;16689063;;16646875;;16667656;;349980313;;8331093;;24991563;;8333437;;8332813;;16664375;;16670469;;16664375;;16676718;;8320938;;8337031;;8327969;;299983750;;16664687;;8334375;;8335313;;8334062;;8335625;;8327344
+order:2 refreshrate=120
+order:3 timestamp=1793689938537
+
+order:0 fps=5
+order:1 fpsJitters=8335625;;8333906;;8332500;;8333750
+order:2 refreshrate=60
+order:3 timestamp=1793689939537
+
+order:0 fps=0
+order:1 fpsJitters=
+order:2 refreshrate=60
+order:3 timestamp=1793689940537
+
+order:0 fps=0
+order:1 fpsJitters=
+order:2 refreshrate=60
+order:3 timestamp=1793689941537
+
+order:0 fps=0
+order:1 fpsJitters=
+order:2 refreshrate=60
+order:3 timestamp=1793689942537
+
+order:0 fps=0
+order:1 fpsJitters=
+order:2 refreshrate=60
+order:3 timestamp=1793689943537
+
+order:0 fps=0
+order:1 fpsJitters=
+order:2 refreshrate=60
+order:3 timestamp=1793689944537
+
+order:0 fps=0
+order:1 fpsJitters=
+order:2 refreshrate=60
+order:3 timestamp=1793689945538
+
+order:0 fps=0
+order:1 fpsJitters=
+order:2 refreshrate=60
+order:3 timestamp=1793689946537
+
+order:0 fps=0
+order:1 fpsJitters=
+order:2 refreshrate=60
+order:3 timestamp=1793689947537
+
+order:0 fps=0
+order:1 fpsJitters=
+order:2 refreshrate=60
+order:3 timestamp=1793689948537
+
+order:0 fps=0
+order:1 fpsJitters=
+order:2 refreshrate=60
+order:3 timestamp=1793689949537
+
+order:0 fps=0
+order:1 fpsJitters=
+order:2 refreshrate=60
+order:3 timestamp=1793689950537
+
+order:0 fps=0
+order:1 fpsJitters=
+order:2 refreshrate=60
+order:3 timestamp=1793689951537
+
+order:0 fps=0
+order:1 fpsJitters=
+order:2 refreshrate=60
+order:3 timestamp=1793689952537
+
+order:0 fps=0
+order:1 fpsJitters=
+order:2 refreshrate=60
+order:3 timestamp=1793689953538
+command exec finished!

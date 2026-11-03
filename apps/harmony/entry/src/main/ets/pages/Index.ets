@@ -86,6 +86,9 @@ struct Index {
     if (this.pendingPage === 'gallery') {
       this.pendingPage = '';
       this.controller.openGallery();
+    } else if (this.pendingPage === 'ink-test') {
+      this.pendingPage = '';
+      this.controller.openDebugInk();
     }
     if (this.pendingPdf.length > 0) {
       const uri: string = this.pendingPdf;

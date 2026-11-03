@@ -510,6 +510,17 @@ export class AppController implements AppActions {
 
   // ---------------- 其他 ----------------
 
+  /** 调试：打开（没有就新建）标题为「手写自测」的手写笔记，供 hdc 自测复现（aa start ... --ps motu.debugPage ink-test） */
+  openDebugInk(): void {
+    for (const n of this.model.notes) {
+      if (n.kind === NoteKind.Ink && n.title === '手写自测') {
+        this.openNote(n.id);
+        return;
+      }
+    }
+    this.createNote(NoteKind.Ink, '手写自测', '', '');
+  }
+
   openGallery(): void {
     this.uiContext.getRouter().pushUrl({ url: 'pages/GalleryPage' }).catch((e: BusinessError) => {
       Log.e(`打开 GalleryPage 失败 ${e.code} ${e.message}`);
