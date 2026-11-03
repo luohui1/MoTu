@@ -779,16 +779,62 @@ bool CardCanvas::reparent(const std::string &id, const std::string &parent)
                                   }),
                    d->links.end());
     addLink(parent, id, "tree");
-    // 排进新上游的下游里（同级按松手时的上下位置排序），整棵子树整理成规整的树
-    std::vector<std::string> ids{parent};
-    for (size_t i = 0; i < ids.size(); ++i) {
-        for (const auto &k : treeChildren(ids[i])) {
-            ids.push_back(k);
+    // 只摆放被拖的这张（连同它的下游）：排到新上一级右侧那一列、已有下一级的最下面；
+    // 其他卡片不动（用户手摆的位置、所在容器都不变），想整体排齐用“整理”
+    relayout();
+    auto pr = rects.find(parent);
+    auto mr = rects.find(id);
+    Card *mc = card(id);
+    if (pr != rects.end() && mr != rects.end() && mc != nullptr) {
+        float colX = pr->second.r() + kColGap, bottom = -1e30f;
+        bool any = false;
+        for (const auto &k : treeChildren(parent)) {
+            auto kr = rects.find(k);
+            if (k == id || kr == rects.end()) {
+                continue;
+            }
+            colX = any ? std::min(colX, kr->second.x) : kr->second.x;
+            bottom = std::max(bottom, kr->second.b());
+            any = true;
         }
-    }
-    tidy(ids);
-    for (const auto &k : ids) {
-        assignFrame(k);
+        mc->x = snap(colX);
+        mc->y = snap(any ? bottom + kRowGap : pr->second.cy() - mr->second.h / 2);
+        std::vector<std::string> ids{id};
+        for (size_t i = 0; i < ids.size(); ++i) {
+            for (const auto &k : treeChildren(ids[i])) {
+                ids.push_back(k);
+            }
+        }
+        tidy(ids);  // 它自己的下游跟着排在它右侧
+        // 压到别的卡片就整组往下挪，直到不重叠
+        const std::set<std::string> mine(ids.begin(), ids.end());
+        for (int guard = 0; guard < 40; ++guard) {
+            relayout();
+            float push = 0;
+            for (const auto &k : ids) {
+                auto kr = rects.find(k);
+                if (kr == rects.end()) {
+                    continue;
+                }
+                for (const auto &o : rects) {
+                    const CRect &a = kr->second, &b = o.second;
+                    if (mine.count(o.first) == 0 && a.x < b.r() && b.x < a.r() && a.y < b.b() && b.y < a.b()) {
+                        push = std::max(push, b.b() - a.y + kRowGap);
+                    }
+                }
+            }
+            if (push <= 0) {
+                break;
+            }
+            for (const auto &k : ids) {
+                if (Card *kc = card(k)) {
+                    kc->y = snap(kc->y + push);
+                }
+            }
+        }
+        for (const auto &k : ids) {
+            assignFrame(k);
+        }
     }
     toast = "已挂到「" + (pc->title.empty() ? std::string("新卡片") : pc->title) + "」下面";
     ++toastRev;
