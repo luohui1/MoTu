@@ -1,10 +1,15 @@
 /*
- * 首页：按窗口宽度与设备类型选择 手机 / 平板 / 鸿蒙电脑 布局（layout/Breakpoint.ets）。
+ * 首页：按窗口宽度与设备类型选择 手机 / 平板 / 鸿蒙电脑 布局（layout/Breakpoint.ets），
+ * 顶层叠加新建流程（五选一菜单 → 标题对话框），并处理启动参数：
+ *   - PENDING_NOTE：AbilityStage 分配的"新窗口打开某笔记"；
+ *   - PENDING_PDF：文件管理器"用墨图打开"的 PDF → 直接建学习集；
+ *   - RESTORE_STATE：跨设备接续带来的笔记 id 与视图状态。
  * 依据：
  *   LocalStorage 页面共享：https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/arkts-localstorage
  *     EntryAbility 用 windowStage.loadContent('pages/Index', storage) 传入窗口级 LocalStorage，
  *     这里用 LocalStorage.getShared() 取到同一实例（API 18 起推荐 UIContext.getSharedLocalStorage，API 12 仍用 getShared）。
  *   @Provide/@Consume：https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/arkts-provide-and-consume
+ *   @Watch：https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/arkts-watch
  *   @Preview：https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/ide-previewer-arkts
  */
 import { common } from '@kit.AbilityKit';
@@ -15,6 +20,8 @@ import { PhoneLayout } from '../layout/PhoneLayout';
 import { TabletLayout } from '../layout/TabletLayout';
 import { DesktopLayout } from '../layout/DesktopLayout';
 import { handleGlobalShortcut } from '../layout/Shortcuts';
+import { NewFlowOverlay } from '../workspace/NewNoteFlow';
+import { ContinuationState } from '../system/Continuation';
 import { StoreKeys } from '../common/WantKeys';
 import { Colors } from '../design/Tokens';
 
@@ -27,18 +34,48 @@ struct Index {
   @Provide('app') model: AppModel = new AppModel();
   @LocalStorageProp(StoreKeys.SAFE_TOP) @Watch('onSafeArea') safeTop: number = 0;
   @LocalStorageProp(StoreKeys.SAFE_BOTTOM) @Watch('onSafeArea') safeBottom: number = 0;
+  @LocalStorageLink(StoreKeys.PENDING_NOTE) @Watch('onPending') pendingNote: string = '';
+  @LocalStorageLink(StoreKeys.PENDING_PDF) @Watch('onPending') pendingPdf: string = '';
+  @LocalStorageLink(StoreKeys.RESTORE_STATE) @Watch('onPending') restoreState: string = '';
   private controller?: AppController;
 
   aboutToAppear(): void {
     const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
-    this.controller = new AppController(this.model, this.getUIContext(), ctx);
+    // Previewer 下 LocalStorage.getShared() 可能为空对象，传一个新的兜底
+    const st: LocalStorage = storage !== undefined ? storage : new LocalStorage();
+    this.controller = new AppController(this.model, this.getUIContext(), ctx, st);
     this.onSafeArea();
     this.controller.reloadNotes();
+    this.onPending();
   }
 
   onSafeArea(): void {
     this.model.safeTop = this.safeTop;
     this.model.safeBottom = this.safeBottom;
+  }
+
+  /** 启动 / onNewWant 带来的待办：消费后清空 */
+  onPending(): void {
+    if (this.controller === undefined) {
+      return;
+    }
+    if (this.restoreState.length > 0) {
+      const st: ContinuationState | undefined = ContinuationState.parse(this.restoreState);
+      this.restoreState = '';
+      if (st !== undefined && st.noteId.length > 0) {
+        this.controller.openNote(st.noteId);
+      }
+    }
+    if (this.pendingNote.length > 0) {
+      const id: string = this.pendingNote;
+      this.pendingNote = '';
+      this.controller.openNote(id);
+    }
+    if (this.pendingPdf.length > 0) {
+      const uri: string = this.pendingPdf;
+      this.pendingPdf = '';
+      this.controller.openExternalPdf(uri);
+    }
   }
 
   private relayout(widthVp: number, heightVp: number): void {
@@ -56,6 +93,8 @@ struct Index {
       } else {
         TabletLayout({ actions: this.controller })
       }
+      // 新建流程叠加层（L3 菜单 / 对话框）
+      NewFlowOverlay({ actions: this.controller })
     }
     .width('100%')
     .height('100%')

@@ -4,6 +4,7 @@
  */
 import { NoteKind } from '../workspace/NoteMeta';
 import { ViewMode } from './AppModel';
+import { EngineSink } from '../engine/EngineSink';
 
 export interface AppActions {
   /** 打开"新建"五选一菜单 */
@@ -32,4 +33,9 @@ export interface AppActions {
 
   openGallery(): void;
   showToast(msg: string): void;
+
+  /** EngineView 挂载 / 卸载时登记，外壳的撤销重做等命令经它转发给引擎 */
+  registerEngine(noteId: string, sink: EngineSink | undefined): void;
+  /** 笔尖落下 / 抬起（工具栏淡出到 0.35） */
+  setWriting(writing: boolean): void;
 }

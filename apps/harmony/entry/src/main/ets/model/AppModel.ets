@@ -89,7 +89,10 @@ export class AppModel {
   // —— 新建流程 ——
   newFlow: NewFlowStage = NewFlowStage.Closed;
   newKind: NoteKind = NoteKind.Map;
+  /** 标题对话框的默认值（学习集取 PDF 文件名） */
   newTitle: string = '';
+  /** 学习集：已选 PDF 的文件名（对话框里显示） */
+  newDocName: string = '';
 
   // —— 书写工具 ——
   penSlots: PenSlot[] = defaultPenSlots();
