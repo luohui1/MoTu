@@ -139,7 +139,7 @@ export struct TabletLayout {
       .position({ x: 0, y: this.model.safeTop + 12 })
 
       // 底部笔刷盘（打开笔记后显示）
-      if (this.model.openedId.length > 0 && this.model.viewMode !== ViewMode.Cards) {
+      if (this.model.openedId.length > 0 && this.model.viewMode !== ViewMode.Cards && !this.model.penKitInkOpened()) {
         PenDock({
           slots: this.model.penSlots,
           selectedTool: this.model.penTool,

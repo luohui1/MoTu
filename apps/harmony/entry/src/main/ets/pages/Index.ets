@@ -52,7 +52,13 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    this.controller?.flushAll();
     this.controller?.dispose();
+  }
+
+  onPageHide(): void {
+    // 退到后台 / 切走：立即保存（Pen Kit 手写等）
+    this.controller?.flushAll();
   }
 
   onSafeArea(): void {

@@ -145,7 +145,7 @@ export struct DesktopLayout {
         Stack() {
           ContentArea({ actions: this.actions, portrait: false, topInset: 0 })
           if (this.model.openedId.length > 0 && this.model.viewMode !== ViewMode.Cards &&
-            this.model.viewMode !== ViewMode.Review) {
+            this.model.viewMode !== ViewMode.Review && !this.model.penKitInkOpened()) {
             PenDock({
               slots: this.model.penSlots,
               selectedTool: this.model.penTool,

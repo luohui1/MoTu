@@ -130,8 +130,17 @@ export struct ContentArea {
       .height('100%')
       .justifyContent(FlexAlign.Center)
       .backgroundColor(Colors.bgCanvas)
-    } else if (this.model.openedNote() !== undefined && this.openedKind() === NoteKind.Ink && this.model.inkBackend === 'penkit') {
-      PenKitInkView({ filePath: this.actions === undefined ? '' : this.actions.notePath(this.model.openedId) + '.hw' })
+    } else if (this.model.penKitInkOpened()) {
+      // 按笔记 id 重建：换笔记时旧组件先保存再销毁，新组件重新 load
+      Column() {
+        ForEach([this.model.openedId], (id: string) => {
+          PenKitInkView({ filePath: this.actions === undefined ? '' : this.actions.notePath(id) + '.hw', actions: this.actions })
+        }, (id: string) => id)
+      }
+      .width('100%')
+      .height('100%')
+      .padding({ top: this.topInset })
+      .backgroundColor(Colors.bgContent)
     } else if (this.model.openedNote() !== undefined) {
       EngineView({
         noteId: this.model.openedId,

@@ -40,7 +40,7 @@ export function moreMenu(model: AppModel, actions: AppActions | undefined) {
       .onClick(() => {
         model.showStats = !model.showStats;
       })
-    MenuItem({ content: model.inkBackend === 'penkit' ? '手写：改回墨图引擎' : '手写：改用系统 Pen Kit（降级）' })
+    MenuItem({ content: model.inkBackend === 'penkit' ? '手写：改用自研引擎（实验）' : '手写：改回系统 Pen Kit' })
       .onClick(() => {
         model.inkBackend = model.inkBackend === 'penkit' ? 'engine' : 'penkit';
       })

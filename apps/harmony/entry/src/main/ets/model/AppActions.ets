@@ -55,4 +55,8 @@ export interface AppActions {
 
   /** EngineView 挂载 / 卸载时登记，外壳的撤销重做等命令经它转发给引擎 */
   registerEngine(noteId: string, sink: EngineSink | undefined): void;
+  /** 登记“立即保存”回调（Pen Kit 手写页等）；fn 为 undefined 时注销 */
+  registerFlush(key: string, fn: (() => void) | undefined): void;
+  /** 立即保存所有打开中的内容（切换 / 关闭笔记、页面隐藏时调用） */
+  flushAll(): void;
 }

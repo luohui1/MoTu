@@ -40,6 +40,7 @@ export class AppController implements AppActions {
   /** 学习集新建流程里已选好的 PDF uri */
   private pendingPdfUri: string = '';
   private engines: Map<string, EngineSink> = new Map<string, EngineSink>();
+  private flushers: Map<string, () => void> = new Map<string, () => void>();
   private pendingSpecs: Map<string, NewNoteSpec> = new Map<string, NewNoteSpec>();
   /** 只用来列模板 / 主题的引擎实例（不绑定 Surface） */
   private catalogHandle: number = 0;
@@ -318,6 +319,7 @@ export class AppController implements AppActions {
   // ---------------- 打开 / 关闭 ----------------
 
   openNote(id: string): void {
+    this.flushAll();
     const note: NoteMeta | undefined = this.find(id);
     if (note === undefined) {
       this.showToast('找不到这篇笔记');
@@ -359,6 +361,7 @@ export class AppController implements AppActions {
   }
 
   closeNote(): void {
+    this.flushAll();
     this.model.openedId = '';
     this.storage.set<string>(StoreKeys.CURRENT_NOTE, '');
   }
@@ -483,6 +486,18 @@ export class AppController implements AppActions {
 
   redo(): void {
     this.engines.get(this.model.openedId)?.send(EngineCommands.redo());
+  }
+
+  registerFlush(key: string, fn: (() => void) | undefined): void {
+    if (fn === undefined) {
+      this.flushers.delete(key);
+    } else {
+      this.flushers.set(key, fn);
+    }
+  }
+
+  flushAll(): void {
+    this.flushers.forEach((fn: () => void) => fn());
   }
 
   registerEngine(noteId: string, sink: EngineSink | undefined): void {

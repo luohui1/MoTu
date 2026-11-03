@@ -121,11 +121,17 @@ export class AppModel {
   penColor: string = '#2C2F36';
   /** 内容区左下角显示帧率 / 落笔延迟（⋯ 菜单开关，实测用） */
   showStats: boolean = false;
-  /** 手写笔记的书写后端：'engine'（默认，Rust 引擎，两端一致）| 'penkit'（系统手写套件，降级备选，见 手写方案.md） */
-  inkBackend: string = 'engine';
+  /** 手写笔记的书写后端：'penkit'（默认，系统 Pen Kit 手写套件）| 'engine'（自研 C 层 + GPU 路径，仅保留作备选，见 手写方案.md） */
+  inkBackend: string = 'penkit';
 
   // —— 提示 ——
   toast: string = '';
+
+  /** 当前打开的是 Pen Kit 手写笔记（自带工具栏，不显示我们的笔刷盘） */
+  penKitInkOpened(): boolean {
+    const n: NoteMeta | undefined = this.openedNote();
+    return n !== undefined && n.kind === NoteKind.Ink && this.inkBackend === 'penkit';
+  }
 
   openedNote(): NoteMeta | undefined {
     if (this.openedId.length === 0) {
