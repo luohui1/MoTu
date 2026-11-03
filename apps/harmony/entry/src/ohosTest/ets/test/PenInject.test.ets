@@ -154,6 +154,25 @@ export default function penInjectTest() {
       await pause(driver, a.hold);
     })
 
+    // 停顿后的笔点（句号、i 的点）：每点间隔 900ms（超过引擎“距上一笔 700ms”的点选判定），空白处应全部留墨
+    it('dots', 0, async () => {
+      const a: StrokeArgs = readArgs();
+      const driver: Driver = Driver.create();
+      await bringTarget(driver, a);
+      for (let k = 0; k < 6; k++) {
+        if (deviceInfo.sdkApiVersion >= 18) {
+          try {
+            await driver.penClick({ x: Math.round(a.x + k * a.h), y: Math.round(a.y) });
+          } catch (e) {
+            hilog.error(0x0000, TAG, `penClick 失败 ${JSON.stringify(e)}`);
+          }
+        }
+        await pause(driver, 900);
+      }
+      hilog.info(0x0000, TAG, 'dots 结束 MOTU_STROKE_DONE');
+      await pause(driver, a.hold);
+    })
+
     it('words', 0, async () => {
       const a: StrokeArgs = readArgs();
       const driver: Driver = Driver.create();
