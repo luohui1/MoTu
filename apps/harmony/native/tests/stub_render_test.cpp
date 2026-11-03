@@ -478,6 +478,51 @@ int main(int argc, char **argv)
         expect(stateNum(e, "stroke_count") == s0, "附着笔迹跟随卡片（在新位置擦掉）");
         apply(e, R"({"cmd":"set_tool","tool":"pen"})");
         motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+
+        // j. 真笔轻点（14 个报点、没挪动、110ms）= 点选，不留墨点；紧接着上一笔点下去的仍是墨点（i 的点、顿号）
+        {
+            auto penTap = [&](float px, float py, double gapMs) {
+                const double t0 = g_tMs + gapMs;
+                char b[220];
+                for (int i = 0; i <= 13; ++i) {
+                    const char *ph = i == 0 ? "down" : (i == 13 ? "up" : "move");
+                    std::snprintf(b, sizeof(b),
+                                  R"({"cmd":"pointer","phase":"%s","id":1,"tool":"pen","x":%.1f,"y":%.1f,"pressure":0.4,"t_ms":%.1f})",
+                                  ph, px + 0.4f * (i % 2), py, t0 + i * 8.5);
+                    apply(e, b);
+                }
+                g_tMs = t0 + 13 * 8.5;
+            };
+            auto selId = [&]() {
+                motu::Json st;
+                motu::parseJson(state(e), st);
+                return st.get("sel") != nullptr ? st.get("sel")->str("id") : std::string();
+            };
+            NodeInfo root = nodeByTitle(e, "民事法律行为");
+            const double s1 = stateNum(e, "stroke_count");
+            penTap(root.x + root.w / 2, root.y + root.h / 2, 2000);
+            expect(stateNum(e, "stroke_count") == s1, "真笔轻点卡片不留墨点");
+            expect(selId() == root.id, "真笔轻点 = 选中卡片");
+            NodeInfo t3 = nodeByTitle(e, "完全行为能力");
+            dragLine(e, "pen", t3.x + 12, t3.y + t3.h / 2, t3.x + t3.w / 2, t3.y + t3.h / 2, 6);
+            penTap(t3.x + t3.w / 2 + 10, t3.y + t3.h / 2, 300);
+            expect(stateNum(e, "stroke_count") == s1 + 2, "书写中紧接着点的点仍是墨点");
+
+            // k. 拖选中卡片右下角往下：卡片变高（给卡片里手写留地方），宽度不变；笔在把手上往上拖回 = 恢复按内容
+            penTap(root.x + root.w / 2, root.y + root.h / 2, 2000);
+            apply(e, R"({"cmd":"set_tool","tool":"select"})");
+            const NodeInfo a = nodeByTitle(e, "民事法律行为");
+            dragLine(e, "finger", a.x + a.w, a.y + a.h, a.x + a.w, a.y + a.h + 120, 8);
+            const NodeInfo b = nodeByTitle(e, "民事法律行为");
+            expect(b.h >= a.h + 100 && std::fabs(b.w - a.w) < 1, "拖右下角往下 = 卡片变高，宽度不变");
+            expect(std::fabs(b.y - a.y) < 1, "拉高时卡片顶部不动");
+            apply(e, R"({"cmd":"set_tool","tool":"pen"})");
+            const double s2 = stateNum(e, "stroke_count");
+            dragLine(e, "pen", b.x + b.w, b.y + b.h, b.x + b.w, b.y + b.h - 400, 8);
+            const NodeInfo c = nodeByTitle(e, "民事法律行为");
+            expect(stateNum(e, "stroke_count") == s2, "笔在四角把手上拖动不写字");
+            expect(std::fabs(c.h - a.h) < 1, "拖回去低于内容 = 恢复按内容的高度");
+        }
         writePng(outDir + "/frame_cards.png", frame, W, H);
     }
 
