@@ -1,6 +1,8 @@
 # 墨图（MoTu）· 跨平台笔记软件
 
-> 代号临时。Windows + 纯血鸿蒙（平板 / 电脑 / 手机）的结构化阅读学习工具：PDF 摘录 ↔ 思维导图 ↔ 笔记双向联动，手写、图形、公式一体，沿导图复习。
+> 代号临时。纯血鸿蒙（平板 / 电脑 / 手机）的结构化阅读学习工具：PDF 摘录 ↔ 思维导图 ↔ 笔记双向联动，手写、图形、公式一体，沿导图复习。
+>
+> **2026-11-03 决定：当前阶段只做鸿蒙端，不考虑 Windows。** 鸿蒙端全部走华为官方成熟方案（Pen Kit 手写、ArkGraphics 2D Native Drawing、系统组件与 ArkUI 高级组件库、SymbolGlyph 图标、ohpm 社区库）。Rust 共享引擎（分支 `claude/core-engine-766f8f`）与 Windows 外壳（分支 `claude/win-shell-df5429`）暂停，保留分支备用。
 
 ## 目录
 
