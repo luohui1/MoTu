@@ -1,0 +1,97 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "feynman",
+ "name": "费曼学习法",
+ "category": "学习方法",
+ "description": "用简单语言向「外行」讲解概念，暴露理解漏洞再回炉。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "费曼",
+  "理解",
+  "概念"
+ ],
+ "paper": "ruled-8mm",
+ "icon": "lightbulb",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "概念：{{ask:概念名称|}}"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "四步：1 写下概念；2 用小学生能懂的话讲一遍；3 卡壳处标出来回原资料补；4 简化并用类比。例:「通货膨胀就像同样的 10 元越来越买不到东西」。",
+   "removable": true
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "第 1 步 · 用一句话说出这是什么"
+  },
+  {
+   "type": "paragraph",
+   "text": "",
+   "placeholder": "例:边际效用递减是指……"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "第 2 步 · 像讲给小学生一样讲"
+  },
+  {
+   "type": "paragraph",
+   "text": "",
+   "placeholder": "不允许使用术语；如必须用，先用自己的话解释它"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "第 3 步 · 我卡住的地方"
+  },
+  {
+   "type": "list",
+   "style": "bullet",
+   "items": [
+    {
+     "text": ""
+    }
+   ],
+   "placeholder": "例:为什么总效用最大时边际效用为 0？"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "第 4 步 · 回炉后的类比 / 例子"
+  },
+  {
+   "type": "paragraph",
+   "text": "",
+   "placeholder": "例:吃第 1 个包子很满足，吃第 5 个几乎没感觉"
+  },
+  {
+   "type": "callout",
+   "kind": "question",
+   "title": "自测",
+   "text": "不看笔记，30 秒内能给同学讲明白吗？",
+   "children": [
+    {
+     "type": "todo",
+     "items": [
+      {
+       "text": "能",
+       "checked": false
+      },
+      {
+       "text": "不能，需重讲",
+       "checked": false
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,164 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "project-plan",
+ "name": "项目计划",
+ "category": "工作",
+ "description": "目标、范围、里程碑、风险与分工。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "项目",
+  "计划",
+  "里程碑"
+ ],
+ "paper": "blank",
+ "icon": "kanban",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "{{ask:项目名称|}}"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "先写一句话目标，再拆里程碑；风险必须写应对。例:目标=2 个月内完成毕业论文初稿。",
+   "removable": true
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "一句话目标"
+  },
+  {
+   "type": "paragraph",
+   "text": ""
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "成功标准"
+  },
+  {
+   "type": "todo",
+   "items": [
+    {
+     "text": "",
+     "checked": false
+    },
+    {
+     "text": "",
+     "checked": false
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "范围（做 / 不做）"
+  },
+  {
+   "type": "table",
+   "header": [
+    "做",
+    "不做"
+   ],
+   "rows": [
+    [
+     "",
+     ""
+    ],
+    [
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "里程碑"
+  },
+  {
+   "type": "table",
+   "header": [
+    "里程碑",
+    "截止日",
+    "交付物",
+    "状态"
+   ],
+   "rows": [
+    [
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "",
+     "",
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "分工"
+  },
+  {
+   "type": "table",
+   "header": [
+    "成员",
+    "职责"
+   ],
+   "rows": [
+    [
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "风险与应对"
+  },
+  {
+   "type": "table",
+   "header": [
+    "风险",
+    "概率",
+    "影响",
+    "应对"
+   ],
+   "rows": [
+    [
+     "",
+     "",
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "流程图 / 看板"
+  },
+  {
+   "type": "canvas",
+   "height": 260,
+   "hint": "画出任务依赖或看板"
+  }
+ ]
+}

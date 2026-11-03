@@ -1,0 +1,143 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "exam-countdown",
+ "name": "考前复习清单",
+ "category": "考试",
+ "description": "倒计时、科目进度、薄弱点与每日安排。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "考研",
+  "考公",
+  "复习",
+  "倒计时"
+ ],
+ "paper": "ruled-8mm",
+ "icon": "timer",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "{{ask:考试名称|}} 复习清单"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "每周更新进度。薄弱点要具体到「章节 + 题型」。例:考试 12 月 21 日，当前离考试 50 天；数学强化第 4 章 60%。",
+   "removable": true
+  },
+  {
+   "type": "table",
+   "header": [
+    "考试日期",
+    "倒计时",
+    "目标分数"
+   ],
+   "rows": [
+    [
+     "",
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "科目进度"
+  },
+  {
+   "type": "table",
+   "header": [
+    "科目",
+    "轮次",
+    "进度 %",
+    "薄弱点"
+   ],
+   "rows": [
+    [
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "",
+     "",
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "本周要攻克"
+  },
+  {
+   "type": "todo",
+   "items": [
+    {
+     "text": "",
+     "checked": false
+    },
+    {
+     "text": "",
+     "checked": false
+    },
+    {
+     "text": "",
+     "checked": false
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "模拟考记录"
+  },
+  {
+   "type": "table",
+   "header": [
+    "日期",
+    "科目",
+    "分数",
+    "失分原因"
+   ],
+   "rows": [
+    [
+     "",
+     "",
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "考场注意事项"
+  },
+  {
+   "type": "todo",
+   "items": [
+    {
+     "text": "证件 / 笔 / 手表",
+     "checked": false
+    },
+    {
+     "text": "考点路线踩点",
+     "checked": false
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,96 @@
+{
+  "name": "SWOT 分析",
+  "category": "通用",
+  "description": "优势、劣势、机会、威胁四象限分析",
+  "layout": "logic-both",
+  "root": {
+    "title": "SWOT 分析",
+    "children": [
+      {
+        "title": "内部因素",
+        "children": [
+          {
+            "title": "Strengths 优势",
+            "children": [
+              {
+                "title": "核心能力"
+              },
+              {
+                "title": "资源与资产"
+              },
+              {
+                "title": "独特卖点"
+              }
+            ]
+          },
+          {
+            "title": "Weaknesses 劣势",
+            "children": [
+              {
+                "title": "能力短板"
+              },
+              {
+                "title": "资源不足"
+              },
+              {
+                "title": "流程问题"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "外部因素",
+        "children": [
+          {
+            "title": "Opportunities 机会",
+            "children": [
+              {
+                "title": "市场趋势"
+              },
+              {
+                "title": "政策与技术变化"
+              },
+              {
+                "title": "未满足的需求"
+              }
+            ]
+          },
+          {
+            "title": "Threats 威胁",
+            "children": [
+              {
+                "title": "竞争对手"
+              },
+              {
+                "title": "经济环境变化"
+              },
+              {
+                "title": "法规风险"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "策略组合",
+        "children": [
+          {
+            "title": "SO 增长策略"
+          },
+          {
+            "title": "WO 扭转策略"
+          },
+          {
+            "title": "ST 多元化策略"
+          },
+          {
+            "title": "WT 防御策略"
+          }
+        ]
+      }
+    ]
+  },
+  "source": "原创整理(依据公开教材/大纲体系归纳)",
+  "license": "CC0-1.0"
+}

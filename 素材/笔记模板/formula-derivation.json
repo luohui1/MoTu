@@ -1,0 +1,119 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "formula-derivation",
+ "name": "公式推导",
+ "category": "理科",
+ "description": "条件、公式、逐步推导、适用范围、应用示例。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "公式",
+  "数学",
+  "推导"
+ ],
+ "paper": "grid-5mm",
+ "icon": "sigma",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "{{ask:公式名称|}}"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "推导每一步都写依据（定理、恒等式）。最后检验：量纲、特殊值。例:二次方程求根公式由配方法推出。",
+   "removable": true
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "结论"
+  },
+  {
+   "type": "math",
+   "latex": "x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}",
+   "display": true,
+   "placeholder": "例:写出最终公式"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "已知条件 / 前提"
+  },
+  {
+   "type": "list",
+   "style": "bullet",
+   "items": [
+    {
+     "text": ""
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "推导"
+  },
+  {
+   "type": "math",
+   "latex": "",
+   "display": true,
+   "placeholder": "第 1 步"
+  },
+  {
+   "type": "math",
+   "latex": "",
+   "display": true,
+   "placeholder": "第 2 步"
+  },
+  {
+   "type": "ink",
+   "height": 200,
+   "hint": "草稿推导区"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "适用范围 / 易错点"
+  },
+  {
+   "type": "list",
+   "style": "bullet",
+   "items": [
+    {
+     "text": ""
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "检验"
+  },
+  {
+   "type": "todo",
+   "items": [
+    {
+     "text": "量纲检验",
+     "checked": false
+    },
+    {
+     "text": "特殊值检验",
+     "checked": false
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "应用示例"
+  },
+  {
+   "type": "paragraph",
+   "text": ""
+  }
+ ]
+}

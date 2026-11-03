@@ -1,0 +1,83 @@
+{
+  "name": "头脑风暴",
+  "category": "通用",
+  "description": "发散与收敛的头脑风暴结构",
+  "layout": "logic-both",
+  "root": {
+    "title": "头脑风暴",
+    "children": [
+      {
+        "title": "明确议题",
+        "children": [
+          {
+            "title": "要解决的问题"
+          },
+          {
+            "title": "成功标准"
+          }
+        ]
+      },
+      {
+        "title": "规则",
+        "children": [
+          {
+            "title": "延迟评判"
+          },
+          {
+            "title": "数量优先"
+          },
+          {
+            "title": "鼓励疯狂想法"
+          },
+          {
+            "title": "组合与改进他人点子"
+          }
+        ]
+      },
+      {
+        "title": "发散",
+        "children": [
+          {
+            "title": "自由联想"
+          },
+          {
+            "title": "SCAMPER:替代/合并/调整/修改/他用/消除/重排"
+          },
+          {
+            "title": "换角度思考"
+          }
+        ]
+      },
+      {
+        "title": "收敛",
+        "children": [
+          {
+            "title": "归类相似想法"
+          },
+          {
+            "title": "投票筛选"
+          },
+          {
+            "title": "评估可行性"
+          }
+        ]
+      },
+      {
+        "title": "下一步",
+        "children": [
+          {
+            "title": "选定方案"
+          },
+          {
+            "title": "分配行动"
+          },
+          {
+            "title": "时间节点"
+          }
+        ]
+      }
+    ]
+  },
+  "source": "原创整理(依据公开教材/大纲体系归纳)",
+  "license": "CC0-1.0"
+}

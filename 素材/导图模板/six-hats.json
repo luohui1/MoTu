@@ -1,0 +1,79 @@
+{
+  "name": "六顶思考帽",
+  "category": "通用",
+  "description": "爱德华·德博诺的并行思考方法",
+  "layout": "logic-right",
+  "root": {
+    "title": "六顶思考帽",
+    "children": [
+      {
+        "title": "白帽:事实与数据",
+        "children": [
+          {
+            "title": "已知信息"
+          },
+          {
+            "title": "缺少信息"
+          }
+        ]
+      },
+      {
+        "title": "红帽:情感与直觉",
+        "children": [
+          {
+            "title": "感受"
+          },
+          {
+            "title": "不需要理由"
+          }
+        ]
+      },
+      {
+        "title": "黑帽:风险与谨慎",
+        "children": [
+          {
+            "title": "可能的问题"
+          },
+          {
+            "title": "潜在失败点"
+          }
+        ]
+      },
+      {
+        "title": "黄帽:价值与乐观",
+        "children": [
+          {
+            "title": "好处"
+          },
+          {
+            "title": "可行理由"
+          }
+        ]
+      },
+      {
+        "title": "绿帽:创意与可能",
+        "children": [
+          {
+            "title": "新点子"
+          },
+          {
+            "title": "替代方案"
+          }
+        ]
+      },
+      {
+        "title": "蓝帽:过程控制",
+        "children": [
+          {
+            "title": "议程管理"
+          },
+          {
+            "title": "总结结论"
+          }
+        ]
+      }
+    ]
+  },
+  "source": "原创整理(依据公开教材/大纲体系归纳)",
+  "license": "CC0-1.0"
+}

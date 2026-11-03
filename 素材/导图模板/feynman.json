@@ -1,0 +1,88 @@
+{
+  "name": "费曼学习法",
+  "category": "学习方法",
+  "description": "四步费曼技巧及其检查点",
+  "layout": "logic-right",
+  "root": {
+    "title": "费曼学习法",
+    "children": [
+      {
+        "title": "选择概念",
+        "children": [
+          {
+            "title": "确定要学的主题"
+          },
+          {
+            "title": "写在纸上"
+          }
+        ]
+      },
+      {
+        "title": "用简单语言讲解",
+        "children": [
+          {
+            "title": "假装教一个小学生"
+          },
+          {
+            "title": "不用术语"
+          },
+          {
+            "title": "用类比和例子"
+          }
+        ]
+      },
+      {
+        "title": "发现卡壳处",
+        "children": [
+          {
+            "title": "讲不清的地方"
+          },
+          {
+            "title": "逻辑断点"
+          },
+          {
+            "title": "术语依赖"
+          }
+        ]
+      },
+      {
+        "title": "回到资料",
+        "children": [
+          {
+            "title": "重读薄弱部分"
+          },
+          {
+            "title": "补充理解"
+          }
+        ]
+      },
+      {
+        "title": "简化与类比",
+        "children": [
+          {
+            "title": "精简表达"
+          },
+          {
+            "title": "建立概念联系"
+          }
+        ]
+      },
+      {
+        "title": "输出检验",
+        "children": [
+          {
+            "title": "讲给他人听"
+          },
+          {
+            "title": "写成笔记"
+          },
+          {
+            "title": "隔天复述"
+          }
+        ]
+      }
+    ]
+  },
+  "source": "原创整理(依据公开教材/大纲体系归纳)",
+  "license": "CC0-1.0"
+}

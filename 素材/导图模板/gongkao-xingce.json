@@ -1,0 +1,97 @@
+{
+  "name": "行测知识框架",
+  "category": "备考",
+  "description": "公务员考试行政职业能力测验五大模块",
+  "layout": "logic-right",
+  "root": {
+    "title": "行测",
+    "children": [
+      {
+        "title": "言语理解与表达",
+        "children": [
+          {
+            "title": "逻辑填空"
+          },
+          {
+            "title": "片段阅读"
+          },
+          {
+            "title": "语句排序"
+          }
+        ]
+      },
+      {
+        "title": "数量关系",
+        "children": [
+          {
+            "title": "数学运算",
+            "children": [
+              {
+                "title": "行程问题"
+              },
+              {
+                "title": "工程问题"
+              },
+              {
+                "title": "利润与浓度"
+              },
+              {
+                "title": "排列组合与概率"
+              }
+            ]
+          },
+          {
+            "title": "数字推理"
+          }
+        ]
+      },
+      {
+        "title": "判断推理",
+        "children": [
+          {
+            "title": "图形推理"
+          },
+          {
+            "title": "定义判断"
+          },
+          {
+            "title": "类比推理"
+          },
+          {
+            "title": "逻辑判断"
+          }
+        ]
+      },
+      {
+        "title": "资料分析",
+        "children": [
+          {
+            "title": "增长率与基期"
+          },
+          {
+            "title": "比重与倍数"
+          },
+          {
+            "title": "平均数"
+          }
+        ]
+      },
+      {
+        "title": "常识判断",
+        "children": [
+          {
+            "title": "政治、法律"
+          },
+          {
+            "title": "经济、科技"
+          },
+          {
+            "title": "人文、地理"
+          }
+        ]
+      }
+    ]
+  },
+  "source": "原创整理(依据公开教材/大纲体系归纳)",
+  "license": "CC0-1.0"
+}

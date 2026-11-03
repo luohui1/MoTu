@@ -1,0 +1,135 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "law-note",
+ "name": "法条笔记",
+ "category": "法考/公考",
+ "description": "条文 / 要件 / 效果 / 例外 / 真题，按法条整理。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "法考",
+  "民法",
+  "法条"
+ ],
+ "paper": "ruled-8mm",
+ "icon": "scale",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "{{ask:法律名称 + 条号|}}"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "每个重点法条一张。「要件」拆成可逐项判断的清单；「例外」务必写；真题至少挂 1 道。例:《民法典》第 577 条 违约责任。",
+   "removable": true
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "条文原文"
+  },
+  {
+   "type": "quote",
+   "text": "",
+   "cite": "《》第 条"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "构成要件"
+  },
+  {
+   "type": "list",
+   "style": "ordered",
+   "items": [
+    {
+     "text": ""
+    }
+   ],
+   "placeholder": "例:1 存在有效合同；2 一方不履行或履行不符约定；3 无免责事由"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "法律效果"
+  },
+  {
+   "type": "list",
+   "style": "bullet",
+   "items": [
+    {
+     "text": ""
+    }
+   ],
+   "placeholder": "例:继续履行、采取补救措施、赔偿损失"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "例外 / 抗辩"
+  },
+  {
+   "type": "list",
+   "style": "bullet",
+   "items": [
+    {
+     "text": ""
+    }
+   ],
+   "placeholder": "例:不可抗力（第 590 条）"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "易混淆条文"
+  },
+  {
+   "type": "table",
+   "header": [
+    "条文",
+    "区别点"
+   ],
+   "rows": [
+    [
+     "",
+     ""
+    ],
+    [
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "真题"
+  },
+  {
+   "type": "callout",
+   "kind": "example",
+   "title": "真题",
+   "text": "",
+   "children": [
+    {
+     "type": "paragraph",
+     "text": "",
+     "placeholder": "题干 → 考点 → 我的答案 → 正确答案"
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 3,
+   "text": "记忆口诀"
+  },
+  {
+   "type": "paragraph",
+   "text": ""
+  }
+ ]
+}

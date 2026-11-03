@@ -1,0 +1,136 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "accounting-journal",
+ "name": "会计分录练习",
+ "category": "财会/CPA",
+ "description": "业务描述 → 分录 → 对错与要点，附 T 型账户空间。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "会计",
+  "CPA",
+  "分录"
+ ],
+ "paper": "grid-5mm",
+ "icon": "calculator",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "分录练习 · {{ask:章节|}} · {{date}}"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "每题写：业务 → 自己的分录 → 参考答案对照 → 错因。金额单位统一，借贷必相等。例:购入原材料 10000 元，增值税 1300 元，款未付 → 借：原材料 10000 应交税费—进项税额 1300 贷：应付账款 11300。",
+   "removable": true
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "题目 1"
+  },
+  {
+   "type": "paragraph",
+   "text": "",
+   "placeholder": "业务描述"
+  },
+  {
+   "type": "table",
+   "header": [
+    "科目",
+    "借方",
+    "贷方"
+   ],
+   "rows": [
+    [
+     "",
+     "",
+     ""
+    ],
+    [
+     "",
+     "",
+     ""
+    ],
+    [
+     "",
+     "",
+     ""
+    ],
+    [
+     "",
+     "",
+     ""
+    ]
+   ],
+   "colWidths": [
+    0.5,
+    0.25,
+    0.25
+   ]
+  },
+  {
+   "type": "callout",
+   "kind": "key",
+   "title": "答案对照",
+   "text": "",
+   "children": [
+    {
+     "type": "paragraph",
+     "text": "",
+     "placeholder": "参考分录 + 我错在哪"
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "T 型账户"
+  },
+  {
+   "type": "ink",
+   "height": 220,
+   "hint": "手绘 T 型账户并记数"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "本章易错 / 易混"
+  },
+  {
+   "type": "list",
+   "style": "bullet",
+   "items": [
+    {
+     "text": ""
+    }
+   ],
+   "placeholder": "例:预收账款 vs 应收账款"
+  },
+  {
+   "type": "heading",
+   "level": 3,
+   "text": "检查清单"
+  },
+  {
+   "type": "todo",
+   "items": [
+    {
+     "text": "借贷合计相等",
+     "checked": false
+    },
+    {
+     "text": "科目名称完整",
+     "checked": false
+    },
+    {
+     "text": "增值税单独列示",
+     "checked": false
+    }
+   ]
+  }
+ ]
+}

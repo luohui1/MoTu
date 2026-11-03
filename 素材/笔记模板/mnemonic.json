@@ -1,0 +1,88 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "mnemonic",
+ "name": "口诀记忆",
+ "category": "知识管理",
+ "description": "把要点压缩为口诀 / 谐音 / 画面。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "口诀",
+  "记忆",
+  "背诵"
+ ],
+ "paper": "blank",
+ "icon": "brain",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "口诀 · {{ask:主题|}}"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "先列要点（≤7 项），再提取首字或造画面。例:五行相克「木土水火金」=「木头克土，水克火，火克金，金克木」。",
+   "removable": true
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "要点列表"
+  },
+  {
+   "type": "list",
+   "style": "ordered",
+   "items": [
+    {
+     "text": ""
+    }
+   ],
+   "placeholder": "原始要点，逐条"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "口诀 / 谐音 / 首字"
+  },
+  {
+   "type": "paragraph",
+   "text": "",
+   "placeholder": "例:取每项首字组成一句话"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "联想画面"
+  },
+  {
+   "type": "canvas",
+   "height": 220,
+   "hint": "画出一幅有故事的画面"
+  },
+  {
+   "type": "heading",
+   "level": 3,
+   "text": "自测日期"
+  },
+  {
+   "type": "todo",
+   "items": [
+    {
+     "text": "次日",
+     "checked": false
+    },
+    {
+     "text": "三天后",
+     "checked": false
+    },
+    {
+     "text": "一周后",
+     "checked": false
+    }
+   ]
+  }
+ ]
+}

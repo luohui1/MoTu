@@ -1,0 +1,89 @@
+{
+  "name": "周计划",
+  "category": "通用",
+  "description": "按周目标、每日安排与复盘组织一周",
+  "layout": "logic-right",
+  "root": {
+    "title": "本周计划",
+    "children": [
+      {
+        "title": "本周目标",
+        "children": [
+          {
+            "title": "最重要的 3 件事"
+          },
+          {
+            "title": "量化指标"
+          }
+        ]
+      },
+      {
+        "title": "每日安排",
+        "children": [
+          {
+            "title": "周一"
+          },
+          {
+            "title": "周二"
+          },
+          {
+            "title": "周三"
+          },
+          {
+            "title": "周四"
+          },
+          {
+            "title": "周五"
+          },
+          {
+            "title": "周六"
+          },
+          {
+            "title": "周日"
+          }
+        ]
+      },
+      {
+        "title": "固定事项",
+        "children": [
+          {
+            "title": "课程/会议"
+          },
+          {
+            "title": "运动"
+          },
+          {
+            "title": "复习打卡"
+          }
+        ]
+      },
+      {
+        "title": "缓冲",
+        "children": [
+          {
+            "title": "预留机动时间"
+          }
+        ]
+      },
+      {
+        "title": "周末复盘",
+        "children": [
+          {
+            "title": "完成情况"
+          },
+          {
+            "title": "做得好的"
+          },
+          {
+            "title": "需改进的"
+          },
+          {
+            "title": "下周调整"
+          }
+        ]
+      }
+    ]
+  },
+  "source": "原创整理(依据公开教材/大纲体系归纳)",
+  "license": "CC0-1.0"
+}

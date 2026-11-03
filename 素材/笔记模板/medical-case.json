@@ -1,0 +1,165 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "medical-case",
+ "name": "医学病例笔记",
+ "category": "医学",
+ "description": "SOAP 结构：主诉、病史、检查、诊断与鉴别、处理、思考。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "医学",
+  "病例",
+  "临床"
+ ],
+ "paper": "ruled-7mm",
+ "icon": "heart-pulse",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "病例 · {{ask:疾病/主诉|}}"
+  },
+  {
+   "type": "callout",
+   "kind": "warning",
+   "title": "隐私提醒",
+   "text": "笔记中不要记录真实姓名、身份证号、床号等可识别信息。"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "按 SOAP 记：S 主观（主诉、现病史）→ O 客观（体征、检查）→ A 评估（诊断、鉴别）→ P 计划（治疗）。例:主诉=「反复上腹痛 3 个月」。",
+   "removable": true
+  },
+  {
+   "type": "table",
+   "header": [
+    "项目",
+    "内容"
+   ],
+   "rows": [
+    [
+     "性别 / 年龄",
+     ""
+    ],
+    [
+     "科室",
+     ""
+    ],
+    [
+     "日期",
+     "{{date}}"
+    ]
+   ],
+   "colWidths": [
+    0.3,
+    0.7
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "S · 主诉与现病史"
+  },
+  {
+   "type": "paragraph",
+   "text": "",
+   "placeholder": "起病、性质、诱因、伴随症状"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "既往史 / 个人史 / 家族史"
+  },
+  {
+   "type": "paragraph",
+   "text": ""
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "O · 体格检查与辅助检查"
+  },
+  {
+   "type": "table",
+   "header": [
+    "检查",
+    "结果",
+    "参考范围",
+    "意义"
+   ],
+   "rows": [
+    [
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "",
+     "",
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "A · 诊断与鉴别诊断"
+  },
+  {
+   "type": "list",
+   "style": "ordered",
+   "items": [
+    {
+     "text": ""
+    }
+   ],
+   "placeholder": "初步诊断 → 依据；鉴别 → 排除理由"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "P · 治疗计划"
+  },
+  {
+   "type": "list",
+   "style": "bullet",
+   "items": [
+    {
+     "text": ""
+    }
+   ]
+  },
+  {
+   "type": "callout",
+   "kind": "question",
+   "title": "我的思考 / 带教老师点评",
+   "text": ""
+  },
+  {
+   "type": "heading",
+   "level": 3,
+   "text": "知识点链接"
+  },
+  {
+   "type": "list",
+   "style": "bullet",
+   "items": [
+    {
+     "text": ""
+    }
+   ],
+   "placeholder": "例:消化性溃疡的并发症"
+  }
+ ]
+}

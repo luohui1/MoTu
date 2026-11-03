@@ -1,0 +1,128 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "daily-plan",
+ "name": "每日计划",
+ "category": "计划与复盘",
+ "description": "时间块 + 三件要事 + 待办 + 晚间复盘。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "每日",
+  "计划",
+  "时间块"
+ ],
+ "paper": "ruled-8mm",
+ "icon": "calendar",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "{{date}} {{weekday}}"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "早上写 3 件要事，按时间块安排；晚上只回答 3 个复盘问题。例:08:00–10:00 专业课 / 10:15–11:30 英语阅读。",
+   "removable": true
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "今日三件要事"
+  },
+  {
+   "type": "list",
+   "style": "ordered",
+   "items": [
+    {
+     "text": ""
+    }
+   ],
+   "placeholder": "最重要的放第一"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "时间块"
+  },
+  {
+   "type": "table",
+   "header": [
+    "时间",
+    "任务",
+    "完成"
+   ],
+   "rows": [
+    [
+     "06:00–08:00",
+     "",
+     "□"
+    ],
+    [
+     "08:00–12:00",
+     "",
+     "□"
+    ],
+    [
+     "14:00–18:00",
+     "",
+     "□"
+    ],
+    [
+     "19:00–22:00",
+     "",
+     "□"
+    ]
+   ],
+   "colWidths": [
+    0.25,
+    0.6,
+    0.15
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "其他待办"
+  },
+  {
+   "type": "todo",
+   "items": [
+    {
+     "text": "",
+     "checked": false
+    },
+    {
+     "text": "",
+     "checked": false
+    },
+    {
+     "text": "",
+     "checked": false
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "晚间复盘"
+  },
+  {
+   "type": "list",
+   "style": "bullet",
+   "items": [
+    {
+     "text": "今天最大的收获："
+    },
+    {
+     "text": "没完成的原因："
+    },
+    {
+     "text": "明天先做："
+    }
+   ]
+  }
+ ]
+}

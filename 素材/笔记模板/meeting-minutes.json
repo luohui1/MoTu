@@ -1,0 +1,122 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "meeting-minutes",
+ "name": "会议纪要",
+ "category": "工作",
+ "description": "议题、结论、待办（负责人 + 截止日）。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "会议",
+  "纪要",
+  "待办"
+ ],
+ "paper": "blank",
+ "icon": "users",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "{{ask:会议主题|}}"
+  },
+  {
+   "type": "table",
+   "header": [
+    "时间",
+    "地点",
+    "主持",
+    "记录"
+   ],
+   "rows": [
+    [
+     "{{date}} {{time}}",
+     "",
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "会中只记决定和待办，不抄发言。待办格式「谁 · 做什么 · 何时」。例:小王 · 整理需求文档 · 周五前。",
+   "removable": true
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "参会人"
+  },
+  {
+   "type": "paragraph",
+   "text": ""
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "议程与讨论要点"
+  },
+  {
+   "type": "list",
+   "style": "bullet",
+   "items": [
+    {
+     "text": ""
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "决议"
+  },
+  {
+   "type": "list",
+   "style": "ordered",
+   "items": [
+    {
+     "text": ""
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "待办事项"
+  },
+  {
+   "type": "table",
+   "header": [
+    "事项",
+    "负责人",
+    "截止日",
+    "状态"
+   ],
+   "rows": [
+    [
+     "",
+     "",
+     "",
+     "□"
+    ],
+    [
+     "",
+     "",
+     "",
+     "□"
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "下次会议"
+  },
+  {
+   "type": "paragraph",
+   "text": ""
+  }
+ ]
+}

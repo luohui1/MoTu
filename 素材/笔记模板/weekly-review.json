@@ -1,0 +1,143 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "weekly-review",
+ "name": "周复盘",
+ "category": "计划与复盘",
+ "description": "回顾目标、数据、做得好/不好、下周三件事。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "周复盘",
+  "复盘",
+  "计划"
+ ],
+ "paper": "ruled-8mm",
+ "icon": "calendar-days",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "{{week}} 周复盘"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "每周日花 15 分钟。先看数据再写感受；「下周三件事」不要多于 3 件。例:学习时长 28h/目标 30h；做得好=按时完成专业课第 2 轮。",
+   "removable": true
+  },
+  {
+   "type": "table",
+   "header": [
+    "指标",
+    "目标",
+    "实际",
+    "备注"
+   ],
+   "rows": [
+    [
+     "学习时长",
+     "",
+     "",
+     ""
+    ],
+    [
+     "刷题量",
+     "",
+     "",
+     ""
+    ],
+    [
+     "睡眠均值",
+     "",
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "本周完成"
+  },
+  {
+   "type": "todo",
+   "items": [
+    {
+     "text": "",
+     "checked": false
+    },
+    {
+     "text": "",
+     "checked": false
+    },
+    {
+     "text": "",
+     "checked": false
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "做得好 / 值得保持"
+  },
+  {
+   "type": "list",
+   "style": "bullet",
+   "items": [
+    {
+     "text": ""
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "做得不好 / 原因"
+  },
+  {
+   "type": "list",
+   "style": "bullet",
+   "items": [
+    {
+     "text": ""
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "教训与调整"
+  },
+  {
+   "type": "paragraph",
+   "text": "",
+   "placeholder": "例:晚上刷手机导致 23:30 才睡 → 22:30 手机放客厅"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "下周三件最重要的事"
+  },
+  {
+   "type": "list",
+   "style": "ordered",
+   "items": [
+    {
+     "text": ""
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 3,
+   "text": "本周心情 / 一句话"
+  },
+  {
+   "type": "paragraph",
+   "text": ""
+  }
+ ]
+}

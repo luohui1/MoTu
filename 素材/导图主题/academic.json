@@ -1,0 +1,264 @@
+{
+  "id": "academic",
+  "name": "学术",
+  "description": "衬线字体 + 灰蓝色调,小圆角,连线为折线,适合论文和文献整理",
+  "font": {
+    "family": [
+      "Source Han Serif SC",
+      "Noto Serif SC",
+      "SimSun",
+      "Times New Roman",
+      "serif"
+    ],
+    "mono": [
+      "JetBrains Mono",
+      "Consolas",
+      "monospace"
+    ],
+    "scale": 1.0
+  },
+  "variants": {
+    "light": {
+      "canvas": {
+        "background": "#FAFAF8",
+        "pattern": "none",
+        "patternColor": "#E8E8E3",
+        "patternGap": 24
+      },
+      "root": {
+        "fill": "#3F5671",
+        "text": "#FFFFFF",
+        "stroke": null,
+        "strokeWidth": 0,
+        "radius": 6,
+        "fontSize": 20,
+        "fontWeight": 700,
+        "accentBar": 0,
+        "paddingX": 18,
+        "paddingY": 10,
+        "minHeight": 44
+      },
+      "level1": {
+        "fill": "#FFFFFF",
+        "text": "#1E293B",
+        "stroke": "branch",
+        "strokeWidth": 1.2,
+        "radius": 6,
+        "fontSize": 16,
+        "fontWeight": 700,
+        "accentBar": 0,
+        "paddingX": 14,
+        "paddingY": 10,
+        "minHeight": 36
+      },
+      "level2": {
+        "fill": "transparent",
+        "text": "#1E293B",
+        "stroke": "branch",
+        "strokeWidth": 0,
+        "radius": 4,
+        "fontSize": 14,
+        "fontWeight": 400,
+        "accentBar": 0,
+        "paddingX": 10,
+        "paddingY": 6,
+        "minHeight": 28
+      },
+      "level3": {
+        "fill": "transparent",
+        "text": "#475569",
+        "stroke": null,
+        "strokeWidth": 0,
+        "radius": 4,
+        "fontSize": 14,
+        "fontWeight": 400,
+        "accentBar": 0,
+        "paddingX": 10,
+        "paddingY": 6,
+        "minHeight": 28
+      },
+      "edge": {
+        "style": "elbow",
+        "width": {
+          "rootToLevel1": 2,
+          "level1": 1.5,
+          "deeper": 1
+        },
+        "color": "branch",
+        "opacity": 0.9
+      },
+      "branchColors": {
+        "rose": "#4F6D8F",
+        "amber": "#6B7F99",
+        "lemon": "#7A8E7E",
+        "mint": "#8A7B6A",
+        "teal": "#5E7F86",
+        "sky": "#7C6F8F",
+        "violet": "#8F6F6F",
+        "pink": "#6F7F6A"
+      },
+      "branchSoftColors": {
+        "rose": "#E9EEF4",
+        "amber": "#EDF0F4",
+        "lemon": "#EDF2EE",
+        "mint": "#F1ECE6",
+        "teal": "#E8F0F2",
+        "sky": "#EEEBF3",
+        "violet": "#F3EBEB",
+        "pink": "#EEF1EA"
+      },
+      "relation": {
+        "color": "#8794A3",
+        "width": 1.2,
+        "dash": [
+          4,
+          3
+        ],
+        "arrow": "end",
+        "labelFill": "#FFFFFF",
+        "labelText": "#475569",
+        "labelRadius": 999
+      },
+      "summary": {
+        "shape": "bracket",
+        "stroke": "#8794A3",
+        "width": 1.2,
+        "labelFill": "#EEF1F5",
+        "labelText": "#334155",
+        "labelRadius": 10
+      },
+      "selection": {
+        "stroke": "#3F5671",
+        "strokeWidth": 2,
+        "glow": "rgba(63,86,113,0.25)"
+      },
+      "text": {
+        "primary": "#1E293B",
+        "secondary": "#475569",
+        "tertiary": "#8794A3"
+      }
+    },
+    "dark": {
+      "canvas": {
+        "background": "#171B22",
+        "pattern": "none",
+        "patternColor": "#222833",
+        "patternGap": 24
+      },
+      "root": {
+        "fill": "#9DB4CE",
+        "text": "#10141B",
+        "stroke": null,
+        "strokeWidth": 0,
+        "radius": 6,
+        "fontSize": 20,
+        "fontWeight": 700,
+        "accentBar": 0,
+        "paddingX": 18,
+        "paddingY": 10,
+        "minHeight": 44
+      },
+      "level1": {
+        "fill": "#1E242E",
+        "text": "#E5EAF1",
+        "stroke": "branch",
+        "strokeWidth": 1.2,
+        "radius": 6,
+        "fontSize": 16,
+        "fontWeight": 700,
+        "accentBar": 0,
+        "paddingX": 14,
+        "paddingY": 10,
+        "minHeight": 36
+      },
+      "level2": {
+        "fill": "transparent",
+        "text": "#D5DBE5",
+        "stroke": "branch",
+        "strokeWidth": 0,
+        "radius": 4,
+        "fontSize": 14,
+        "fontWeight": 400,
+        "accentBar": 0,
+        "paddingX": 10,
+        "paddingY": 6,
+        "minHeight": 28
+      },
+      "level3": {
+        "fill": "transparent",
+        "text": "#A9B3C2",
+        "stroke": null,
+        "strokeWidth": 0,
+        "radius": 4,
+        "fontSize": 14,
+        "fontWeight": 400,
+        "accentBar": 0,
+        "paddingX": 10,
+        "paddingY": 6,
+        "minHeight": 28
+      },
+      "edge": {
+        "style": "elbow",
+        "width": {
+          "rootToLevel1": 2,
+          "level1": 1.5,
+          "deeper": 1
+        },
+        "color": "branch",
+        "opacity": 0.9
+      },
+      "branchColors": {
+        "rose": "#8DA9C8",
+        "amber": "#9FB0C6",
+        "lemon": "#A3B8A6",
+        "mint": "#BBA996",
+        "teal": "#8DB0B6",
+        "sky": "#AA9DBC",
+        "violet": "#BC9A9A",
+        "pink": "#A0B09A"
+      },
+      "branchSoftColors": {
+        "rose": "#1F2A38",
+        "amber": "#242B35",
+        "lemon": "#222C25",
+        "mint": "#2D2822",
+        "teal": "#1F2C2F",
+        "sky": "#2A2634",
+        "violet": "#2F2424",
+        "pink": "#262C22"
+      },
+      "relation": {
+        "color": "#667385",
+        "width": 1.2,
+        "dash": [
+          4,
+          3
+        ],
+        "arrow": "end",
+        "labelFill": "#1E242E",
+        "labelText": "#A9B3C2",
+        "labelRadius": 999
+      },
+      "summary": {
+        "shape": "bracket",
+        "stroke": "#667385",
+        "width": 1.2,
+        "labelFill": "#252C38",
+        "labelText": "#D5DBE5",
+        "labelRadius": 10
+      },
+      "selection": {
+        "stroke": "#9DB4CE",
+        "strokeWidth": 2,
+        "glow": "rgba(157,180,206,0.30)"
+      },
+      "text": {
+        "primary": "#E5EAF1",
+        "secondary": "#A9B3C2",
+        "tertiary": "#667385"
+      }
+    }
+  },
+  "source": "原创;配色基于项目 文档/02-设计规范.md 2.1 节 token",
+  "license": "CC0-1.0"
+}

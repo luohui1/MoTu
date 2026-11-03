@@ -1,0 +1,128 @@
+{
+  "name": "生理学系统总览",
+  "category": "备考",
+  "description": "生理学各章核心内容与稳态主线",
+  "layout": "logic-right",
+  "root": {
+    "title": "生理学",
+    "note": "主线:稳态与调节",
+    "children": [
+      {
+        "title": "绪论",
+        "children": [
+          {
+            "title": "内环境与稳态"
+          },
+          {
+            "title": "反馈调节"
+          }
+        ]
+      },
+      {
+        "title": "细胞的基本功能",
+        "children": [
+          {
+            "title": "跨膜物质转运"
+          },
+          {
+            "title": "静息电位与动作电位"
+          }
+        ]
+      },
+      {
+        "title": "血液",
+        "children": [
+          {
+            "title": "血细胞"
+          },
+          {
+            "title": "生理性止血"
+          }
+        ]
+      },
+      {
+        "title": "血液循环",
+        "children": [
+          {
+            "title": "心脏生理"
+          },
+          {
+            "title": "血管生理"
+          },
+          {
+            "title": "心血管活动调节"
+          }
+        ]
+      },
+      {
+        "title": "呼吸",
+        "children": [
+          {
+            "title": "肺通气"
+          },
+          {
+            "title": "气体交换与运输"
+          },
+          {
+            "title": "呼吸运动调节"
+          }
+        ]
+      },
+      {
+        "title": "消化与吸收",
+        "children": [
+          {
+            "title": "消化液分泌"
+          },
+          {
+            "title": "胃肠运动"
+          }
+        ]
+      },
+      {
+        "title": "能量代谢与体温"
+      },
+      {
+        "title": "肾的排泄",
+        "children": [
+          {
+            "title": "尿生成"
+          },
+          {
+            "title": "尿浓缩与稀释"
+          }
+        ]
+      },
+      {
+        "title": "感觉器官"
+      },
+      {
+        "title": "神经系统",
+        "children": [
+          {
+            "title": "突触传递"
+          },
+          {
+            "title": "感觉与运动调节"
+          }
+        ]
+      },
+      {
+        "title": "内分泌",
+        "children": [
+          {
+            "title": "激素作用机制"
+          },
+          {
+            "title": "下丘脑—垂体轴"
+          }
+        ]
+      },
+      {
+        "title": "生殖"
+      }
+    ]
+  },
+  "source": "原创整理(依据公开教材/大纲体系归纳)",
+  "license": "CC0-1.0"
+}

@@ -1,0 +1,103 @@
+{
+  "name": "开题报告框架",
+  "category": "学术",
+  "description": "学位论文开题报告的标准章节",
+  "layout": "logic-right",
+  "root": {
+    "title": "开题报告",
+    "children": [
+      {
+        "title": "选题",
+        "children": [
+          {
+            "title": "题目"
+          },
+          {
+            "title": "选题背景"
+          },
+          {
+            "title": "研究意义",
+            "children": [
+              {
+                "title": "理论意义"
+              },
+              {
+                "title": "实践意义"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "文献综述",
+        "children": [
+          {
+            "title": "国内研究现状"
+          },
+          {
+            "title": "国外研究现状"
+          },
+          {
+            "title": "研究述评"
+          }
+        ]
+      },
+      {
+        "title": "研究内容",
+        "children": [
+          {
+            "title": "研究目标"
+          },
+          {
+            "title": "研究内容"
+          },
+          {
+            "title": "拟解决的关键问题"
+          }
+        ]
+      },
+      {
+        "title": "研究方案",
+        "children": [
+          {
+            "title": "研究方法"
+          },
+          {
+            "title": "技术路线"
+          },
+          {
+            "title": "数据来源"
+          }
+        ]
+      },
+      {
+        "title": "创新点"
+      },
+      {
+        "title": "进度安排",
+        "children": [
+          {
+            "title": "文献阶段"
+          },
+          {
+            "title": "研究阶段"
+          },
+          {
+            "title": "写作阶段"
+          },
+          {
+            "title": "答辩阶段"
+          }
+        ]
+      },
+      {
+        "title": "预期成果"
+      },
+      {
+        "title": "参考文献"
+      }
+    ]
+  },
+  "source": "原创整理(依据公开教材/大纲体系归纳)",
+  "license": "CC0-1.0"
+}

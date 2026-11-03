@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="210mm" height="20mm" viewBox="0 0 210 20" fill="none">
+<g stroke="#364163" stroke-width="0.2" stroke-linecap="butt">
+<path d="M0 3H210M0 15H210"/>
+</g>
+<g stroke="#273049" stroke-width="0.2" stroke-linecap="butt" stroke-dasharray="1.2 0.8">
+<path d="M0 7H210"/>
+</g>
+<g stroke="#364163" stroke-width="0.2" stroke-linecap="butt">
+<path d="M0 11H210"/>
+</g>
+</svg>

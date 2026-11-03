@@ -1,0 +1,83 @@
+{
+  "name": "错题本整理法",
+  "category": "学习方法",
+  "description": "考试备考中错题的记录与复盘",
+  "layout": "logic-right",
+  "root": {
+    "title": "错题本",
+    "children": [
+      {
+        "title": "记录内容",
+        "children": [
+          {
+            "title": "原题"
+          },
+          {
+            "title": "我的答案"
+          },
+          {
+            "title": "正确答案"
+          },
+          {
+            "title": "考点"
+          }
+        ]
+      },
+      {
+        "title": "错因归类",
+        "children": [
+          {
+            "title": "概念不清"
+          },
+          {
+            "title": "粗心"
+          },
+          {
+            "title": "方法不会"
+          },
+          {
+            "title": "时间不够"
+          }
+        ]
+      },
+      {
+        "title": "订正",
+        "children": [
+          {
+            "title": "写出正确思路"
+          },
+          {
+            "title": "总结同类题套路"
+          }
+        ]
+      },
+      {
+        "title": "复习",
+        "children": [
+          {
+            "title": "按艾宾浩斯节奏重做"
+          },
+          {
+            "title": "标记掌握程度"
+          }
+        ]
+      },
+      {
+        "title": "工具",
+        "children": [
+          {
+            "title": "纸质本"
+          },
+          {
+            "title": "电子笔记"
+          },
+          {
+            "title": "按科目分章节"
+          }
+        ]
+      }
+    ]
+  },
+  "source": "原创整理(依据公开教材/大纲体系归纳)",
+  "license": "CC0-1.0"
+}

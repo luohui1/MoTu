@@ -1,0 +1,87 @@
+{
+  "name": "毕业答辩准备",
+  "category": "学术",
+  "description": "答辩前的材料、陈述与问答准备",
+  "layout": "logic-right",
+  "root": {
+    "title": "毕业答辩准备",
+    "children": [
+      {
+        "title": "材料准备",
+        "children": [
+          {
+            "title": "论文终稿"
+          },
+          {
+            "title": "PPT"
+          },
+          {
+            "title": "演讲稿"
+          }
+        ]
+      },
+      {
+        "title": "陈述结构",
+        "note": "约 10-15 分钟",
+        "children": [
+          {
+            "title": "研究背景与意义"
+          },
+          {
+            "title": "研究方法"
+          },
+          {
+            "title": "主要结果"
+          },
+          {
+            "title": "结论与创新"
+          }
+        ]
+      },
+      {
+        "title": "常见提问",
+        "children": [
+          {
+            "title": "为什么选这个题目"
+          },
+          {
+            "title": "创新点是什么"
+          },
+          {
+            "title": "方法为何合理"
+          },
+          {
+            "title": "局限与改进"
+          }
+        ]
+      },
+      {
+        "title": "现场事项",
+        "children": [
+          {
+            "title": "时间控制"
+          },
+          {
+            "title": "着装与礼仪"
+          },
+          {
+            "title": "设备检查"
+          }
+        ]
+      },
+      {
+        "title": "答辩后",
+        "children": [
+          {
+            "title": "按意见修改"
+          },
+          {
+            "title": "提交终稿"
+          }
+        ]
+      }
+    ]
+  },
+  "source": "原创整理(依据公开教材/大纲体系归纳)",
+  "license": "CC0-1.0"
+}

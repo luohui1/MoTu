@@ -1,0 +1,83 @@
+{
+  "name": "鱼骨图(因果分析)",
+  "category": "通用",
+  "description": "石川图:从人机料法环测分析问题原因",
+  "layout": "fishbone",
+  "root": {
+    "title": "问题:结果不理想",
+    "note": "把具体问题写在鱼头",
+    "children": [
+      {
+        "title": "人员",
+        "children": [
+          {
+            "title": "技能不足"
+          },
+          {
+            "title": "沟通不畅"
+          },
+          {
+            "title": "积极性低"
+          }
+        ]
+      },
+      {
+        "title": "方法",
+        "children": [
+          {
+            "title": "流程不合理"
+          },
+          {
+            "title": "缺少标准"
+          }
+        ]
+      },
+      {
+        "title": "设备",
+        "children": [
+          {
+            "title": "工具落后"
+          },
+          {
+            "title": "维护不足"
+          }
+        ]
+      },
+      {
+        "title": "材料",
+        "children": [
+          {
+            "title": "质量不稳"
+          },
+          {
+            "title": "供应延迟"
+          }
+        ]
+      },
+      {
+        "title": "环境",
+        "children": [
+          {
+            "title": "干扰多"
+          },
+          {
+            "title": "场地与氛围"
+          }
+        ]
+      },
+      {
+        "title": "测量",
+        "children": [
+          {
+            "title": "指标不清"
+          },
+          {
+            "title": "数据不准"
+          }
+        ]
+      }
+    ]
+  },
+  "source": "原创整理(依据公开教材/大纲体系归纳)",
+  "license": "CC0-1.0"
+}

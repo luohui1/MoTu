@@ -1,0 +1,92 @@
+{
+  "name": "申论答题框架",
+  "category": "备考",
+  "description": "申论各题型的思路与要点",
+  "layout": "logic-right",
+  "root": {
+    "title": "申论",
+    "note": "以材料为依据",
+    "children": [
+      {
+        "title": "归纳概括题",
+        "children": [
+          {
+            "title": "找关键词"
+          },
+          {
+            "title": "分层分点"
+          },
+          {
+            "title": "合并同类项"
+          }
+        ]
+      },
+      {
+        "title": "提出对策题",
+        "children": [
+          {
+            "title": "问题导向"
+          },
+          {
+            "title": "对策与原因对应"
+          },
+          {
+            "title": "可操作性"
+          }
+        ]
+      },
+      {
+        "title": "综合分析题",
+        "children": [
+          {
+            "title": "解释词句含义"
+          },
+          {
+            "title": "评价观点"
+          },
+          {
+            "title": "阐述意义"
+          }
+        ]
+      },
+      {
+        "title": "公文写作题",
+        "children": [
+          {
+            "title": "格式"
+          },
+          {
+            "title": "对象与目的"
+          }
+        ]
+      },
+      {
+        "title": "文章写作题",
+        "children": [
+          {
+            "title": "审题立意"
+          },
+          {
+            "title": "结构:总分总",
+            "children": [
+              {
+                "title": "开头:提出论点"
+              },
+              {
+                "title": "主体:分论点论证"
+              },
+              {
+                "title": "结尾:升华呼应"
+              }
+            ]
+          },
+          {
+            "title": "语言规范"
+          }
+        ]
+      }
+    ]
+  },
+  "source": "原创整理(依据公开教材/大纲体系归纳)",
+  "license": "CC0-1.0"
+}

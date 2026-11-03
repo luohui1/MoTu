@@ -1,0 +1,106 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "math-problem",
+ "name": "数学解题笔记",
+ "category": "理科",
+ "description": "题意、思路、解答、关键技巧。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "数学",
+  "解题",
+  "考研数学"
+ ],
+ "paper": "grid-5mm",
+ "icon": "pi",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "解题 · {{ask:题目来源|}}"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "先写「已知 / 求」，再写思路，最后写解答。解完回答「这题的关键一步」。例:关键=构造辅助函数 F(x)=f(x)-x。",
+   "removable": true
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "题目"
+  },
+  {
+   "type": "paragraph",
+   "text": ""
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "已知 / 求"
+  },
+  {
+   "type": "table",
+   "header": [
+    "已知",
+    "求"
+   ],
+   "rows": [
+    [
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "思路"
+  },
+  {
+   "type": "list",
+   "style": "bullet",
+   "items": [
+    {
+     "text": ""
+    }
+   ],
+   "placeholder": "例:看到连续 + 区间 → 介值定理"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "解答"
+  },
+  {
+   "type": "ink",
+   "height": 260,
+   "hint": "手写解答"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "关键一步与技巧"
+  },
+  {
+   "type": "paragraph",
+   "text": ""
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "同类题"
+  },
+  {
+   "type": "todo",
+   "items": [
+    {
+     "text": "",
+     "checked": false
+    }
+   ]
+  }
+ ]
+}

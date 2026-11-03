@@ -1,0 +1,80 @@
+{
+  "name": "读书笔记",
+  "category": "通用",
+  "description": "一本书的结构化笔记框架",
+  "layout": "logic-right",
+  "root": {
+    "title": "读书笔记",
+    "children": [
+      {
+        "title": "书籍信息",
+        "children": [
+          {
+            "title": "书名与作者"
+          },
+          {
+            "title": "出版年份"
+          },
+          {
+            "title": "阅读日期"
+          }
+        ]
+      },
+      {
+        "title": "内容概览",
+        "children": [
+          {
+            "title": "核心观点"
+          },
+          {
+            "title": "章节结构"
+          },
+          {
+            "title": "作者论证逻辑"
+          }
+        ]
+      },
+      {
+        "title": "精彩摘录",
+        "children": [
+          {
+            "title": "金句"
+          },
+          {
+            "title": "数据与案例"
+          }
+        ]
+      },
+      {
+        "title": "我的思考",
+        "children": [
+          {
+            "title": "认同之处"
+          },
+          {
+            "title": "质疑之处"
+          },
+          {
+            "title": "与已有知识的联系"
+          }
+        ]
+      },
+      {
+        "title": "行动清单",
+        "children": [
+          {
+            "title": "可以立刻做的事"
+          },
+          {
+            "title": "需要进一步阅读"
+          }
+        ]
+      },
+      {
+        "title": "评分与推荐"
+      }
+    ]
+  },
+  "source": "原创整理(依据公开教材/大纲体系归纳)",
+  "license": "CC0-1.0"
+}

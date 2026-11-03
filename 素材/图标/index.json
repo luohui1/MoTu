@@ -1,0 +1,1248 @@
+[
+ {
+  "id": "file",
+  "file": "svg/file.svg",
+  "usage": "文件：通用文件",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "file-plus",
+  "file": "svg/file-plus.svg",
+  "usage": "新建文件：新建笔记/文档",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "file-text",
+  "file": "svg/file-text.svg",
+  "usage": "文本笔记：富文本笔记类型",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "file-down",
+  "file": "svg/file-down.svg",
+  "usage": "导出文件：导出",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "file-up",
+  "file": "svg/file-up.svg",
+  "usage": "导入文件：导入",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "files",
+  "file": "svg/files.svg",
+  "usage": "多文件：复制/文档列表",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "folder",
+  "file": "svg/folder.svg",
+  "usage": "文件夹：笔记本/文件夹",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "folder-open",
+  "file": "svg/folder-open.svg",
+  "usage": "打开文件夹：展开文件夹",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "folder-plus",
+  "file": "svg/folder-plus.svg",
+  "usage": "新建文件夹：新建文件夹",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "archive",
+  "file": "svg/archive.svg",
+  "usage": "归档：归档笔记",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "inbox",
+  "file": "svg/inbox.svg",
+  "usage": "收集箱：快速收集",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "book-open",
+  "file": "svg/book-open.svg",
+  "usage": "书本：阅读/学习集",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "book-bookmark",
+  "file": "svg/book-bookmark.svg",
+  "usage": "书签书：摘录/收藏",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "bookmark",
+  "file": "svg/bookmark.svg",
+  "usage": "书签：书签",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "notebook",
+  "file": "svg/notebook.svg",
+  "usage": "笔记本：笔记本",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "notebook-pen",
+  "file": "svg/notebook-pen.svg",
+  "usage": "写笔记：编辑笔记",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "network",
+  "file": "svg/network.svg",
+  "usage": "导图：思维导图(层级)",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "git-fork",
+  "file": "svg/git-fork.svg",
+  "usage": "分支：导图分支",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "workflow",
+  "file": "svg/workflow.svg",
+  "usage": "流程：流程/关系",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "waypoints",
+  "file": "svg/waypoints.svg",
+  "usage": "关系网：关系线/概念图",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "share-2",
+  "file": "svg/share-2.svg",
+  "usage": "节点分享：关系/分享",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "pen",
+  "file": "svg/pen.svg",
+  "usage": "笔：钢笔工具",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "pen-line",
+  "file": "svg/pen-line.svg",
+  "usage": "写字：手写笔记",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "pencil",
+  "file": "svg/pencil.svg",
+  "usage": "铅笔：铅笔工具",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "pen-tool",
+  "file": "svg/pen-tool.svg",
+  "usage": "矢量笔：钢笔/贝塞尔",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "highlighter",
+  "file": "svg/highlighter.svg",
+  "usage": "荧光笔：荧光笔",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "brush",
+  "file": "svg/brush.svg",
+  "usage": "笔刷：笔刷",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "eraser",
+  "file": "svg/eraser.svg",
+  "usage": "橡皮：橡皮擦",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "lasso",
+  "file": "svg/lasso.svg",
+  "usage": "套索：套索选择",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "lasso-select",
+  "file": "svg/lasso-select.svg",
+  "usage": "套索选择：套索选取",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "mouse-pointer-2",
+  "file": "svg/mouse-pointer-2.svg",
+  "usage": "选择：选择工具",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "hand",
+  "file": "svg/hand.svg",
+  "usage": "抓手：平移画布",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "move",
+  "file": "svg/move.svg",
+  "usage": "移动：移动",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "undo-2",
+  "file": "svg/undo-2.svg",
+  "usage": "撤销：撤销",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "redo-2",
+  "file": "svg/redo-2.svg",
+  "usage": "重做：重做",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "search",
+  "file": "svg/search.svg",
+  "usage": "搜索：全局搜索",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "funnel",
+  "file": "svg/funnel.svg",
+  "usage": "筛选：筛选",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "tag",
+  "file": "svg/tag.svg",
+  "usage": "标签：标签",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "tags",
+  "file": "svg/tags.svg",
+  "usage": "多标签：标签管理",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "hash",
+  "file": "svg/hash.svg",
+  "usage": "话题标签：#标签",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "repeat",
+  "file": "svg/repeat.svg",
+  "usage": "复习：间隔复习",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "brain",
+  "file": "svg/brain.svg",
+  "usage": "记忆：记忆/复习",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "graduation-cap",
+  "file": "svg/graduation-cap.svg",
+  "usage": "学习：学习集",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "layers",
+  "file": "svg/layers.svg",
+  "usage": "卡片堆：闪卡/图层",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "rotate-ccw",
+  "file": "svg/rotate-ccw.svg",
+  "usage": "翻转卡：闪卡翻面",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "settings",
+  "file": "svg/settings.svg",
+  "usage": "设置：设置",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "sliders-horizontal",
+  "file": "svg/sliders-horizontal.svg",
+  "usage": "调节：参数面板",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "layout-grid",
+  "file": "svg/layout-grid.svg",
+  "usage": "网格布局：网格视图",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "layout-list",
+  "file": "svg/layout-list.svg",
+  "usage": "列表布局：列表视图",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "layout-dashboard",
+  "file": "svg/layout-dashboard.svg",
+  "usage": "仪表布局：仪表盘/多栏",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "layout-template",
+  "file": "svg/layout-template.svg",
+  "usage": "模板：笔记模板",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "panel-left",
+  "file": "svg/panel-left.svg",
+  "usage": "左侧栏：侧栏切换",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "panel-right",
+  "file": "svg/panel-right.svg",
+  "usage": "右侧栏：属性面板",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "panel-left-close",
+  "file": "svg/panel-left-close.svg",
+  "usage": "收起侧栏：折叠侧栏",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "panel-left-open",
+  "file": "svg/panel-left-open.svg",
+  "usage": "展开侧栏：展开侧栏",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "columns-2",
+  "file": "svg/columns-2.svg",
+  "usage": "分栏：分栏布局",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "rows-3",
+  "file": "svg/rows-3.svg",
+  "usage": "分行：分行布局",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "fold-vertical",
+  "file": "svg/fold-vertical.svg",
+  "usage": "折叠：折叠分支",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "unfold-vertical",
+  "file": "svg/unfold-vertical.svg",
+  "usage": "展开：展开分支",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "chevron-right",
+  "file": "svg/chevron-right.svg",
+  "usage": "右箭头：折叠指示",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "chevron-down",
+  "file": "svg/chevron-down.svg",
+  "usage": "下箭头：展开指示",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "chevron-left",
+  "file": "svg/chevron-left.svg",
+  "usage": "左箭头：返回",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "chevron-up",
+  "file": "svg/chevron-up.svg",
+  "usage": "上箭头：收起",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "plus",
+  "file": "svg/plus.svg",
+  "usage": "加：新建",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "minus",
+  "file": "svg/minus.svg",
+  "usage": "减：删除节点/缩小",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "x",
+  "file": "svg/x.svg",
+  "usage": "关闭：关闭",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "check",
+  "file": "svg/check.svg",
+  "usage": "勾：完成",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "circle-check",
+  "file": "svg/circle-check.svg",
+  "usage": "圆勾：完成状态",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "square-check",
+  "file": "svg/square-check.svg",
+  "usage": "方勾：待办完成",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "square",
+  "file": "svg/square.svg",
+  "usage": "方框：待办未完成",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "sigma",
+  "file": "svg/sigma.svg",
+  "usage": "公式：数学公式",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "square-function",
+  "file": "svg/square-function.svg",
+  "usage": "函数：函数公式",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "superscript",
+  "file": "svg/superscript.svg",
+  "usage": "上标：上标",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "subscript",
+  "file": "svg/subscript.svg",
+  "usage": "下标：下标",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "pi",
+  "file": "svg/pi.svg",
+  "usage": "圆周率：数学符号",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "image",
+  "file": "svg/image.svg",
+  "usage": "图片：插入图片",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "image-plus",
+  "file": "svg/image-plus.svg",
+  "usage": "加图片：添加图片",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "camera",
+  "file": "svg/camera.svg",
+  "usage": "相机：拍照导入",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "scan-line",
+  "file": "svg/scan-line.svg",
+  "usage": "扫描：文档扫描",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "table",
+  "file": "svg/table.svg",
+  "usage": "表格：表格",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "grid-3x3",
+  "file": "svg/grid-3x3.svg",
+  "usage": "方格：方格纸",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "share",
+  "file": "svg/share.svg",
+  "usage": "分享：分享",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "link",
+  "file": "svg/link.svg",
+  "usage": "链接：链接",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "link-2",
+  "file": "svg/link-2.svg",
+  "usage": "链接2：双向链接",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "external-link",
+  "file": "svg/external-link.svg",
+  "usage": "外链：外部链接",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "refresh-cw",
+  "file": "svg/refresh-cw.svg",
+  "usage": "同步：同步",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "cloud",
+  "file": "svg/cloud.svg",
+  "usage": "云：云端",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "cloud-upload",
+  "file": "svg/cloud-upload.svg",
+  "usage": "上传云：上传",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "cloud-download",
+  "file": "svg/cloud-download.svg",
+  "usage": "下载云：下载",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "cloud-off",
+  "file": "svg/cloud-off.svg",
+  "usage": "离线：离线",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "sun",
+  "file": "svg/sun.svg",
+  "usage": "浅色：浅色模式",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "moon",
+  "file": "svg/moon.svg",
+  "usage": "深色：深色模式",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "monitor",
+  "file": "svg/monitor.svg",
+  "usage": "跟随系统：主题跟随系统",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "palette",
+  "file": "svg/palette.svg",
+  "usage": "调色：颜色",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "droplet",
+  "file": "svg/droplet.svg",
+  "usage": "墨滴：颜色/墨水",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "type",
+  "file": "svg/type.svg",
+  "usage": "文字：文本",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "heading-1",
+  "file": "svg/heading-1.svg",
+  "usage": "标题：标题块",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "italic",
+  "file": "svg/italic.svg",
+  "usage": "斜体：斜体",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "underline",
+  "file": "svg/underline.svg",
+  "usage": "下划线：下划线",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "strikethrough",
+  "file": "svg/strikethrough.svg",
+  "usage": "删除线：删除线",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "list",
+  "file": "svg/list.svg",
+  "usage": "无序列表：列表块",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "list-ordered",
+  "file": "svg/list-ordered.svg",
+  "usage": "有序列表：有序列表",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "list-todo",
+  "file": "svg/list-todo.svg",
+  "usage": "待办列表：待办块",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "quote",
+  "file": "svg/quote.svg",
+  "usage": "引用：引用块",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "code",
+  "file": "svg/code.svg",
+  "usage": "代码：代码块",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "text-quote",
+  "file": "svg/text-quote.svg",
+  "usage": "摘录引用：PDF 摘录",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "message-square",
+  "file": "svg/message-square.svg",
+  "usage": "批注：批注/评论",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "sticky-note",
+  "file": "svg/sticky-note.svg",
+  "usage": "便签：便签",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "lightbulb",
+  "file": "svg/lightbulb.svg",
+  "usage": "灯泡：想法/灵感",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "star",
+  "file": "svg/star.svg",
+  "usage": "星标：收藏",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "flag",
+  "file": "svg/flag.svg",
+  "usage": "旗帜：重点标记",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "triangle-alert",
+  "file": "svg/triangle-alert.svg",
+  "usage": "警告：警告",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "info",
+  "file": "svg/info.svg",
+  "usage": "信息：提示",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "circle-question-mark",
+  "file": "svg/circle-question-mark.svg",
+  "usage": "问号：疑问",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "chart-pie",
+  "file": "svg/chart-pie.svg",
+  "usage": "图表：统计",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "chart-column",
+  "file": "svg/chart-column.svg",
+  "usage": "柱状图：学习统计",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "calendar",
+  "file": "svg/calendar.svg",
+  "usage": "日历：日历/计划",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "calendar-days",
+  "file": "svg/calendar-days.svg",
+  "usage": "日程：每日计划",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "clock",
+  "file": "svg/clock.svg",
+  "usage": "时钟：计时/时间",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "timer",
+  "file": "svg/timer.svg",
+  "usage": "计时器：番茄钟",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "trash",
+  "file": "svg/trash.svg",
+  "usage": "删除：删除",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "copy",
+  "file": "svg/copy.svg",
+  "usage": "复制：复制",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "clipboard",
+  "file": "svg/clipboard.svg",
+  "usage": "剪贴板：粘贴",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "scissors",
+  "file": "svg/scissors.svg",
+  "usage": "剪切：剪切",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "download",
+  "file": "svg/download.svg",
+  "usage": "下载：下载",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "upload",
+  "file": "svg/upload.svg",
+  "usage": "上传：上传",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "printer",
+  "file": "svg/printer.svg",
+  "usage": "打印：打印",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "save",
+  "file": "svg/save.svg",
+  "usage": "保存：保存",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "ellipsis",
+  "file": "svg/ellipsis.svg",
+  "usage": "更多：更多菜单",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "ellipsis-vertical",
+  "file": "svg/ellipsis-vertical.svg",
+  "usage": "更多竖：更多菜单",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "menu",
+  "file": "svg/menu.svg",
+  "usage": "菜单：主菜单",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "house",
+  "file": "svg/house.svg",
+  "usage": "首页：首页",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "user",
+  "file": "svg/user.svg",
+  "usage": "用户：账户",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "lock",
+  "file": "svg/lock.svg",
+  "usage": "锁：加密笔记",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "lock-open",
+  "file": "svg/lock-open.svg",
+  "usage": "解锁：解锁",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "eye",
+  "file": "svg/eye.svg",
+  "usage": "显示：显示",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "eye-off",
+  "file": "svg/eye-off.svg",
+  "usage": "隐藏：隐藏",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "maximize",
+  "file": "svg/maximize.svg",
+  "usage": "全屏：全屏",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "minimize",
+  "file": "svg/minimize.svg",
+  "usage": "退出全屏：退出全屏",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "zoom-in",
+  "file": "svg/zoom-in.svg",
+  "usage": "放大：放大",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "zoom-out",
+  "file": "svg/zoom-out.svg",
+  "usage": "缩小：缩小",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "focus",
+  "file": "svg/focus.svg",
+  "usage": "聚焦：专注模式",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "text-align-start",
+  "file": "svg/text-align-start.svg",
+  "usage": "左对齐：左对齐",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "text-align-center",
+  "file": "svg/text-align-center.svg",
+  "usage": "居中：居中",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "text-align-end",
+  "file": "svg/text-align-end.svg",
+  "usage": "右对齐：右对齐",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "shapes",
+  "file": "svg/shapes.svg",
+  "usage": "图形：图形库",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "circle",
+  "file": "svg/circle.svg",
+  "usage": "圆：圆形",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "triangle",
+  "file": "svg/triangle.svg",
+  "usage": "三角：三角形",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "rectangle-horizontal",
+  "file": "svg/rectangle-horizontal.svg",
+  "usage": "矩形：矩形",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "spline",
+  "file": "svg/spline.svg",
+  "usage": "曲线：曲线",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "route",
+  "file": "svg/route.svg",
+  "usage": "路径：路径连线",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "ruler",
+  "file": "svg/ruler.svg",
+  "usage": "直尺：尺子",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "wand-sparkles",
+  "file": "svg/wand-sparkles.svg",
+  "usage": "魔棒：智能整理",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "sparkles",
+  "file": "svg/sparkles.svg",
+  "usage": "AI：AI 功能",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "mic",
+  "file": "svg/mic.svg",
+  "usage": "录音：语音笔记",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "play",
+  "file": "svg/play.svg",
+  "usage": "播放：录音播放",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "pause",
+  "file": "svg/pause.svg",
+  "usage": "暂停：暂停",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "clock-fading",
+  "file": "svg/clock-fading.svg",
+  "usage": "历史：版本历史",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "bell",
+  "file": "svg/bell.svg",
+  "usage": "提醒：提醒",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "smartphone",
+  "file": "svg/smartphone.svg",
+  "usage": "手机：移动端",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "paperclip",
+  "file": "svg/paperclip.svg",
+  "usage": "附件：附件",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "pin",
+  "file": "svg/pin.svg",
+  "usage": "置顶：置顶",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "languages",
+  "file": "svg/languages.svg",
+  "usage": "语言：多语言",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "heart-pulse",
+  "file": "svg/heart-pulse.svg",
+  "usage": "心率：医学/病例模板",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "calculator",
+  "file": "svg/calculator.svg",
+  "usage": "计算器：会计/数学模板",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "flask-conical",
+  "file": "svg/flask-conical.svg",
+  "usage": "烧瓶：实验记录模板",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "users",
+  "file": "svg/users.svg",
+  "usage": "多人：会议/协作",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "kanban",
+  "file": "svg/kanban.svg",
+  "usage": "看板：项目计划模板",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "gavel",
+  "file": "svg/gavel.svg",
+  "usage": "法槌：法考/法条模板",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "pill",
+  "file": "svg/pill.svg",
+  "usage": "药丸：药理模板",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "activity",
+  "file": "svg/activity.svg",
+  "usage": "活动曲线：解剖/心电/统计",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "library",
+  "file": "svg/library.svg",
+  "usage": "书库：阅读清单/资料库",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "scale",
+  "file": "svg/scale.svg",
+  "usage": "天平：法条/法考模板",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "target",
+  "file": "svg/target.svg",
+  "usage": "靶心：月度目标/目标管理",
+  "source": "lucide",
+  "license": "ISC"
+ },
+ {
+  "id": "pen-color",
+  "file": "custom/pen-color.svg",
+  "usage": "钢笔（带颜色条）：手写钢笔工具；底部色条 data-role=color-bar 由外壳填充当前笔色",
+  "source": "custom",
+  "license": "CC0-1.0"
+ },
+ {
+  "id": "highlighter-color",
+  "file": "custom/highlighter-color.svg",
+  "usage": "荧光笔（带颜色条）：荧光笔工具；底部色条由外壳填充当前荧光色",
+  "source": "custom",
+  "license": "CC0-1.0"
+ },
+ {
+  "id": "eraser-stroke",
+  "file": "custom/eraser-stroke.svg",
+  "usage": "橡皮（整笔擦除）：橡皮擦工具：点击擦除整条笔画",
+  "source": "custom",
+  "license": "CC0-1.0"
+ },
+ {
+  "id": "lasso-dashed",
+  "file": "custom/lasso-dashed.svg",
+  "usage": "套索选择：套索选取笔迹/对象，虚线环 + 小手柄",
+  "source": "custom",
+  "license": "CC0-1.0"
+ }
+]

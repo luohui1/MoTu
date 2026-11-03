@@ -1,0 +1,88 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "literature-card",
+ "name": "文献卡片",
+ "category": "科研",
+ "description": "一张卡片一篇文献，便于做综述矩阵与引用。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "文献",
+  "综述",
+  "引用"
+ ],
+ "paper": "blank",
+ "icon": "bookmark",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "{{ask:作者(年份)|}}"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "每篇文献一张卡，坚持只写 6 行。引用格式用 GB/T 7714；例:张三, 李四. 深度学习综述[J]. 软件学报, 2023, 34(2): 1-20.",
+   "removable": true
+  },
+  {
+   "type": "table",
+   "header": [
+    "字段",
+    "内容"
+   ],
+   "rows": [
+    [
+     "引用格式",
+     ""
+    ],
+    [
+     "研究问题",
+     ""
+    ],
+    [
+     "方法 / 数据",
+     ""
+    ],
+    [
+     "核心结论",
+     ""
+    ],
+    [
+     "可用于我论文的位置",
+     ""
+    ],
+    [
+     "质量评价（★1–5）",
+     ""
+    ]
+   ],
+   "colWidths": [
+    0.28,
+    0.72
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 3,
+   "text": "摘录（带页码）"
+  },
+  {
+   "type": "quote",
+   "text": "",
+   "cite": "p."
+  },
+  {
+   "type": "heading",
+   "level": 3,
+   "text": "标签"
+  },
+  {
+   "type": "paragraph",
+   "text": "",
+   "placeholder": "#综述 #方法"
+  }
+ ]
+}

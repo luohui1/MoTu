@@ -1,0 +1,4751 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>墨图图形库预览</title>
+<style>
+:root{--bg:#F7F9FC;--card:#fff;--line:#E2E8F0;--text:#1A2233;--sub:#64748B;--accent:#2F80ED;--soft:#E8F1FD}
+@media(prefers-color-scheme:dark){:root{--bg:#0F1320;--card:#1E2435;--line:#273049;--text:#E6EAF2;--sub:#93A0B8;--accent:#5AA2FF;--soft:#22304F}}
+body{margin:0;padding:24px;background:var(--bg);color:var(--text);font:14px/1.5 "Microsoft YaHei",system-ui,sans-serif}
+h1{font-size:20px;margin:0 0 4px}p.s{color:var(--sub);margin:0 0 20px}
+h2{font-size:15px;margin:28px 0 10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:12px}
+.c{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 8px 8px;text-align:center}
+.c svg{width:100px;height:80px;display:block;margin:0 auto 6px;overflow:visible}
+.c b{display:block;font-weight:500;font-size:13px}.c i{font-style:normal;color:var(--sub);font-size:11px}
+.dot{fill:#F2994A;stroke:none}
+label{color:var(--sub);font-size:13px}
+</style></head><body>
+<h1>墨图图形库预览</h1><p class="s" id="n"></p>
+<label><input type="checkbox" id="a"> 显示锚点</label>
+<div id="root"></div>
+<script>
+const LIB={
+ "schema": "motu.shapelib/1",
+ "id": "motu-basic-shapes",
+ "name": "墨图基础图形库",
+ "category": "图形",
+ "description": "基础、流程图、UML、思维/学习、数学五类共 96 个原创矢量图形，含连线锚点",
+ "source": "原创手绘（参考 Excalidraw / draw.io 公开形状集的种类，路径未复制）",
+ "license": "CC0-1.0",
+ "categories": [
+  {
+   "id": "basic",
+   "name": "基础"
+  },
+  {
+   "id": "flowchart",
+   "name": "流程图"
+  },
+  {
+   "id": "uml",
+   "name": "UML"
+  },
+  {
+   "id": "learning",
+   "name": "思维/学习"
+  },
+  {
+   "id": "math",
+   "name": "数学"
+  }
+ ],
+ "shapes": [
+  {
+   "id": "rect",
+   "name": "矩形",
+   "nameEn": "Rectangle",
+   "category": "basic",
+   "viewBox": [
+    120,
+    80
+   ],
+   "defaultSize": [
+    120,
+    80
+   ],
+   "paths": [
+    {
+     "d": "M0 0 H120 V80 H0 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "rounded-rect",
+   "name": "圆角矩形",
+   "nameEn": "Rounded rectangle",
+   "category": "basic",
+   "viewBox": [
+    120,
+    80
+   ],
+   "defaultSize": [
+    120,
+    80
+   ],
+   "paths": [
+    {
+     "d": "M16 0 H104 A16 16 0 0 1 120 16 V64 A16 16 0 0 1 104 80 H16 A16 16 0 0 1 0 64 V16 A16 16 0 0 1 16 0 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "ellipse",
+   "name": "椭圆",
+   "nameEn": "Ellipse",
+   "category": "basic",
+   "viewBox": [
+    120,
+    80
+   ],
+   "defaultSize": [
+    120,
+    80
+   ],
+   "paths": [
+    {
+     "d": "M0 40 A60 40 0 1 0 120 40 A60 40 0 1 0 0 40 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "circle",
+   "name": "圆",
+   "nameEn": "Circle",
+   "category": "basic",
+   "viewBox": [
+    100,
+    100
+   ],
+   "defaultSize": [
+    100,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M0 50 A50 50 0 1 0 100 50 A50 50 0 1 0 0 50 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "triangle",
+   "name": "三角形",
+   "nameEn": "Triangle",
+   "category": "basic",
+   "viewBox": [
+    100,
+    90
+   ],
+   "defaultSize": [
+    100,
+    90
+   ],
+   "paths": [
+    {
+     "d": "M50 0 L100 90 L0 90 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 0.75,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0.25,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "right-triangle",
+   "name": "直角三角形",
+   "nameEn": "Right triangle",
+   "category": "basic",
+   "viewBox": [
+    100,
+    100
+   ],
+   "defaultSize": [
+    100,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M0 0 L100 100 L0 100 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 0.5,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "diamond",
+   "name": "菱形",
+   "nameEn": "Diamond",
+   "category": "basic",
+   "viewBox": [
+    100,
+    100
+   ],
+   "defaultSize": [
+    100,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M50 0 L100 50 L50 100 L0 50 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "pentagon",
+   "name": "五边形",
+   "nameEn": "Pentagon",
+   "category": "basic",
+   "viewBox": [
+    100,
+    96
+   ],
+   "defaultSize": [
+    100,
+    96
+   ],
+   "paths": [
+    {
+     "d": "M50 2 L97.55 36.55 L79.39 92.45 L20.61 92.45 L2.45 36.55 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "hexagon",
+   "name": "六边形",
+   "nameEn": "Hexagon",
+   "category": "basic",
+   "viewBox": [
+    120,
+    104
+   ],
+   "defaultSize": [
+    120,
+    104
+   ],
+   "paths": [
+    {
+     "d": "M30 0 L90 0 L120 52 L90 104 L30 104 L0 52 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "octagon",
+   "name": "八边形",
+   "nameEn": "Octagon",
+   "category": "basic",
+   "viewBox": [
+    100,
+    100
+   ],
+   "defaultSize": [
+    100,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M30 0 L70 0 L100 30 L100 70 L70 100 L30 100 L0 70 L0 30 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "parallelogram",
+   "name": "平行四边形",
+   "nameEn": "Parallelogram",
+   "category": "basic",
+   "viewBox": [
+    120,
+    80
+   ],
+   "defaultSize": [
+    120,
+    80
+   ],
+   "paths": [
+    {
+     "d": "M24 0 L120 0 L96 80 L0 80 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "trapezoid",
+   "name": "梯形",
+   "nameEn": "Trapezoid",
+   "category": "basic",
+   "viewBox": [
+    120,
+    80
+   ],
+   "defaultSize": [
+    120,
+    80
+   ],
+   "paths": [
+    {
+     "d": "M24 0 L96 0 L120 80 L0 80 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "star-5",
+   "name": "五角星",
+   "nameEn": "Star 5",
+   "category": "basic",
+   "viewBox": [
+    100,
+    96
+   ],
+   "defaultSize": [
+    100,
+    96
+   ],
+   "paths": [
+    {
+     "d": "M50 2 L61.76 35.82 L97.55 36.55 L69.02 58.18 L79.39 92.45 L50 72 L20.61 92.45 L30.98 58.18 L2.45 36.55 L38.24 35.82 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "star-4",
+   "name": "四角星",
+   "nameEn": "Star 4",
+   "category": "basic",
+   "viewBox": [
+    100,
+    100
+   ],
+   "defaultSize": [
+    100,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M50 0 L61.31 38.69 L100 50 L61.31 61.31 L50 100 L38.69 61.31 L0 50 L38.69 38.69 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "star-6",
+   "name": "六角星",
+   "nameEn": "Star 6",
+   "category": "basic",
+   "viewBox": [
+    100,
+    100
+   ],
+   "defaultSize": [
+    100,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M50 0 L64 25.75 L93.3 25 L78 50 L93.3 75 L64 74.25 L50 100 L36 74.25 L6.7 75 L22 50 L6.7 25 L36 25.75 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "burst",
+   "name": "爆炸星",
+   "nameEn": "Burst",
+   "category": "basic",
+   "viewBox": [
+    100,
+    100
+   ],
+   "defaultSize": [
+    100,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M50 0 L59.32 15.23 L75 6.7 L75.46 24.54 L93.3 25 L84.77 40.68 L100 50 L84.77 59.32 L93.3 75 L75.46 75.46 L75 93.3 L59.32 84.77 L50 100 L40.68 84.77 L25 93.3 L24.54 75.46 L6.7 75 L15.23 59.32 L0 50 L15.23 40.68 L6.7 25 L24.54 24.54 L25 6.7 L40.68 15.23 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "plus",
+   "name": "十字",
+   "nameEn": "Plus",
+   "category": "basic",
+   "viewBox": [
+    100,
+    100
+   ],
+   "defaultSize": [
+    100,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M33 0 L67 0 L67 33 L100 33 L100 67 L67 67 L67 100 L33 100 L33 67 L0 67 L0 33 L33 33 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "arrow-right",
+   "name": "右箭头",
+   "nameEn": "Arrow right",
+   "category": "basic",
+   "viewBox": [
+    120,
+    80
+   ],
+   "defaultSize": [
+    120,
+    80
+   ],
+   "paths": [
+    {
+     "d": "M0 25 L70 25 L70 0 L120 40 L70 80 L70 55 L0 55 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "arrow-left",
+   "name": "左箭头",
+   "nameEn": "Arrow left",
+   "category": "basic",
+   "viewBox": [
+    120,
+    80
+   ],
+   "defaultSize": [
+    120,
+    80
+   ],
+   "paths": [
+    {
+     "d": "M120 25 L50 25 L50 0 L0 40 L50 80 L50 55 L120 55 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "arrow-up",
+   "name": "上箭头",
+   "nameEn": "Arrow up",
+   "category": "basic",
+   "viewBox": [
+    80,
+    120
+   ],
+   "defaultSize": [
+    80,
+    120
+   ],
+   "paths": [
+    {
+     "d": "M25 120 L25 50 L0 50 L40 0 L80 50 L55 50 L55 120 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "arrow-down",
+   "name": "下箭头",
+   "nameEn": "Arrow down",
+   "category": "basic",
+   "viewBox": [
+    80,
+    120
+   ],
+   "defaultSize": [
+    80,
+    120
+   ],
+   "paths": [
+    {
+     "d": "M25 0 L25 70 L0 70 L40 120 L80 70 L55 70 L55 0 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "arrow-left-right",
+   "name": "左右双箭头",
+   "nameEn": "Arrow left-right",
+   "category": "basic",
+   "viewBox": [
+    120,
+    80
+   ],
+   "defaultSize": [
+    120,
+    80
+   ],
+   "paths": [
+    {
+     "d": "M0 40 L35 0 L35 25 L85 25 L85 0 L120 40 L85 80 L85 55 L35 55 L35 80 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "arrow-up-down",
+   "name": "上下双箭头",
+   "nameEn": "Arrow up-down",
+   "category": "basic",
+   "viewBox": [
+    80,
+    120
+   ],
+   "defaultSize": [
+    80,
+    120
+   ],
+   "paths": [
+    {
+     "d": "M40 0 L80 35 L55 35 L55 85 L80 85 L40 120 L0 85 L25 85 L25 35 L0 35 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "arrow-bent",
+   "name": "折弯箭头",
+   "nameEn": "Bent arrow",
+   "category": "basic",
+   "viewBox": [
+    100,
+    100
+   ],
+   "defaultSize": [
+    100,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M0 100 V40 Q0 25 15 25 H60 V0 L100 35 L60 70 V50 H30 V100 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.6,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.35,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.15,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "arrow-uturn",
+   "name": "掉头箭头",
+   "nameEn": "U-turn arrow",
+   "category": "basic",
+   "viewBox": [
+    105,
+    100
+   ],
+   "defaultSize": [
+    105,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M0 100 V45 A45 45 0 0 1 45 0 A45 45 0 0 1 90 45 V55 H105 L75 100 L45 55 H60 V45 A15 15 0 0 0 45 30 A15 15 0 0 0 30 45 V100 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.43,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.55,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.71,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "chevron",
+   "name": "流程箭头",
+   "nameEn": "Chevron",
+   "category": "basic",
+   "viewBox": [
+    120,
+    80
+   ],
+   "defaultSize": [
+    120,
+    80
+   ],
+   "paths": [
+    {
+     "d": "M0 0 L85 0 L120 40 L85 80 L0 80 L35 40 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "cloud",
+   "name": "云",
+   "nameEn": "Cloud",
+   "category": "basic",
+   "viewBox": [
+    120,
+    80
+   ],
+   "defaultSize": [
+    120,
+    80
+   ],
+   "paths": [
+    {
+     "d": "M30 74 A22 22 0 0 1 26 30 A26 26 0 0 1 74 18 A22 22 0 0 1 102 40 A18 18 0 0 1 96 74 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "heart",
+   "name": "心形",
+   "nameEn": "Heart",
+   "category": "basic",
+   "viewBox": [
+    100,
+    90
+   ],
+   "defaultSize": [
+    100,
+    90
+   ],
+   "paths": [
+    {
+     "d": "M50 88 C10 55 0 38 0 26 A25 25 0 0 1 50 20 A25 25 0 0 1 100 26 C100 38 90 55 50 88 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0.2,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.3,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.3,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "callout-rect",
+   "name": "方形对话框",
+   "nameEn": "Rect callout",
+   "category": "basic",
+   "viewBox": [
+    120,
+    90
+   ],
+   "defaultSize": [
+    120,
+    90
+   ],
+   "paths": [
+    {
+     "d": "M0 0 H120 V70 H50 L20 90 L28 70 H0 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.39,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.17,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.39,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "callout-round",
+   "name": "圆角对话框",
+   "nameEn": "Round callout",
+   "category": "basic",
+   "viewBox": [
+    120,
+    90
+   ],
+   "defaultSize": [
+    120,
+    90
+   ],
+   "paths": [
+    {
+     "d": "M20 0 H100 A20 20 0 0 1 120 20 V50 A20 20 0 0 1 100 70 H45 L22 90 L28 70 H20 A20 20 0 0 1 0 50 V20 A20 20 0 0 1 20 0 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.39,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.18,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.39,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "sticky-note",
+   "name": "便签",
+   "nameEn": "Sticky note",
+   "category": "basic",
+   "viewBox": [
+    100,
+    100
+   ],
+   "defaultSize": [
+    100,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M0 0 H100 V70 L70 100 H0 Z",
+     "role": "body"
+    },
+    {
+     "d": "M100 70 H70 V100",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "tag",
+   "name": "标签",
+   "nameEn": "Tag",
+   "category": "basic",
+   "viewBox": [
+    120,
+    70
+   ],
+   "defaultSize": [
+    120,
+    70
+   ],
+   "paths": [
+    {
+     "d": "M10 0 H82 L118 35 L82 70 H10 A10 10 0 0 1 0 60 V10 A10 10 0 0 1 10 0 Z",
+     "role": "body"
+    },
+    {
+     "d": "M82 35 A6 6 0 1 0 94 35 A6 6 0 1 0 82 35 Z",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "fc-terminator",
+   "name": "开始/结束",
+   "nameEn": "Terminator",
+   "category": "flowchart",
+   "viewBox": [
+    120,
+    60
+   ],
+   "defaultSize": [
+    120,
+    60
+   ],
+   "paths": [
+    {
+     "d": "M30 0 H90 A30 30 0 0 1 120 30 V30 A30 30 0 0 1 90 60 H30 A30 30 0 0 1 0 30 V30 A30 30 0 0 1 30 0 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "fc-process",
+   "name": "过程",
+   "nameEn": "Process",
+   "category": "flowchart",
+   "viewBox": [
+    120,
+    70
+   ],
+   "defaultSize": [
+    120,
+    70
+   ],
+   "paths": [
+    {
+     "d": "M0 0 H120 V70 H0 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "fc-decision",
+   "name": "判断",
+   "nameEn": "Decision",
+   "category": "flowchart",
+   "viewBox": [
+    120,
+    80
+   ],
+   "defaultSize": [
+    120,
+    80
+   ],
+   "paths": [
+    {
+     "d": "M60 0 L120 40 L60 80 L0 40 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "fc-io",
+   "name": "输入输出",
+   "nameEn": "Data (I/O)",
+   "category": "flowchart",
+   "viewBox": [
+    120,
+    70
+   ],
+   "defaultSize": [
+    120,
+    70
+   ],
+   "paths": [
+    {
+     "d": "M24 0 L120 0 L96 70 L0 70 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "fc-document",
+   "name": "文档",
+   "nameEn": "Document",
+   "category": "flowchart",
+   "viewBox": [
+    120,
+    80
+   ],
+   "defaultSize": [
+    120,
+    80
+   ],
+   "paths": [
+    {
+     "d": "M0 0 H120 V62 C100 50 80 50 60 62 C40 74 20 74 0 62 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.4,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 0.78,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.4,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "fc-multi-document",
+   "name": "多文档",
+   "nameEn": "Multi-document",
+   "category": "flowchart",
+   "viewBox": [
+    126,
+    84
+   ],
+   "defaultSize": [
+    126,
+    84
+   ],
+   "paths": [
+    {
+     "d": "M0 16 H110 V72 C92 62 73 62 55 72 C37 82 18 82 0 72 Z",
+     "role": "body"
+    },
+    {
+     "d": "M8 16 V8 H118 V70 H110",
+     "role": "line"
+    },
+    {
+     "d": "M16 8 V0 H126 V62 H118",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.44,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.4,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.44,
+     "y": 0.88,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "fc-database",
+   "name": "数据库",
+   "nameEn": "Database",
+   "category": "flowchart",
+   "viewBox": [
+    80,
+    100
+   ],
+   "defaultSize": [
+    80,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M0 15 A40 15 0 0 1 80 15 V85 A40 15 0 0 1 0 85 Z",
+     "role": "body"
+    },
+    {
+     "d": "M0 15 A40 15 0 0 0 80 15",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "fc-predefined",
+   "name": "预定义过程",
+   "nameEn": "Predefined process",
+   "category": "flowchart",
+   "viewBox": [
+    120,
+    70
+   ],
+   "defaultSize": [
+    120,
+    70
+   ],
+   "paths": [
+    {
+     "d": "M0 0 H120 V70 H0 Z",
+     "role": "body"
+    },
+    {
+     "d": "M14 0 V70 M106 0 V70",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "fc-manual-op",
+   "name": "手动操作",
+   "nameEn": "Manual operation",
+   "category": "flowchart",
+   "viewBox": [
+    120,
+    70
+   ],
+   "defaultSize": [
+    120,
+    70
+   ],
+   "paths": [
+    {
+     "d": "M0 0 L120 0 L100 70 L20 70 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "fc-delay",
+   "name": "延迟",
+   "nameEn": "Delay",
+   "category": "flowchart",
+   "viewBox": [
+    105,
+    70
+   ],
+   "defaultSize": [
+    105,
+    70
+   ],
+   "paths": [
+    {
+     "d": "M0 0 H70 A35 35 0 0 1 70 70 H0 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "fc-merge",
+   "name": "合并",
+   "nameEn": "Merge",
+   "category": "flowchart",
+   "viewBox": [
+    100,
+    87
+   ],
+   "defaultSize": [
+    100,
+    87
+   ],
+   "paths": [
+    {
+     "d": "M0 0 L100 0 L50 87 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 0.75,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0.25,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "fc-extract",
+   "name": "提取",
+   "nameEn": "Extract",
+   "category": "flowchart",
+   "viewBox": [
+    100,
+    87
+   ],
+   "defaultSize": [
+    100,
+    87
+   ],
+   "paths": [
+    {
+     "d": "M50 0 L100 87 L0 87 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 0.75,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0.25,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "fc-connector",
+   "name": "连接符",
+   "nameEn": "Connector",
+   "category": "flowchart",
+   "viewBox": [
+    50,
+    50
+   ],
+   "defaultSize": [
+    50,
+    50
+   ],
+   "paths": [
+    {
+     "d": "M0 25 A25 25 0 1 0 50 25 A25 25 0 1 0 0 25 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "fc-offpage",
+   "name": "跨页连接符",
+   "nameEn": "Off-page connector",
+   "category": "flowchart",
+   "viewBox": [
+    80,
+    90
+   ],
+   "defaultSize": [
+    80,
+    90
+   ],
+   "paths": [
+    {
+     "d": "M0 0 L80 0 L80 60 L40 90 L0 60 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "fc-preparation",
+   "name": "准备",
+   "nameEn": "Preparation",
+   "category": "flowchart",
+   "viewBox": [
+    120,
+    70
+   ],
+   "defaultSize": [
+    120,
+    70
+   ],
+   "paths": [
+    {
+     "d": "M25 0 L95 0 L120 35 L95 70 L25 70 L0 35 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "fc-manual-input",
+   "name": "手动输入",
+   "nameEn": "Manual input",
+   "category": "flowchart",
+   "viewBox": [
+    120,
+    70
+   ],
+   "defaultSize": [
+    120,
+    70
+   ],
+   "paths": [
+    {
+     "d": "M0 20 L120 0 L120 70 L0 70 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "fc-display",
+   "name": "显示",
+   "nameEn": "Display",
+   "category": "flowchart",
+   "viewBox": [
+    120,
+    70
+   ],
+   "defaultSize": [
+    120,
+    70
+   ],
+   "paths": [
+    {
+     "d": "M0 35 L25 0 H90 A30 35 0 0 1 90 70 H25 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "fc-stored-data",
+   "name": "存储数据",
+   "nameEn": "Stored data",
+   "category": "flowchart",
+   "viewBox": [
+    120,
+    70
+   ],
+   "defaultSize": [
+    120,
+    70
+   ],
+   "paths": [
+    {
+     "d": "M20 0 H120 Q105 35 120 70 H20 Q0 35 20 0 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "fc-summing",
+   "name": "汇总连接",
+   "nameEn": "Summing junction",
+   "category": "flowchart",
+   "viewBox": [
+    70,
+    70
+   ],
+   "defaultSize": [
+    70,
+    70
+   ],
+   "paths": [
+    {
+     "d": "M0 35 A35 35 0 1 0 70 35 A35 35 0 1 0 0 35 Z",
+     "role": "body"
+    },
+    {
+     "d": "M10.3 10.3 L59.7 59.7 M59.7 10.3 L10.3 59.7",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "fc-or",
+   "name": "或",
+   "nameEn": "Or",
+   "category": "flowchart",
+   "viewBox": [
+    70,
+    70
+   ],
+   "defaultSize": [
+    70,
+    70
+   ],
+   "paths": [
+    {
+     "d": "M0 35 A35 35 0 1 0 70 35 A35 35 0 1 0 0 35 Z",
+     "role": "body"
+    },
+    {
+     "d": "M35 0 V70 M0 35 H70",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "fc-annotation",
+   "name": "注释括号",
+   "nameEn": "Annotation",
+   "category": "flowchart",
+   "viewBox": [
+    40,
+    80
+   ],
+   "defaultSize": [
+    40,
+    80
+   ],
+   "paths": [
+    {
+     "d": "M30 0 H5 V80 H30",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.75,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 0.75,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "b",
+     "x": 0.75,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0.12,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "uml-class",
+   "name": "类",
+   "nameEn": "Class",
+   "category": "uml",
+   "viewBox": [
+    120,
+    100
+   ],
+   "defaultSize": [
+    120,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M0 0 H120 V100 H0 Z",
+     "role": "body"
+    },
+    {
+     "d": "M0 30 H120 M0 65 H120",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "uml-interface",
+   "name": "接口",
+   "nameEn": "Interface",
+   "category": "uml",
+   "viewBox": [
+    85,
+    40
+   ],
+   "defaultSize": [
+    85,
+    40
+   ],
+   "paths": [
+    {
+     "d": "M55 20 A15 15 0 1 0 85 20 A15 15 0 1 0 55 20 Z",
+     "role": "body"
+    },
+    {
+     "d": "M0 20 H55",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.82,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.82,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "uml-usecase",
+   "name": "用例",
+   "nameEn": "Use case",
+   "category": "uml",
+   "viewBox": [
+    120,
+    70
+   ],
+   "defaultSize": [
+    120,
+    70
+   ],
+   "paths": [
+    {
+     "d": "M0 35 A60 35 0 1 0 120 35 A60 35 0 1 0 0 35 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "uml-actor",
+   "name": "参与者",
+   "nameEn": "Actor",
+   "category": "uml",
+   "viewBox": [
+    60,
+    110
+   ],
+   "defaultSize": [
+    60,
+    110
+   ],
+   "paths": [
+    {
+     "d": "M16 14 A14 14 0 1 0 44 14 A14 14 0 1 0 16 14 Z",
+     "role": "body"
+    },
+    {
+     "d": "M30 28 V70 M5 42 H55 M30 70 L8 108 M30 70 L52 108",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 0.92,
+     "y": 0.38,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0.08,
+     "y": 0.38,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "uml-component",
+   "name": "组件",
+   "nameEn": "Component",
+   "category": "uml",
+   "viewBox": [
+    120,
+    80
+   ],
+   "defaultSize": [
+    120,
+    80
+   ],
+   "paths": [
+    {
+     "d": "M10 0 H120 V80 H10 Z",
+     "role": "body"
+    },
+    {
+     "d": "M0 15 H20 V30 H0 Z",
+     "role": "body"
+    },
+    {
+     "d": "M0 48 H20 V63 H0 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "uml-package",
+   "name": "包",
+   "nameEn": "Package",
+   "category": "uml",
+   "viewBox": [
+    120,
+    90
+   ],
+   "defaultSize": [
+    120,
+    90
+   ],
+   "paths": [
+    {
+     "d": "M0 12 H120 V90 H0 Z",
+     "role": "body"
+    },
+    {
+     "d": "M0 0 H45 V12 H0 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.57,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.57,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "uml-note",
+   "name": "注释",
+   "nameEn": "Note",
+   "category": "uml",
+   "viewBox": [
+    110,
+    80
+   ],
+   "defaultSize": [
+    110,
+    80
+   ],
+   "paths": [
+    {
+     "d": "M0 0 H85 L110 25 V80 H0 Z",
+     "role": "body"
+    },
+    {
+     "d": "M85 0 V25 H110",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "uml-node",
+   "name": "节点",
+   "nameEn": "Node",
+   "category": "uml",
+   "viewBox": [
+    110,
+    90
+   ],
+   "defaultSize": [
+    110,
+    90
+   ],
+   "paths": [
+    {
+     "d": "M0 20 H90 V90 H0 Z",
+     "role": "body"
+    },
+    {
+     "d": "M0 20 L20 0 H110 L90 20 Z",
+     "role": "body"
+    },
+    {
+     "d": "M90 20 L110 0 V70 L90 90 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "uml-initial",
+   "name": "初始状态",
+   "nameEn": "Initial state",
+   "category": "uml",
+   "viewBox": [
+    40,
+    40
+   ],
+   "defaultSize": [
+    40,
+    40
+   ],
+   "paths": [
+    {
+     "d": "M0 20 A20 20 0 1 0 40 20 A20 20 0 1 0 0 20 Z",
+     "role": "solid"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "uml-final",
+   "name": "终止状态",
+   "nameEn": "Final state",
+   "category": "uml",
+   "viewBox": [
+    44,
+    44
+   ],
+   "defaultSize": [
+    44,
+    44
+   ],
+   "paths": [
+    {
+     "d": "M2 22 A20 20 0 1 0 42 22 A20 20 0 1 0 2 22 Z",
+     "role": "body"
+    },
+    {
+     "d": "M11 22 A11 11 0 1 0 33 22 A11 11 0 1 0 11 22 Z",
+     "role": "solid"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "uml-lifeline",
+   "name": "生命线",
+   "nameEn": "Lifeline",
+   "category": "uml",
+   "viewBox": [
+    80,
+    130
+   ],
+   "defaultSize": [
+    80,
+    130
+   ],
+   "paths": [
+    {
+     "d": "M0 0 H80 V30 H0 Z",
+     "role": "body"
+    },
+    {
+     "d": "M40 30 V130",
+     "role": "dash"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.12,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.12,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "lightbulb",
+   "name": "灯泡",
+   "nameEn": "Lightbulb",
+   "category": "learning",
+   "viewBox": [
+    100,
+    105
+   ],
+   "defaultSize": [
+    100,
+    105
+   ],
+   "paths": [
+    {
+     "d": "M50 0 C22 0 8 22 8 40 C8 55 17 63 25 72 C30 78 30 82 30 85 H70 C70 82 70 78 75 72 C83 63 92 55 92 40 C92 22 78 0 50 0 Z",
+     "role": "body"
+    },
+    {
+     "d": "M35 94 H65 M41 102 H59",
+     "role": "line"
+    },
+    {
+     "d": "M38 58 L50 44 L62 58 M50 44 V85",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "question",
+   "name": "问号",
+   "nameEn": "Question",
+   "category": "learning",
+   "viewBox": [
+    100,
+    100
+   ],
+   "defaultSize": [
+    100,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M2 50 A48 48 0 1 0 98 50 A48 48 0 1 0 2 50 Z",
+     "role": "body"
+    },
+    {
+     "d": "M36 38 C36 22 64 22 64 40 C64 54 50 52 50 64",
+     "role": "line"
+    },
+    {
+     "d": "M45.5 78 A4.5 4.5 0 1 0 54.5 78 A4.5 4.5 0 1 0 45.5 78 Z",
+     "role": "solid"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "exclamation",
+   "name": "感叹号",
+   "nameEn": "Exclamation",
+   "category": "learning",
+   "viewBox": [
+    100,
+    100
+   ],
+   "defaultSize": [
+    100,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M2 50 A48 48 0 1 0 98 50 A48 48 0 1 0 2 50 Z",
+     "role": "body"
+    },
+    {
+     "d": "M50 24 V58",
+     "role": "line"
+    },
+    {
+     "d": "M45.5 76 A4.5 4.5 0 1 0 54.5 76 A4.5 4.5 0 1 0 45.5 76 Z",
+     "role": "solid"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "book",
+   "name": "书",
+   "nameEn": "Book",
+   "category": "learning",
+   "viewBox": [
+    120,
+    90
+   ],
+   "defaultSize": [
+    120,
+    90
+   ],
+   "paths": [
+    {
+     "d": "M60 12 C45 0 20 0 0 6 V78 C20 72 45 72 60 84 Z",
+     "role": "body"
+    },
+    {
+     "d": "M60 12 C75 0 100 0 120 6 V78 C100 72 75 72 60 84 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0.13,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 0.93,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "pen",
+   "name": "笔",
+   "nameEn": "Pen",
+   "category": "learning",
+   "viewBox": [
+    100,
+    100
+   ],
+   "defaultSize": [
+    100,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M8 92 L14 66 L70 10 L90 30 L34 86 Z",
+     "role": "body"
+    },
+    {
+     "d": "M60 20 L80 40",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.8,
+     "y": 0.2,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 0.9,
+     "y": 0.3,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.08,
+     "y": 0.92,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0.14,
+     "y": 0.66,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "flag",
+   "name": "旗帜",
+   "nameEn": "Flag",
+   "category": "learning",
+   "viewBox": [
+    100,
+    100
+   ],
+   "defaultSize": [
+    100,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M15 0 V100",
+     "role": "line"
+    },
+    {
+     "d": "M15 8 H85 L68 30 L85 52 H15 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.15,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 0.85,
+     "y": 0.3,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.15,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0.15,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "check",
+   "name": "勾",
+   "nameEn": "Check",
+   "category": "learning",
+   "viewBox": [
+    100,
+    100
+   ],
+   "defaultSize": [
+    100,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M10 55 L38 82 L90 18",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "cross",
+   "name": "叉",
+   "nameEn": "Cross",
+   "category": "learning",
+   "viewBox": [
+    100,
+    100
+   ],
+   "defaultSize": [
+    100,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M15 15 L85 85 M85 15 L15 85",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "check-circle",
+   "name": "圆勾",
+   "nameEn": "Check circle",
+   "category": "learning",
+   "viewBox": [
+    100,
+    100
+   ],
+   "defaultSize": [
+    100,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M2 50 A48 48 0 1 0 98 50 A48 48 0 1 0 2 50 Z",
+     "role": "body"
+    },
+    {
+     "d": "M28 52 L44 68 L74 34",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "cross-circle",
+   "name": "圆叉",
+   "nameEn": "Cross circle",
+   "category": "learning",
+   "viewBox": [
+    100,
+    100
+   ],
+   "defaultSize": [
+    100,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M2 50 A48 48 0 1 0 98 50 A48 48 0 1 0 2 50 Z",
+     "role": "body"
+    },
+    {
+     "d": "M32 32 L68 68 M68 32 L32 68",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "star-rating",
+   "name": "星级",
+   "nameEn": "Star rating",
+   "category": "learning",
+   "viewBox": [
+    150,
+    30
+   ],
+   "defaultSize": [
+    150,
+    30
+   ],
+   "paths": [
+    {
+     "d": "M15 2 L18.53 11.15 L28.31 11.67 L20.71 17.85 L23.23 27.33 L15 22 L6.77 27.33 L9.29 17.85 L1.69 11.67 L11.47 11.15 Z",
+     "role": "body"
+    },
+    {
+     "d": "M45 2 L48.53 11.15 L58.31 11.67 L50.71 17.85 L53.23 27.33 L45 22 L36.77 27.33 L39.29 17.85 L31.69 11.67 L41.47 11.15 Z",
+     "role": "body"
+    },
+    {
+     "d": "M75 2 L78.53 11.15 L88.31 11.67 L80.71 17.85 L83.23 27.33 L75 22 L66.77 27.33 L69.29 17.85 L61.69 11.67 L71.47 11.15 Z",
+     "role": "body"
+    },
+    {
+     "d": "M105 2 L108.53 11.15 L118.31 11.67 L110.71 17.85 L113.23 27.33 L105 22 L96.77 27.33 L99.29 17.85 L91.69 11.67 L101.47 11.15 Z",
+     "role": "body"
+    },
+    {
+     "d": "M135 2 L138.53 11.15 L148.31 11.67 L140.71 17.85 L143.23 27.33 L135 22 L126.77 27.33 L129.29 17.85 L121.69 11.67 L131.47 11.15 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "clock",
+   "name": "时钟",
+   "nameEn": "Clock",
+   "category": "learning",
+   "viewBox": [
+    100,
+    100
+   ],
+   "defaultSize": [
+    100,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M2 50 A48 48 0 1 0 98 50 A48 48 0 1 0 2 50 Z",
+     "role": "body"
+    },
+    {
+     "d": "M50 22 V50 L68 62",
+     "role": "line"
+    },
+    {
+     "d": "M50 6 V12 M94 50 H88 M50 94 V88 M6 50 H12",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "scale",
+   "name": "天平",
+   "nameEn": "Balance scale",
+   "category": "learning",
+   "viewBox": [
+    100,
+    95
+   ],
+   "defaultSize": [
+    100,
+    95
+   ],
+   "paths": [
+    {
+     "d": "M50 8 V85 M30 88 H70 M13 28 H87",
+     "role": "line"
+    },
+    {
+     "d": "M13 28 L0 60 M13 28 L26 60 M87 28 L74 60 M87 28 L100 60",
+     "role": "line"
+    },
+    {
+     "d": "M0 60 H26 C26 76 0 76 0 60 Z",
+     "role": "body"
+    },
+    {
+     "d": "M74 60 H100 C100 76 74 76 74 60 Z",
+     "role": "body"
+    },
+    {
+     "d": "M46 8 A4 4 0 1 0 54 8 A4 4 0 1 0 46 8 Z",
+     "role": "solid"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "microscope",
+   "name": "显微镜",
+   "nameEn": "Microscope",
+   "category": "learning",
+   "viewBox": [
+    100,
+    110
+   ],
+   "defaultSize": [
+    100,
+    110
+   ],
+   "paths": [
+    {
+     "d": "M38 18 L52 12 L68 48 L54 54 Z",
+     "role": "body"
+    },
+    {
+     "d": "M47 56 L57 52 L60 62 L50 66 Z",
+     "role": "body"
+    },
+    {
+     "d": "M70 24 C98 34 96 82 62 88",
+     "role": "line"
+    },
+    {
+     "d": "M28 76 H66",
+     "role": "line"
+    },
+    {
+     "d": "M15 94 H85 V104 H15 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "ecg",
+   "name": "心电图",
+   "nameEn": "ECG",
+   "category": "learning",
+   "viewBox": [
+    120,
+    70
+   ],
+   "defaultSize": [
+    120,
+    70
+   ],
+   "paths": [
+    {
+     "d": "M8 0 H112 A8 8 0 0 1 120 8 V62 A8 8 0 0 1 112 70 H8 A8 8 0 0 1 0 62 V8 A8 8 0 0 1 8 0 Z",
+     "role": "body"
+    },
+    {
+     "d": "M8 36 H34 L42 14 L54 58 L64 24 L70 36 H112",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "molecule",
+   "name": "分子",
+   "nameEn": "Molecule",
+   "category": "learning",
+   "viewBox": [
+    100,
+    100
+   ],
+   "defaultSize": [
+    100,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M34.37 64.5 L40.63 59.5",
+     "role": "line"
+    },
+    {
+     "d": "M65.63 64.5 L59.37 59.5",
+     "role": "line"
+    },
+    {
+     "d": "M50 36 L50 40",
+     "role": "line"
+    },
+    {
+     "d": "M11 72 A14 14 0 1 0 39 72 A14 14 0 1 0 11 72 Z",
+     "role": "body"
+    },
+    {
+     "d": "M61 72 A14 14 0 1 0 89 72 A14 14 0 1 0 61 72 Z",
+     "role": "body"
+    },
+    {
+     "d": "M36 24 A14 14 0 1 0 64 24 A14 14 0 1 0 36 24 Z",
+     "role": "body"
+    },
+    {
+     "d": "M38 52 A12 12 0 1 0 62 52 A12 12 0 1 0 38 52 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "dna",
+   "name": "DNA",
+   "nameEn": "DNA",
+   "category": "learning",
+   "viewBox": [
+    60,
+    120
+   ],
+   "defaultSize": [
+    60,
+    120
+   ],
+   "paths": [
+    {
+     "d": "M30 0 L38.13 4 L44.86 8 L49.02 12 L49.89 16 L47.32 20 L41.76 24 L34.16 28 L25.84 32 L18.24 36 L12.68 40 L10.11 44 L10.98 48 L15.14 52 L21.87 56 L30 60 L38.13 64 L44.86 68 L49.02 72 L49.89 76 L47.32 80 L41.76 84 L34.16 88 L25.84 92 L18.24 96 L12.68 100 L10.11 104 L10.98 108 L15.14 112 L21.87 116 L30 120",
+     "role": "line"
+    },
+    {
+     "d": "M30 0 L21.87 4 L15.14 8 L10.98 12 L10.11 16 L12.68 20 L18.24 24 L25.84 28 L34.16 32 L41.76 36 L47.32 40 L49.89 44 L49.02 48 L44.86 52 L38.13 56 L30 60 L21.87 64 L15.14 68 L10.98 72 L10.11 76 L12.68 80 L18.24 84 L25.84 88 L34.16 92 L41.76 96 L47.32 100 L49.89 104 L49.02 108 L44.86 112 L38.13 116 L30 120",
+     "role": "line"
+    },
+    {
+     "d": "M47.32 10 H12.68 M47.32 20 H12.68 M12.68 40 H47.32 M12.68 50 H47.32 M47.32 70 H12.68 M47.32 80 H12.68 M12.68 100 H47.32 M12.68 110 H47.32",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "bookmark",
+   "name": "书签",
+   "nameEn": "Bookmark",
+   "category": "learning",
+   "viewBox": [
+    60,
+    100
+   ],
+   "defaultSize": [
+    60,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M0 0 H60 V100 L30 78 L0 100 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "target",
+   "name": "靶心",
+   "nameEn": "Target",
+   "category": "learning",
+   "viewBox": [
+    100,
+    100
+   ],
+   "defaultSize": [
+    100,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M2 50 A48 48 0 1 0 98 50 A48 48 0 1 0 2 50 Z",
+     "role": "body"
+    },
+    {
+     "d": "M20 50 A30 30 0 1 0 80 50 A30 30 0 1 0 20 50 Z",
+     "role": "body"
+    },
+    {
+     "d": "M38 50 A12 12 0 1 0 62 50 A12 12 0 1 0 38 50 Z",
+     "role": "solid"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "grad-cap",
+   "name": "学位帽",
+   "nameEn": "Graduation cap",
+   "category": "learning",
+   "viewBox": [
+    120,
+    85
+   ],
+   "defaultSize": [
+    120,
+    85
+   ],
+   "paths": [
+    {
+     "d": "M60 0 L120 28 L60 56 L0 28 Z",
+     "role": "body"
+    },
+    {
+     "d": "M25 44 V68 C40 82 80 82 95 68 V44",
+     "role": "line"
+    },
+    {
+     "d": "M115 32 V62",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "axes",
+   "name": "坐标轴",
+   "nameEn": "Axes",
+   "category": "math",
+   "viewBox": [
+    100,
+    100
+   ],
+   "defaultSize": [
+    100,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M0 50 H100 M92 44 L100 50 L92 56 M50 100 V0 M44 8 L50 0 L56 8",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    },
+    {
+     "id": "o",
+     "x": 0.5,
+     "y": 0.5,
+     "dir": "c"
+    }
+   ]
+  },
+  {
+   "id": "parabola",
+   "name": "函数图像",
+   "nameEn": "Function graph",
+   "category": "math",
+   "viewBox": [
+    100,
+    100
+   ],
+   "defaultSize": [
+    100,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M0 80 H100 M92 74 L100 80 L92 86 M20 100 V0 M14 8 L20 0 L26 8",
+     "role": "line"
+    },
+    {
+     "d": "M32 10 Q62 140 92 10",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "number-line",
+   "name": "数轴",
+   "nameEn": "Number line",
+   "category": "math",
+   "viewBox": [
+    120,
+    30
+   ],
+   "defaultSize": [
+    120,
+    30
+   ],
+   "paths": [
+    {
+     "d": "M0 15 H120 M112 9 L120 15 L112 21",
+     "role": "line"
+    },
+    {
+     "d": "M15 9 V21 M45 9 V21 M75 9 V21 M105 9 V21",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "venn-2",
+   "name": "两集合",
+   "nameEn": "Venn 2",
+   "category": "math",
+   "viewBox": [
+    120,
+    80
+   ],
+   "defaultSize": [
+    120,
+    80
+   ],
+   "paths": [
+    {
+     "d": "M6 40 A36 36 0 1 0 78 40 A36 36 0 1 0 6 40 Z",
+     "role": "body"
+    },
+    {
+     "d": "M42 40 A36 36 0 1 0 114 40 A36 36 0 1 0 42 40 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "venn-3",
+   "name": "三集合",
+   "nameEn": "Venn 3",
+   "category": "math",
+   "viewBox": [
+    100,
+    95
+   ],
+   "defaultSize": [
+    100,
+    95
+   ],
+   "paths": [
+    {
+     "d": "M5 35 A30 30 0 1 0 65 35 A30 30 0 1 0 5 35 Z",
+     "role": "body"
+    },
+    {
+     "d": "M35 35 A30 30 0 1 0 95 35 A30 30 0 1 0 35 35 Z",
+     "role": "body"
+    },
+    {
+     "d": "M20 60 A30 30 0 1 0 80 60 A30 30 0 1 0 20 60 Z",
+     "role": "body"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "bracket-curly",
+   "name": "花括号",
+   "nameEn": "Curly bracket",
+   "category": "math",
+   "viewBox": [
+    30,
+    100
+   ],
+   "defaultSize": [
+    30,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M30 0 C12 0 15 10 15 25 V40 C15 48 8 50 0 50 C8 50 15 52 15 60 V75 C15 90 12 100 30 100",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 1,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "b",
+     "x": 1,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "bracket-square",
+   "name": "方括号",
+   "nameEn": "Square bracket",
+   "category": "math",
+   "viewBox": [
+    30,
+    100
+   ],
+   "defaultSize": [
+    30,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M25 0 H5 V100 H25",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.83,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 0.83,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "b",
+     "x": 0.83,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0.17,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "paren",
+   "name": "圆括号",
+   "nameEn": "Parenthesis",
+   "category": "math",
+   "viewBox": [
+    30,
+    100
+   ],
+   "defaultSize": [
+    30,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M25 0 C0 25 0 75 25 100",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.83,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 0.83,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "b",
+     "x": 0.83,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0.05,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "integral",
+   "name": "积分符号",
+   "nameEn": "Integral",
+   "category": "math",
+   "viewBox": [
+    50,
+    110
+   ],
+   "defaultSize": [
+    50,
+    110
+   ],
+   "paths": [
+    {
+     "d": "M44 14 C44 2 34 0 30 12 L20 98 C16 110 6 108 6 96",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "sigma",
+   "name": "求和符号",
+   "nameEn": "Sigma",
+   "category": "math",
+   "viewBox": [
+    80,
+    110
+   ],
+   "defaultSize": [
+    80,
+    110
+   ],
+   "paths": [
+    {
+     "d": "M70 8 H8 L40 55 L8 102 H70",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "sqrt",
+   "name": "根号",
+   "nameEn": "Square root",
+   "category": "math",
+   "viewBox": [
+    120,
+    100
+   ],
+   "defaultSize": [
+    120,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M0 60 L12 52 L30 100 L60 0 H120",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.5,
+     "y": 0,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 1,
+     "y": 0.5,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0.5,
+     "y": 1,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.5,
+     "dir": "w"
+    }
+   ]
+  },
+  {
+   "id": "angle",
+   "name": "角",
+   "nameEn": "Angle",
+   "category": "math",
+   "viewBox": [
+    100,
+    100
+   ],
+   "defaultSize": [
+    100,
+    100
+   ],
+   "paths": [
+    {
+     "d": "M0 90 H90 M0 90 L60 20",
+     "role": "line"
+    },
+    {
+     "d": "M30 90 A30 30 0 0 0 19.5 67.2",
+     "role": "line"
+    }
+   ],
+   "anchors": [
+    {
+     "id": "t",
+     "x": 0.6,
+     "y": 0.2,
+     "dir": "n"
+    },
+    {
+     "id": "r",
+     "x": 0.9,
+     "y": 0.9,
+     "dir": "e"
+    },
+    {
+     "id": "b",
+     "x": 0,
+     "y": 0.9,
+     "dir": "s"
+    },
+    {
+     "id": "l",
+     "x": 0,
+     "y": 0.9,
+     "dir": "w"
+    }
+   ]
+  }
+ ]
+};
+const NS="http://www.w3.org/2000/svg";
+const root=document.getElementById("root");
+document.getElementById("n").textContent="共 "+LIB.shapes.length+" 个图形 · "+LIB.categories.length+" 个分类 · CC0";
+function svgOf(s){
+  const [w,h]=s.viewBox,pad=3;
+  let o='<svg viewBox="'+(-pad)+' '+(-pad)+' '+(w+2*pad)+' '+(h+2*pad)+'" xmlns="'+NS+'" stroke-linejoin="round" stroke-linecap="round">';
+  for(const p of s.paths){
+    if(p.role==="solid")o+='<path d="'+p.d+'" fill="var(--accent)" stroke="var(--accent)" stroke-width="2"/>';
+    else if(p.role==="line")o+='<path d="'+p.d+'" fill="none" stroke="var(--accent)" stroke-width="2.5"/>';
+    else if(p.role==="dash")o+='<path d="'+p.d+'" fill="none" stroke="var(--accent)" stroke-width="2" stroke-dasharray="6 5"/>';
+    else o+='<path d="'+p.d+'" fill="var(--soft)" stroke="var(--accent)" stroke-width="2.5"/>';
+  }
+  o+='<g class="anch" style="display:none">'+s.anchors.map(a=>'<circle class="dot" cx="'+a.x*w+'" cy="'+a.y*h+'" r="3.5"/>').join("")+'</g></svg>';
+  return o;
+}
+for(const c of LIB.categories){
+  const list=LIB.shapes.filter(s=>s.category===c.id);
+  const h=document.createElement("h2");h.textContent=c.name+"("+list.length+")";root.appendChild(h);
+  const g=document.createElement("div");g.className="grid";
+  g.innerHTML=list.map(s=>'<div class="c">'+svgOf(s)+'<b>'+s.name+'</b><i>'+s.id+'</i></div>').join("");
+  root.appendChild(g);
+}
+document.getElementById("a").onchange=e=>document.querySelectorAll(".anch").forEach(x=>x.style.display=e.target.checked?"":"none");
+</script></body></html>
