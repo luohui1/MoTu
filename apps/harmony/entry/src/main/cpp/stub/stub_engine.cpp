@@ -114,6 +114,8 @@ struct MotuEngine {
     bool minimap = true;
     std::vector<Pt> predicted;
     float lastX = 0, lastY = 0, downX = 0, downY = 0;
+    double downMs = 0;          // 本次按下的时间
+    double lastInkEndMs = -1e9; // 上一笔落盘的时间（书写中的点是墨点，不当点选）
     bool erasedThisDrag = false;
     float pinchLast = 1, pinchDx = 0, pinchDy = 0;
     Theme theme;
@@ -668,6 +670,7 @@ std::string onPointer(MotuEngine *e, const Json &j)
     if (phase == "down") {
         e->downX = e->lastX = x;
         e->downY = e->lastY = y;
+        e->downMs = tMs;
         e->erasedThisDrag = false;
         const bool penLike = device == "pen" || device == "mouse";
         int side = 0;
@@ -694,9 +697,10 @@ std::string onPointer(MotuEngine *e, const Json &j)
                 e->drag = MotuEngine::Drag::Lasso;
             }
         } else if (isMap && penLike && e->tool == "pen" &&
-                   (!e->canvas.hitPort(cx, cy, e->zoom, side).empty() || e->canvas.hitMoveHandle(cx, cy, e->zoom)) &&
+                   (!e->canvas.hitPort(cx, cy, e->zoom, side).empty() || e->canvas.hitMoveHandle(cx, cy, e->zoom) ||
+                    e->canvas.hitResize(cx, cy, e->zoom)) &&
                    e->canvas.down(cx, cy, device, e->tool, tMs, e->zoom)) {
-            e->drag = MotuEngine::Drag::Canvas;  // 笔落在连接点上拉线、落在移动把手上移动卡片，不写字
+            e->drag = MotuEngine::Drag::Canvas;  // 笔落在连接点上拉线、移动把手上移动卡片、四角把手上改大小，不写字
         } else if (penLike && e->tool == "pen") {
             inkBegin(e);
             inkAdd(e, x, y, pressure);
@@ -767,8 +771,14 @@ std::string onPointer(MotuEngine *e, const Json &j)
         e->drag = MotuEngine::Drag::None;
         if (drag == MotuEngine::Drag::Ink) {
             e->drag = MotuEngine::Drag::Ink;
-            // 笔轻点（< 3vp、≤ 3 个点）：不留墨点，当作点选（卡片 / 连线 / 容器 / 空白取消选中、双击空白新建卡片）
-            const bool tap = std::hypot(x - e->downX, y - e->downY) < 3 && e->cur.pts.size() <= 3;
+            // 笔轻点：不留墨点，当作点选（卡片 / 连线 / 容器 / 空白取消选中、双击空白新建卡片）。
+            // 真笔点一下有十几个报点，所以按“没挪动 + 短”判断；紧接着上一笔（书写中）点的点、顿号仍是墨点
+            float spread = 0;  // 各点离第一点的最远距离（视图 vp）
+            for (const auto &p : e->cur.pts) {
+                spread = std::max(spread, std::hypot(p.x - e->cur.pts[0].x, p.y - e->cur.pts[0].y) * e->zoom);
+            }
+            const bool still = std::hypot(x - e->downX, y - e->downY) < 3 && spread < 3;
+            const bool tap = still && (e->cur.pts.size() <= 3 || (tMs - e->downMs < 250 && tMs - e->lastInkEndMs > 700));
             if (tap && isMap) {
                 inkEnd(e, false);
                 float dcx = 0, dcy = 0;
@@ -787,6 +797,7 @@ std::string onPointer(MotuEngine *e, const Json &j)
                 }
             } else {
                 inkEnd(e, up);
+                e->lastInkEndMs = tMs;
             }
         } else if (drag == MotuEngine::Drag::Canvas) {
             if (e->canvas.up(cx, cy, !up, tMs)) {

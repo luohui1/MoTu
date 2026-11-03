@@ -11,7 +11,7 @@ namespace motu {
 namespace {
 
 constexpr float kFont = 15, kLineH = 22, kPadY = 10, kBar = 3, kPadL = 12, kPadR = 12;
-constexpr float kMinW = 120, kMinH = 44, kMaxW = 360, kMaxResizeW = 480;
+constexpr float kMinW = 120, kMinH = 44, kMaxW = 360, kMaxResizeW = 480, kMaxResizeH = 1200;
 constexpr float kBodyFont = 13, kBodyH = 18;
 constexpr float kGrid = 8, kColGap = 72, kRowGap = 16;
 constexpr float kFrameBar = 32;
@@ -283,6 +283,7 @@ void CardCanvas::relayout()
 {
     rects.clear();
     lines.clear();
+    autoH.clear();
     // 折叠：隐藏层级下游
     std::set<std::string> hidden;
     for (const auto &c : d->cards) {
@@ -322,6 +323,8 @@ void CardCanvas::relayout()
             h += formulaScale(c, w) * c.fh + (ls.empty() ? 0 : kFormulaGap);
         }
         h = std::max(kMinH, h);
+        autoH[c.id] = h;
+        h = std::max(h, c.h);  // 用户拉高过：留出手写的地方
         CRect r;
         r.x = c.x;
         r.y = c.y;
@@ -487,6 +490,37 @@ bool CardCanvas::hitMoveHandle(float cx, float cy, float zoom) const
 {
     float hx = 0, hy = 0;
     return moveHandle(zoom, hx, hy) && std::hypot(cx - hx, cy - hy) <= kHandleHit / zoom;
+}
+
+bool CardCanvas::cornerAt(float cx, float cy, float zoom, std::string &id, int &i, int &k) const
+{
+    const float thr = 14 / zoom;  // 与连接点同一阈值（外壳 C 层也按它判断笔不出墨）
+    for (const auto &sid : selCards) {
+        auto it = rects.find(sid);
+        if (it == rects.end()) {
+            continue;
+        }
+        const CRect &r = it->second;
+        const float xs[2] = {r.x, r.r()}, ys[2] = {r.y, r.b()};
+        for (int a = 0; a < 2; ++a) {
+            for (int b = 0; b < 2; ++b) {
+                if (std::hypot(cx - xs[a], cy - ys[b]) <= thr) {
+                    id = sid;
+                    i = a;
+                    k = b;
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+bool CardCanvas::hitResize(float cx, float cy, float zoom) const
+{
+    std::string id;
+    int i = 0, k = 0;
+    return cornerAt(cx, cy, zoom, id, i, k);
 }
 
 bool CardCanvas::layeredDrag() const
@@ -747,22 +781,20 @@ bool CardCanvas::down(float cx, float cy, const std::string &device, const std::
         linkTarget_.clear();
         return true;
     }
-    // 选中卡片的四角把手：改宽度
-    const float hthr = 12 / zoom;
-    for (const auto &id : selCards) {
-        const CRect &r = rects[id];
-        const float cxs[2] = {r.x, r.r()}, cys[2] = {r.y, r.b()};
-        for (int i = 0; i < 2; ++i) {
-            for (int k = 0; k < 2; ++k) {
-                if (std::hypot(cx - cxs[i], cy - cys[k]) <= hthr) {
-                    drag_ = Drag::CardResize;
-                    dragId_ = id;
-                    resizeLeft_ = i == 0;
-                    dragW0_ = r.w;
-                    dragOrig_[id] = {r.x, r.y};
-                    return true;
-                }
-            }
+    // 选中卡片的四角把手：改宽度和高度
+    {
+        std::string id;
+        int i = 0, k = 0;
+        if (cornerAt(cx, cy, zoom, id, i, k)) {
+            const CRect &r = rects[id];
+            drag_ = Drag::CardResize;
+            dragId_ = id;
+            resizeLeft_ = i == 0;
+            resizeTop_ = k == 0;
+            dragW0_ = r.w;
+            dragH0_ = r.h;
+            dragOrig_[id] = {r.x, r.y};
+            return true;
         }
     }
     // 选中容器的右下角：改大小
@@ -884,11 +916,28 @@ bool CardCanvas::move(float cx, float cy)
                 dragOrig_["_touched"] = {0, 0};
             }
             const auto o = dragOrig_[dragId_];
-            float w = dragW0_ + (resizeLeft_ ? -(cx - downX_) : (cx - downX_));
-            w = std::max(kMinW, std::min(kMaxResizeW, grid ? snap(w) : w));
-            k->w = w;
-            if (resizeLeft_) {
-                k->x = o.first + dragW0_ - w;
+            // 宽 / 高各自挪过 4 vp 才改（只想拉高时不会顺带把宽度吸附变了，反之亦然）
+            const float dx = cx - downX_;
+            if (std::fabs(dx) > 4 / zoom_ || k->w > 0) {
+                float w = dragW0_ + (resizeLeft_ ? -dx : dx);
+                w = std::max(kMinW, std::min(kMaxResizeW, grid ? snap(w) : w));
+                k->w = w;
+                if (resizeLeft_) {
+                    k->x = o.first + dragW0_ - w;
+                }
+            }
+            // 高度不低于内容
+            const float dy = cy - downY_;
+            if (std::fabs(dy) > 4 / zoom_ || k->h > 0) {
+                relayout();
+                auto a = autoH.find(k->id);
+                const float hmin = a != autoH.end() ? a->second : kMinH;
+                float h = dragH0_ + (resizeTop_ ? -dy : dy);
+                h = std::max(hmin, std::min(kMaxResizeH, grid ? snap(h) : h));
+                k->h = h > hmin + 0.5f ? h : 0;  // 拉回到内容高度 = 恢复自动
+                if (resizeTop_) {
+                    k->y = o.second + dragH0_ - h;
+                }
             }
             relayout();
             return true;
@@ -1842,8 +1891,8 @@ std::string CardCanvas::toJson() const
     char buf[160];
     for (size_t i = 0; i < d->cards.size(); ++i) {
         const Card &c = d->cards[i];
-        std::snprintf(buf, sizeof(buf), ",\"x\":%.1f,\"y\":%.1f,\"w\":%.1f,\"density\":%d,\"collapsed\":%s", c.x, c.y, c.w,
-                      c.density, c.collapsed ? "true" : "false");
+        std::snprintf(buf, sizeof(buf), ",\"x\":%.1f,\"y\":%.1f,\"w\":%.1f,\"h\":%.1f,\"density\":%d,\"collapsed\":%s", c.x,
+                      c.y, c.w, c.h, c.density, c.collapsed ? "true" : "false");
         std::string f;
         if (!c.formula.empty()) {
             char fb[96];
@@ -1884,6 +1933,7 @@ void CardCanvas::fromJson(const Json &j)
             c.x = static_cast<float>(cj.num("x"));
             c.y = static_cast<float>(cj.num("y"));
             c.w = static_cast<float>(cj.num("w"));
+            c.h = static_cast<float>(cj.num("h"));
             c.density = static_cast<int>(cj.num("density", 1));
             c.collapsed = cj.boolean("collapsed");
             c.formula = cj.str("formula");
@@ -2046,7 +2096,7 @@ std::string CardCanvas::stateJson(const CView &v) const
     }
     std::snprintf(buf, sizeof(buf), ",\"count\":%zu,\"rect\":[%.1f,%.1f,%.1f,%.1f]", selCards.size(), sx, sy, sw, sh);
     o += ",\"sel\":{\"kind\":" + quote(kind) + buf + extra + "}";
-    // 选中卡片的连接点（外壳 C 层：笔落在连接点上要拉线，不写字）
+    // 选中卡片的连接点 + 四角把手（外壳 C 层：笔落在这些点上是拉线 / 改大小，不写字）
     o += ",\"ports\":[";
     bool fp = true;
     for (const auto &id : selCards) {
@@ -2054,9 +2104,15 @@ std::string CardCanvas::stateJson(const CView &v) const
         if (it == rects.end()) {
             continue;
         }
-        for (int sd = 0; sd < 4; ++sd) {
+        const CRect &r = it->second;
+        for (int sd = 0; sd < 8; ++sd) {
             float px = 0, py = 0;
-            portPoint(it->second, sd, px, py);
+            if (sd < 4) {
+                portPoint(r, sd, px, py);
+            } else {
+                px = (sd & 1) ? r.r() : r.x;
+                py = (sd & 2) ? r.b() : r.y;
+            }
             std::snprintf(buf, sizeof(buf), "%s[%.1f,%.1f]", fp ? "" : ",", vx(px), vy(py));
             o += buf;
             fp = false;

@@ -24,6 +24,7 @@ struct Card {
     std::string frame;      // 所属容器
     float x = 0, y = 0;     // 左上角（内容坐标）
     float w = 0;            // 0 = 按标题自动（120–360）
+    float h = 0;            // 0 = 按内容自动；拖四角把手拉高后为卡片高度（给卡片里手写留地方，不低于内容）
     int density = 1;        // 0 胶囊（只标题）| 1 卡片（标题 + 第一块内容）
     bool collapsed = false; // 折叠层级下游
     // 公式（文档/04 3.1：外壳用 MathJax 渲染成图，经 motu_engine_set_image 按 fkey 交给引擎）
@@ -106,6 +107,7 @@ public:
 
     // —— 派生（relayout 计算）——
     std::map<std::string, CRect> rects;  // 可见卡片的内容矩形
+    std::map<std::string, float> autoH;  // 卡片按内容的高度（拉高度时的下限）
     std::map<std::string, std::vector<std::string>> lines;  // 卡片标题折行
 
     void relayout();
@@ -129,6 +131,8 @@ public:
     /** 移动把手：选中卡片包围框上方的四向箭头圆钮（视图半径 13 vp），按住拖动 = 移动选中的卡片 */
     bool moveHandle(float zoom, float &hx, float &hy) const;
     bool hitMoveHandle(float cx, float cy, float zoom) const;
+    /** 选中卡片的四角把手（视图半径 14 vp）：拖动改宽度和高度 */
+    bool hitResize(float cx, float cy, float zoom) const;
     bool bounds(float &x0, float &y0, float &x1, float &y1) const;
     /** 卡片里各块的纵向范围（相对卡片顶，内容坐标）；没有正文 / 公式时对应区间为空 */
     struct CardParts {
@@ -188,7 +192,10 @@ private:
     float downX_ = 0, downY_ = 0, lastX_ = 0, lastY_ = 0, curX_ = 0, curY_ = 0;
     float zoom_ = 1;
     std::map<std::string, std::pair<float, float>> dragOrig_;  // 拖动开始时各卡片 / 容器的位置
-    float dragW0_ = 0;
+    float dragW0_ = 0, dragH0_ = 0;
+    bool resizeTop_ = false;
+    /** 按在哪张选中卡片的哪个角上（i：0 左 1 右，k：0 上 1 下） */
+    bool cornerAt(float cx, float cy, float zoom, std::string &id, int &i, int &k) const;
     std::string linkTarget_;
     std::vector<float> guideX_, guideY_;  // 智能参考线（内容坐标）
     double lastEmptyTap_ = -1e9;
