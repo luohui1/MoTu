@@ -1,0 +1,42 @@
+// 测试模块（只用于真机自测，不进正式包）：
+//   1. test/PenInject.test.ets：UiTest 注入手写笔轨迹（Pen Kit 不接收 uinput 注入的笔事件，见 手写方案.md 5.2）；
+//   2. penlab/PenLabAbility：Pen Kit 手写套件实验页，可调左侧留白 / 顶部留白 / widthRatio / heightRatio，
+//      不覆盖主包就能复现手写页的笔迹问题（aa start -b com.motu.notes -m entry_test -a PenLabAbility --ps lab.side 320 ...）。
+// 依据：DevEco 6.0.1 自带 ohosTest（stage 模式）模板；@ohos.UiTest Driver.injectPenPointerAction（API 18）
+{
+  "module": {
+    "name": "entry_test",
+    "type": "feature",
+    "description": "$string:module_test_desc",
+    "deviceTypes": [
+      "phone",
+      "tablet",
+      "2in1"
+    ],
+    "deliveryWithInstall": true,
+    "installationFree": false,
+    "mainElement": "TestAbility",
+    "pages": "$profile:test_pages",
+    "abilities": [
+      {
+        "name": "TestAbility",
+        "srcEntry": "./ets/testability/TestAbility.ets",
+        "description": "$string:TestAbility_desc",
+        "label": "$string:TestAbility_label",
+        "icon": "$media:icon",
+        "exported": true,
+        "startWindowIcon": "$media:icon",
+        "startWindowBackground": "$color:start_window_background"
+      },
+      {
+        "name": "PenLabAbility",
+        "srcEntry": "./ets/penlab/PenLabAbility.ets",
+        "label": "$string:PenLab_label",
+        "icon": "$media:icon",
+        "exported": true,
+        "startWindowIcon": "$media:icon",
+        "startWindowBackground": "$color:start_window_background"
+      }
+    ]
+  }
+}

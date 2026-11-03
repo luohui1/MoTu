@@ -8,6 +8,8 @@
  *   HandwriteController.save(path): Promise<void> / load(path) / onLoad(AsyncCallback<string>)（5.0.0(12)）
  *   https://developer.huawei.com/consumer/cn/doc/harmonyos-references/pen-handwritecomponent
  *   https://developer.huawei.com/consumer/cn/doc/harmonyos-references/pen-handwritecontroller
+ * 诊断（手写方案.md 2.x“抬笔后变细”排查）：记录画布缩放（onScale）与组件尺寸变化——Pen Kit 加载时按组件当前宽度
+ * 建页（套件日志 loadpage paintWidth），之后组件变宽 / 变窄会把整页按比例重新缩放。
  */
 import { HandwriteComponent, HandwriteController } from '@kit.Penkit';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -69,17 +71,28 @@ export struct PenKitInkView {
   }
 
   build() {
-    HandwriteComponent({
-      handwriteController: this.controller,
-      // defaultPenType / defaultPenInfo 为 5.1.0(18) 起，工程最低兼容 API 12，用套件默认笔刷
-      onInit: () => {
-        // 画布初始化完成后加载；文件不存在时套件新建一份
-        try {
-          this.controller.load(this.filePath);
-        } catch (e) {
-          Log.e(`Pen Kit 加载失败 ${(e as BusinessError).message}`);
+    Column() {
+      HandwriteComponent({
+        handwriteController: this.controller,
+        // defaultPenType / defaultPenInfo 为 5.1.0(18) 起；不传：套件自己记住用户在它面板里选的笔和笔宽，
+        // 传了每次打开都会被重置。笔宽刻度与导图页笔参数面板一致（PenCatalog.ets）。
+        onInit: () => {
+          // 画布初始化完成后加载；文件不存在时套件新建一份
+          try {
+            this.controller.load(this.filePath);
+          } catch (e) {
+            Log.e(`Pen Kit 加载失败 ${(e as BusinessError).message}`);
+          }
+        },
+        onScale: (scale: number) => {
+          Log.d(`Pen Kit 画布缩放 ${scale.toFixed(3)}`);
         }
-      }
+      })
+    }
+    .width('100%')
+    .height('100%')
+    .onAreaChange((oldArea: Area, newArea: Area) => {
+      Log.i(`Pen Kit 组件尺寸 ${oldArea.width}x${oldArea.height} → ${newArea.width}x${newArea.height} vp`);
     })
   }
 }
