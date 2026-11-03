@@ -369,6 +369,22 @@ int main(int argc, char **argv)
                    "公式图画在卡片里");
             const std::string js = state(e);
             expect(js.find("\"formula\":\"\\\\sum") != std::string::npos, "选中信息带公式原文");
+            // 再点已选中的卡片：点公式区 = 编辑公式，点标题行 = 编辑标题；标题框只盖标题行
+            pointer(e, "down", "finger", nf.x + 30, nf.y + nf.h - 22);
+            pointer(e, "up", "finger", nf.x + 30, nf.y + nf.h - 22);
+            expect(state(e).find("\"part\":\"formula\"") != std::string::npos, "点卡片公式区 = 请求编辑公式");
+            pointer(e, "down", "finger", nf.x + 30, nf.y + 14);
+            pointer(e, "up", "finger", nf.x + 30, nf.y + 14);
+            expect(state(e).find("\"part\":\"title\"") != std::string::npos, "点卡片标题行 = 请求编辑标题");
+            {
+                const std::string sj = state(e);
+                const size_t ti = sj.find("\"title_h\":", sj.find("\"title\":\"完全行为能力\""));
+                float th = 0;
+                if (ti != std::string::npos) {
+                    std::sscanf(sj.c_str() + ti + 10, "%f", &th);
+                }
+                expect(th >= 30 && th < nf.h - 30, "title_h 只含标题行");
+            }
             char vpCmd[160];
             std::snprintf(vpCmd, sizeof(vpCmd), "{\"cmd\":\"set_viewport\",\"pan_x\":%.3f,\"pan_y\":%.3f,\"zoom\":%.4f}", vpx, vpy, vz);
             apply(e, vpCmd);

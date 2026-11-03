@@ -43,7 +43,7 @@ export const bindView: (handle: number, viewId: string, scale: number) => number
 /** 解除视图绑定并释放回调（EngineView 销毁时） */
 export const unbindView: (viewId: string) => void;
 
-/** 原生层事件回调：{"event":"writing","on":bool} / {"event":"edit","node":id} / {"event":"state"} / {"event":"render","gpu":bool} */
+/** 原生层事件回调：{"event":"writing","on":bool} / {"event":"pan","on":bool} / {"event":"state","state":{…}} / {"event":"render","gpu":bool}（编辑请求在 state.edit_req 里） */
 export const setViewListener: (viewId: string, cb: (json: string) => void) => number;
 
 /** 节点位置：{"id","title","rect":[x,y,w,h]}（vp，相对视图），找不到为空串 */
