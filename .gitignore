@@ -1,0 +1,16 @@
+# Rust
+/core/target/
+**/target/
+# .NET / WinUI
+**/bin/
+**/obj/
+*.user
+# HarmonyOS / DevEco
+**/oh_modules/
+**/.preview/
+**/build/
+**/.hvigor/
+# misc
+.DS_Store
+Thumbs.db
+*.log
