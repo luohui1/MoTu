@@ -137,6 +137,7 @@ export struct ContentArea {
         noteId: this.model.openedId,
         kind: this.openedKind(),
         title: this.openedTitle(),
+        topInset: this.topInset,
         actions: this.actions
       })
     }

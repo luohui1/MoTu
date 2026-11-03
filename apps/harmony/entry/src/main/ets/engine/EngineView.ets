@@ -12,8 +12,8 @@ import nativeEngine from 'libmotu_native.so';
 import { AppActions } from '../model/AppActions';
 import { AppModel } from '../model/AppModel';
 import { NoteKind } from '../workspace/NoteMeta';
-import { Colors, GlassLevel, Motion, Radius } from '../design/Tokens';
-import { GlassPanel } from '../design/GlassPanel';
+import { Colors, Motion, Radius } from '../design/Tokens';
+import { FloatingBar } from '../design/FloatingBar';
 import { IconButton } from '../design/Buttons';
 import { Log } from '../common/Log';
 import { EngineSink } from './EngineSink';
@@ -76,6 +76,8 @@ export struct EngineView {
   @Prop @Watch('onNoteChanged') noteId: string = '';
   @Prop kind: NoteKind = NoteKind.Map;
   @Prop title: string = '';
+  /** 顶部被浮动顶栏遮住的高度（导图工具条放在它下面） */
+  @Prop topInset: number = 0;
   @Consume('app') model: AppModel;
   actions?: AppActions;
   @State private preview: boolean = false;
@@ -309,42 +311,39 @@ export struct EngineView {
 
   @Builder
   mapTool(icon: string, selected: boolean, onTap: () => void) {
-    IconButton({ icon: icon, selected: selected, visualSize: 40, iconSize: 22, onTap: onTap })
+    IconButton({ icon: icon, selected: selected, visualSize: 36, iconSize: 24, onTap: onTap })
   }
 
-  /** 导图工具条：加子节点 / 折叠展开 / 定位 / 聚焦模式 / 适应全图 / 缩略图（书写时 0.35 透明） */
+  /**
+   * 导图工具条：FloatingBar（组件规范 4：pill，图标 24，间距 8，书写时 0.35 透明），放在顶栏下方右侧（style-guide 平板主界面）。
+   * 加子节点 / 折叠展开 | 定位 / 聚焦模式 / 适应全图 / 缩略图。
+   */
   @Builder
   mapTools() {
     Stack() {
-      GlassPanel({ level: GlassLevel.L2, radius: Radius.pill }) {
-        Column({ space: 4 }) {
-          this.mapTool('plus', false, () => this.addChildAndEdit())
-          this.mapTool('fold-vertical', false, () => {
-            this.send(EngineCommands.toggleCollapsed('$selection'));
-          })
-          Divider().width(20).color(Colors.lineSubtle).margin({ top: 2, bottom: 2 })
-          this.mapTool('target', false, () => {
-            this.send(EngineCommands.focus('$selection'));
-          })
-          this.mapTool('focus', this.focusMode, () => {
-            this.focusMode = !this.focusMode;
-            this.send(EngineCommands.setFocusMode(this.focusMode));
-          })
-          this.mapTool('maximize', false, () => {
-            this.send(EngineCommands.fit(0, 0));
-          })
-          this.mapTool('layers', this.minimap, () => {
-            this.minimap = !this.minimap;
-            this.send(EngineCommands.setMinimap(this.minimap));
-          })
-        }
-        .padding({ top: 6, bottom: 6, left: 4, right: 4 })
-        .alignItems(HorizontalAlign.Center)
+      FloatingBar({ writing: this.model.writing, isPc: this.model.isPc() }) {
+        this.mapTool('plus', false, () => this.addChildAndEdit())
+        this.mapTool('fold-vertical', false, () => {
+          this.send(EngineCommands.toggleCollapsed('$selection'));
+        })
+        Divider().vertical(true).height(20).color(Colors.lineSubtle)
+        this.mapTool('target', false, () => {
+          this.send(EngineCommands.focus('$selection'));
+        })
+        this.mapTool('focus', this.focusMode, () => {
+          this.focusMode = !this.focusMode;
+          this.send(EngineCommands.setFocusMode(this.focusMode));
+        })
+        this.mapTool('maximize', false, () => {
+          this.send(EngineCommands.fit(0, 0));
+        })
+        this.mapTool('layers', this.minimap, () => {
+          this.minimap = !this.minimap;
+          this.send(EngineCommands.setMinimap(this.minimap));
+        })
       }
     }
-    .position({ right: 16, bottom: this.minimap ? 16 + 110 + 12 : 16 })
-    .opacity(this.model.writing ? 0.35 : 1)
-    .animation({ duration: Motion.baseMs, curve: Motion.base() })
+    .position({ right: 12, top: this.topInset + 12 })
   }
 
   // ---------------- 跨应用拖入（UDMF） ----------------
@@ -460,7 +459,7 @@ export struct EngineView {
           .padding({ left: 8, right: 8, top: 3, bottom: 3 })
           .borderRadius(Radius.pill)
           .backgroundColor(Colors.glassFillStrong)
-          .position({ x: 12, y: 12 })
+          .position({ x: 12, y: this.topInset + 12 })
           .hitTestBehavior(HitTestMode.Transparent)
       }
     }
