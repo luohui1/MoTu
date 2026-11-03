@@ -1,0 +1,61 @@
+11-03 14:16:05.017 17248 17248 D A0A0F0/com.motu.notes/MoTu: EntryAbility onForeground
+11-03 14:16:11.510 17248 17713 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=0.1 帧耗时 均3.88/峰6.41ms 输入→上屏 均14.56/峰14.56ms 纹理上传峰5.32ms
+11-03 14:16:12.700 17248 17713 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=32.3 帧耗时 均1.87/峰11.76ms 输入→上屏 均8.38/峰17.22ms 纹理上传峰10.62ms
+11-03 14:16:13.723 17248 17713 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=69.4 帧耗时 均1.52/峰9.86ms 输入→上屏 均8.61/峰17.89ms 纹理上传峰9.07ms
+11-03 14:16:14.733 17248 17713 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=52.9 帧耗时 均1.75/峰7.77ms 输入→上屏 均8.84/峰15.78ms 纹理上传峰6.61ms
+11-03 14:16:15.749 17248 17713 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=52.5 帧耗时 均2.25/峰11.93ms 输入→上屏 均8.81/峰20.17ms 纹理上传峰10.92ms
+11-03 14:16:16.839 17248 17713 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=50.8 帧耗时 均2.01/峰16.15ms 输入→上屏 均7.77/峰12.89ms 纹理上传峰14.97ms
+11-03 14:16:18.024 17248 17713 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=72.9 帧耗时 均1.59/峰8.32ms 输入→上屏 均8.28/峰16.31ms 纹理上传峰6.52ms
+11-03 14:16:19.042 17248 17713 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=93.9 帧耗时 均2.44/峰4.33ms 输入→上屏 均8.34/峰12.35ms 纹理上传峰0.00ms
+11-03 14:16:20.050 17248 17713 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=94.7 帧耗时 均3.69/峰5.87ms 输入→上屏 均9.68/峰14.18ms 纹理上传峰0.00ms
+11-03 14:16:21.316 17248 17713 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=65.9 帧耗时 均5.22/峰50.93ms 输入→上屏 均10.52/峰14.63ms 纹理上传峰48.16ms
+11-03 14:16:22.631 17248 17713 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=35.6 帧耗时 均1.63/峰9.79ms 输入→上屏 均13.58/峰187.59ms 纹理上传峰9.05ms
+11-03 14:16:23.640 17248 17713 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=50.9 帧耗时 均1.78/峰7.23ms 输入→上屏 均9.07/峰15.39ms 纹理上传峰6.31ms
+11-03 14:16:24.650 17248 17713 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=24.9 帧耗时 均2.67/峰10.29ms 输入→上屏 均9.74/峰16.97ms 纹理上传峰9.25ms
+11-03 14:16:41.889 17248 17713 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=16.8 帧耗时 均4.39/峰34.78ms 输入→上屏 均8.32/峰18.68ms 纹理上传峰32.38ms
+11-03 14:16:43.198 17248 17713 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=56.9 帧耗时 均1.76/峰9.18ms 输入→上屏 均7.91/峰17.31ms 纹理上传峰8.36ms
+11-03 14:16:44.205 17248 17713 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=52.9 帧耗时 均2.08/峰27.37ms 输入→上屏 均7.46/峰11.37ms 纹理上传峰26.30ms
+11-03 14:16:47.881 17248 17713 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=34.1 帧耗时 均1.71/峰8.87ms 输入→上屏 均10.32/峰46.42ms 纹理上传峰6.69ms
+11-03 14:16:49.131 17248 17713 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=81.2 帧耗时 均1.79/峰6.35ms 输入→上屏 均8.21/峰14.66ms 纹理上传峰5.55ms
+11-03 14:16:50.140 17248 17713 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=46.9 帧耗时 均2.16/峰9.35ms 输入→上屏 均8.92/峰12.32ms 纹理上传峰7.09ms
+11-03 14:16:51.197 17248 17713 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=10.5 帧耗时 均6.19/峰43.79ms 输入→上屏 均8.81/峰9.97ms 纹理上传峰42.02ms
+11-03 14:18:53.255 17248 17248 D A0A0F0/com.motu.notes/MoTu: EntryAbility onBackground
+11-03 14:19:55.383 17248 17248 D A0A0F0/com.motu.notes/MoTu: EntryAbility onForeground
+11-03 14:20:14.522 17248 17248 I A0A0F0/com.motu.notes/MoTu: engineNew handle=3 assets=/data/storage/el2/base/haps/entry/files/motu-assets
+11-03 14:20:14.538 17248 21567 I A0A0F0/com.motu.notes/MoTu: GPU 渲染路径就绪（GLES3，Maleoon 920）
+11-03 14:20:14.538 17248 17248 I A0A0F0/com.motu.notes/MoTu: EngineView 打开 mw0a2vi0f21a01 {"engine":"stub","render":"gpu|cpu","input":"native"}
+11-03 14:20:24.355 17248 17248 D A0A0F0/com.motu.notes/MoTu: EntryAbility onBackground
+11-03 14:21:08.239 17248 17248 D A0A0F0/com.motu.notes/MoTu: EntryAbility onForeground
+11-03 14:21:25.221 22829 22829 I A0A0F0/com.motu.notes/MoTu: AbilityStage onCreate
+11-03 14:21:25.244 22829 22829 I A0A0F0/com.motu.notes/MoTu: EntryAbility onCreate reason=1
+11-03 14:21:25.267 22829 22829 I A0A0F0/com.motu.notes/MoTu: EntryAbility onWindowStageCreate
+11-03 14:21:25.277 22829 22829 D A0A0F0/com.motu.notes/MoTu: EntryAbility onForeground
+11-03 14:21:25.501 22829 22829 I A0A0F0/com.motu.notes/MoTu: 素材 0.1.0 已安装到 /data/storage/el2/base/haps/entry/files/motu-assets（313 个文件，44 ms）
+11-03 14:21:25.502 22829 22829 I A0A0F0/com.motu.notes/MoTu: engineNew handle=1 assets=/data/storage/el2/base/haps/entry/files/motu-assets
+11-03 14:21:25.510 22829 22829 I A0A0F0/com.motu.notes/MoTu: 素材：模板 4 组，主题 8 套，纸张 13 种
+11-03 14:21:25.797 22829 22829 I A0A0F0/com.motu.notes/MoTu: [a92ab17d65bcf52 d9c3d3 1c492db]EntryAbility onNewWant reason=1
+11-03 14:21:28.672 22829 22829 I A0A0F0/com.motu.notes/MoTu: 新建笔记 mw0av10gb7bfa0 rich 未命名
+11-03 14:21:28.680 22829 22829 I A0A0F0/com.motu.notes/MoTu: engineNew handle=2 assets=/data/storage/el2/base/haps/entry/files/motu-assets
+11-03 14:21:28.681 22829 22829 I A0A0F0/com.motu.notes/MoTu: EngineView 打开 mw0av10gb7bfa0 {"engine":"stub","render":"gpu|cpu","input":"native"}
+11-03 14:21:28.696 22829 22829 I A0A0F0/com.motu.notes/MoTu: XComponent motu-view-1 已注册原生回调
+11-03 14:21:28.696 22829 22829 I A0A0F0/com.motu.notes/MoTu: Surface 创建 motu-view-1 2800x1840
+11-03 14:21:28.778 22829 23170 I A0A0F0/com.motu.notes/MoTu: GPU 渲染路径就绪（GLES3，Maleoon 920）
+11-03 14:21:40.637 22829 22829 I A0A0F0/com.motu.notes/MoTu: [a92ab17d749563b 3f2f725 eefbfb]EntryAbility onNewWant reason=1
+11-03 14:21:46.592 22829 23170 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=27.8 帧耗时 均2.06/峰9.22ms 输入→上屏 均7.09/峰11.57ms 纹理上传峰7.66ms
+11-03 14:21:47.609 22829 23170 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=49.9 帧耗时 均1.97/峰25.44ms 输入→上屏 均7.40/峰10.70ms 纹理上传峰23.53ms
+11-03 14:21:48.618 22829 23170 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=104.7 帧耗时 均2.09/峰5.11ms 输入→上屏 均9.03/峰13.46ms 纹理上传峰0.00ms
+11-03 14:21:50.528 22829 23170 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=38.9 帧耗时 均4.25/峰62.40ms 输入→上屏 均9.44/峰13.73ms 纹理上传峰58.01ms
+11-03 14:21:52.118 22829 23170 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=26.0 帧耗时 均1.77/峰9.54ms 输入→上屏 均10.77/峰75.09ms 纹理上传峰8.14ms
+11-03 14:21:53.137 22829 23170 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=99.6 帧耗时 均2.00/峰4.84ms 输入→上屏 均8.44/峰11.98ms 纹理上传峰0.00ms
+11-03 14:21:54.425 22829 23170 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=57.2 帧耗时 均4.03/峰81.39ms 输入→上屏 均9.44/峰12.30ms 纹理上传峰73.82ms
+11-03 14:21:55.436 22829 23170 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=103.6 帧耗时 均2.14/峰4.08ms 输入→上屏 均8.92/峰12.47ms 纹理上传峰0.00ms
+11-03 14:21:56.452 22829 23170 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=103.6 帧耗时 均3.47/峰6.17ms 输入→上屏 均10.29/峰14.28ms 纹理上传峰0.00ms
+11-03 14:21:58.308 22829 23170 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=38.4 帧耗时 均5.38/峰60.18ms 输入→上屏 均10.90/峰13.93ms 纹理上传峰54.64ms
+11-03 14:21:59.476 22829 23170 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=47.9 帧耗时 均1.83/峰8.71ms 输入→上屏 均7.51/峰10.84ms 纹理上传峰7.70ms
+11-03 14:22:00.484 22829 23170 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=97.7 帧耗时 均2.47/峰4.23ms 输入→上屏 均8.86/峰12.75ms 纹理上传峰0.00ms
+11-03 14:22:01.703 22829 23170 I A0A0F0/com.motu.notes/MoTu: [帧统计] fps=4.9 帧耗时 均14.00/峰62.11ms 输入→上屏 均8.18/峰11.43ms 纹理上传峰57.40ms
+11-03 14:22:25.626 22829 22829 I A0A0F0/com.motu.notes/MoTu: 新建笔记 mw0aw8yi224a22 map 实验设计框架
+11-03 14:22:25.644 22829 22829 I A0A0F0/com.motu.notes/MoTu: engineNew handle=3 assets=/data/storage/el2/base/haps/entry/files/motu-assets
+11-03 14:22:25.650 22829 23682 I A0A0F0/com.motu.notes/MoTu: GPU 渲染路径就绪（GLES3，Maleoon 920）
+11-03 14:22:25.650 22829 22829 I A0A0F0/com.motu.notes/MoTu: EngineView 打开 mw0aw8yi224a22 {"engine":"stub","render":"gpu|cpu","input":"native"}
+11-03 14:22:30.017 22829 22829 D A0A0F0/com.motu.notes/MoTu: EntryAbility onBackground
