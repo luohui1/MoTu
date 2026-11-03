@@ -20,6 +20,14 @@ export class SelInfo {
   arrow: string = '';
   label: string = '';
   frame_title: string = '';
+  /** 卡片公式 LaTeX（空 = 没有） */
+  formula: string = '';
+}
+
+/** 还没拿到图的公式：外壳渲染后 setImage */
+export class NeededImage {
+  key: string = '';
+  tex: string = '';
 }
 
 /** edit_req / toast：rev 变了才处理 */
@@ -40,6 +48,7 @@ export class CanvasState {
   sel_rev: number = 0;
   sel?: SelInfo;
   nodes?: NodeRectInfo[];
+  images_needed?: NeededImage[];
   edit_req?: RevItem;
   toast?: RevItem;
   grid: boolean = true;

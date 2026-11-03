@@ -182,6 +182,11 @@ class SetCardCmd {
   body?: string;
   /** capsule | card | toggle */
   density?: string;
+  /** 公式 LaTeX（空串 = 去掉公式）、图键、显示尺寸（逻辑像素） */
+  formula?: string;
+  formula_key?: string;
+  formula_w?: number;
+  formula_h?: number;
 }
 
 class SetLinkCmd {
@@ -403,6 +408,17 @@ export class EngineCommands {
     const c: SetCardCmd = new SetCardCmd();
     c.node = node;
     c.body = body;
+    return JSON.stringify(c);
+  }
+
+  /** 卡片公式：图先用 setImage(key) 交给引擎；tex 空串 = 去掉公式 */
+  static setCardFormula(node: string, tex: string, key: string, w: number, h: number): string {
+    const c: SetCardCmd = new SetCardCmd();
+    c.node = node;
+    c.formula = tex;
+    c.formula_key = key;
+    c.formula_w = Math.round(w * 100) / 100;
+    c.formula_h = Math.round(h * 100) / 100;
     return JSON.stringify(c);
   }
 

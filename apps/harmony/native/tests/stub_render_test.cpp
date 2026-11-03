@@ -333,6 +333,48 @@ int main(int argc, char **argv)
             expect(stateNum(e, "stroke_count") == strokes0, "把手上拖动不留笔迹");
         }
 
+        // b3. 公式：卡片挂上 LaTeX + 图键 + 尺寸 → 卡片加高、state 报 images_needed；交图后清掉并画出来
+        {
+            const NodeInfo before = nodeByTitle(e, "完全行为能力");
+            apply(e, R"({"cmd":"set_card","node":"$selection","formula":"\\sum_{n=1}^{\\infty} \\frac{1}{n^2}","formula_key":"fx1","formula_w":90,"formula_h":36})");
+            motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+            const NodeInfo withF = nodeByTitle(e, "完全行为能力");
+            expect(withF.h >= before.h + 30, "挂公式后卡片加高");
+            expect(state(e).find("\"images_needed\":[{\"key\":\"fx1\"") != std::string::npos, "没交图前报 images_needed");
+            std::vector<uint8_t> red(90 * 2 * 36 * 2 * 4);
+            for (size_t i = 0; i < red.size(); i += 4) {
+                red[i] = 230;  // R（预乘 RGBA）
+                red[i + 1] = 20;
+                red[i + 2] = 20;
+                red[i + 3] = 255;
+            }
+            expect(motu_engine_set_image(e, "fx1", red.data(), red.size(), 180, 72) == 0, "交图");
+            // 前面拖动后卡片可能在视口外：先记下视口，居中到卡片验完再还原（后面的用例依赖原视口）
+            float vpx = 0, vpy = 0, vz = 1;
+            {
+                const std::string s0 = state(e);
+                const size_t vi = s0.find("\"viewport\":{\"pan_x\":");
+                if (vi != std::string::npos) {
+                    std::sscanf(s0.c_str() + vi, "\"viewport\":{\"pan_x\":%f,\"pan_y\":%f,\"zoom\":%f", &vpx, &vpy, &vz);
+                }
+            }
+            apply(e, R"({"cmd":"focus","node":"$selection"})");
+            motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+            expect(state(e).find("\"images_needed\":[]") != std::string::npos, "交图后 images_needed 清空");
+            // 公式区中心附近应是红色（BGRA：B 小、R 大）
+            const NodeInfo nf = nodeByTitle(e, "完全行为能力");
+            const int px = static_cast<int>((nf.x + 30) * scale), py = static_cast<int>((nf.y + nf.h - 22) * scale);
+            const uint8_t *p = frame.data() + (static_cast<size_t>(py) * W + px) * 4;
+            expect(px >= 0 && py >= 0 && px < static_cast<int>(W) && py < static_cast<int>(H) && p[2] > 180 && p[0] < 80,
+                   "公式图画在卡片里");
+            const std::string js = state(e);
+            expect(js.find("\"formula\":\"\\\\sum") != std::string::npos, "选中信息带公式原文");
+            char vpCmd[160];
+            std::snprintf(vpCmd, sizeof(vpCmd), "{\"cmd\":\"set_viewport\",\"pan_x\":%.3f,\"pan_y\":%.3f,\"zoom\":%.4f}", vpx, vpy, vz);
+            apply(e, vpCmd);
+            motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+        }
+
         // c. 画面底部空白处新建 P → 子卡片 Q，再新建 R；从 R 的连接点拉到 Q（已有上游）：自动降为关系线 + Toast
         apply(e, R"({"cmd":"add_card","x":40,"y":440,"title":"P"})");
         apply(e, R"({"cmd":"add_child","parent":"$selection","title":"Q"})");

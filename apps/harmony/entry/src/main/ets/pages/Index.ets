@@ -22,6 +22,7 @@ import { DesktopLayout } from '../layout/DesktopLayout';
 import { handleGlobalShortcut } from '../layout/Shortcuts';
 import { NewFlowOverlay } from '../workspace/NewNoteFlow';
 import { OrganizeOverlay } from '../workspace/OrganizeDialogs';
+import { FormulaService, FormulaWebHost } from '../engine/FormulaService';
 import { AssetPickerOverlay } from '../workspace/AssetPickers';
 import { ContinuationState } from '../system/Continuation';
 import { StoreKeys } from '../common/WantKeys';
@@ -48,6 +49,7 @@ struct Index {
     this.controller = new AppController(this.model, this.getUIContext(), ctx, st);
     this.onSafeArea();
     this.controller.initAssets();
+    FormulaService.init(ctx.cacheDir);
     // 笔记数据库异步打开（第一次会迁移旧版笔记），打开后再处理启动参数（它们要按 id 找笔记）
     this.controller.start().then(() => this.onPending());
   }
@@ -121,6 +123,8 @@ struct Index {
       NewFlowOverlay({ actions: this.controller })
       // 笔记本 / 文件夹 / 笔记的名称对话框、"移动到…"
       OrganizeOverlay({ actions: this.controller })
+      // 看不见的公式渲染 Web（第一次用到公式时才创建，见 engine/FormulaService.ets）
+      FormulaWebHost()
       // 主题 / 纸张选择（L3）
       AssetPickerOverlay({ actions: this.controller })
     }

@@ -67,5 +67,8 @@ export const listThemes: (handle: number) => string;
 /** 切换导图主题（dark = 深色变体） */
 export const setTheme: (handle: number, themeId: string, dark: boolean) => number;
 
+/** 交给引擎一张外壳渲染好的图（公式等）：key 与卡片的 formula_key 对应，rgba 为预乘 RGBA8（w×h），之后自动重绘 */
+export const setImage: (handle: number, key: string, rgba: ArrayBuffer, width: number, height: number) => number;
+
 /** 编译进来的后端：{"engine":"rust"|"stub","render":"cpu"|"cpu+egl"} */
 export const backendInfo: () => string;

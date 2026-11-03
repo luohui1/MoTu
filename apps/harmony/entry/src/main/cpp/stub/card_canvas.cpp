@@ -19,6 +19,8 @@ constexpr float kFrameBar = 32;
 constexpr float kHandleGap = 36, kHandleR = 14, kHandleHit = 20;
 const char *kColorCycle[] = {"sky", "rose", "amber", "mint", "violet", "teal", "lemon", "pink"};
 
+constexpr float kFormulaGap = 6;  // 标题与公式的间距
+
 /** 粗略字宽：ASCII 0.56em，其余 1em（与 stub_engine 一致） */
 float charW(unsigned char c, float fs) { return c < 0x80 ? fs * 0.56f : fs; }
 
@@ -212,6 +214,30 @@ bool CardCanvas::selected(const std::string &id) const
     return std::find(selCards.begin(), selCards.end(), id) != selCards.end();
 }
 
+/** 公式在宽 w 的卡片里的缩放（放得下 = 1） */
+static float formulaScale(const Card &c, float w)
+{
+    const float avail = w - kBar - kPadL - kPadR;
+    return c.fw > avail && c.fw > 0 ? avail / c.fw : 1.0f;
+}
+
+void CardCanvas::setImage(const std::string &key, const uint8_t *rgba, int w, int h)
+{
+    if (key.empty() || rgba == nullptr || w <= 0 || h <= 0) {
+        return;
+    }
+    CardImage &img = images[key];
+    img.w = w;
+    img.h = h;
+    img.px.resize(static_cast<size_t>(w) * h * 4);
+    for (size_t i = 0; i < img.px.size(); i += 4) {
+        img.px[i] = rgba[i + 2];
+        img.px[i + 1] = rgba[i + 1];
+        img.px[i + 2] = rgba[i];
+        img.px[i + 3] = rgba[i + 3];
+    }
+}
+
 void CardCanvas::relayout()
 {
     rects.clear();
@@ -237,12 +263,22 @@ void CardCanvas::relayout()
         if (hidden.count(c.id) != 0) {
             continue;
         }
+        const bool hasFormula = !c.formula.empty() && c.fw > 0 && c.fh > 0;
         float w = c.w > 0 ? std::max(kMinW, std::min(kMaxResizeW, c.w))
                           : std::max(kMinW, std::min(kMaxW, textW(c.title.empty() ? "新卡片" : c.title, kFont) + kBar + kPadL + kPadR + 2));
-        std::vector<std::string> ls = wrap(c.title, kFont, w - kBar - kPadL - kPadR);
+        if (hasFormula && c.w <= 0) {
+            // 公式按原大小放得下就加宽卡片（最宽 kMaxResizeW），再宽就缩小公式
+            w = std::max(w, std::min(kMaxResizeW, c.fw + kBar + kPadL + kPadR + 2));
+        }
+        // 只有公式、没写标题时不占标题行
+        std::vector<std::string> ls = (hasFormula && c.title.empty()) ? std::vector<std::string>()
+                                                                       : wrap(c.title, kFont, w - kBar - kPadL - kPadR);
         float h = kPadY * 2 + static_cast<float>(ls.size()) * kLineH;
         if (c.density == 1 && !c.body.empty()) {
             h += kBodyH + 4;
+        }
+        if (hasFormula) {
+            h += formulaScale(c, w) * c.fh + (ls.empty() ? 0 : kFormulaGap);
         }
         h = std::max(kMinH, h);
         CRect r;
@@ -1222,6 +1258,13 @@ std::string CardCanvas::command(const Json &j, const CView &v, bool &changed)
             if (j.get("body") != nullptr) {
                 c->body = j.str("body");
             }
+            if (j.get("formula") != nullptr) {
+                // 公式：LaTeX + 图的键 + 显示尺寸（外壳渲染好后用 motu_engine_set_image 交图）；空串 = 去掉公式
+                c->formula = j.str("formula");
+                c->fkey = c->formula.empty() ? "" : j.str("formula_key");
+                c->fw = c->formula.empty() ? 0 : static_cast<float>(j.num("formula_w"));
+                c->fh = c->formula.empty() ? 0 : static_cast<float>(j.num("formula_h"));
+            }
             const std::string den = j.str("density");
             if (den == "capsule") {
                 c->density = 0;
@@ -1652,6 +1695,22 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
             drawText(truncate(c.body, kBodyFont, b.w - kBar - kPadL - kPadR), tx, ty - S(kLineH / 2) + S(kBodyH / 2 + 4),
                      S(kBodyFont), t.subText, false);
         }
+        // 公式图（外壳渲染后交来；还没到时先显示 LaTeX 原文）
+        if (!c.formula.empty() && c.fw > 0 && c.fh > 0) {
+            const size_t nLines = ls != lines.end() ? ls->second.size() : 0;
+            float fy = kPadY + static_cast<float>(nLines) * kLineH + (nLines > 0 ? kFormulaGap : 0);
+            if (c.density == 1 && !c.body.empty()) {
+                fy += kBodyH + 4;
+            }
+            const float k = formulaScale(c, b.w);
+            auto img = images.find(c.fkey);
+            if (img != images.end()) {
+                r.drawImage(img->second.px.data(), img->second.w, img->second.h, tx, y + S(fy), S(c.fw * k), S(c.fh * k));
+            } else {
+                drawText(truncate(c.formula, kBodyFont, b.w - kBar - kPadL - kPadR), tx, y + S(fy + c.fh * k / 2),
+                         S(kBodyFont), t.subText, false);
+            }
+        }
         // 折叠钮（左侧色条外）+ 折叠后的下游数字角标
         if (!treeChildren(c.id).empty()) {
             const float bx = x - S(11), by = y + h / 2;
@@ -1744,8 +1803,14 @@ std::string CardCanvas::toJson() const
         const Card &c = d->cards[i];
         std::snprintf(buf, sizeof(buf), ",\"x\":%.1f,\"y\":%.1f,\"w\":%.1f,\"density\":%d,\"collapsed\":%s", c.x, c.y, c.w,
                       c.density, c.collapsed ? "true" : "false");
+        std::string f;
+        if (!c.formula.empty()) {
+            char fb[96];
+            std::snprintf(fb, sizeof(fb), ",\"fw\":%.2f,\"fh\":%.2f", c.fw, c.fh);
+            f = ",\"formula\":" + quote(c.formula) + ",\"fkey\":" + quote(c.fkey) + fb;
+        }
         o += std::string(i ? "," : "") + "{\"id\":" + quote(c.id) + ",\"title\":" + quote(c.title) + ",\"body\":" +
-             quote(c.body) + ",\"color\":" + quote(c.color) + ",\"frame\":" + quote(c.frame) + buf + "}";
+             quote(c.body) + ",\"color\":" + quote(c.color) + ",\"frame\":" + quote(c.frame) + buf + f + "}";
     }
     o += "],\"links\":[";
     for (size_t i = 0; i < d->links.size(); ++i) {
@@ -1780,6 +1845,10 @@ void CardCanvas::fromJson(const Json &j)
             c.w = static_cast<float>(cj.num("w"));
             c.density = static_cast<int>(cj.num("density", 1));
             c.collapsed = cj.boolean("collapsed");
+            c.formula = cj.str("formula");
+            c.fkey = cj.str("fkey");
+            c.fw = static_cast<float>(cj.num("fw"));
+            c.fh = static_cast<float>(cj.num("fh"));
             doc.cards.push_back(c);
         }
     }
@@ -1896,7 +1965,8 @@ std::string CardCanvas::stateJson(const CView &v) const
         if (const Card *c = card(primary())) {
             extra = ",\"id\":" + quote(c->id) + ",\"color\":" + quote(c->color) + ",\"density\":" +
                     quote(c->density == 0 ? "capsule" : "card") + ",\"collapsed\":" + (c->collapsed ? "true" : "false") +
-                    ",\"has_children\":" + (treeChildren(c->id).empty() ? "false" : "true") + ",\"body\":" + quote(c->body);
+                    ",\"has_children\":" + (treeChildren(c->id).empty() ? "false" : "true") + ",\"body\":" + quote(c->body) +
+                    ",\"formula\":" + quote(c->formula);
         }
     } else if (!selLink.empty()) {
         for (const auto &l : d->links) {
@@ -1955,6 +2025,16 @@ std::string CardCanvas::stateJson(const CView &v) const
         std::snprintf(buf, sizeof(buf), ",\"handle\":[%.1f,%.1f]", vx(hx), vy(hy));
         o += buf;
     }
+    // 还没拿到图的公式（打开笔记后 / 复制卡片后），外壳据此渲染并 setImage
+    o += ",\"images_needed\":[";
+    std::set<std::string> asked;
+    for (const auto &c : d->cards) {
+        if (c.formula.empty() || c.fkey.empty() || images.count(c.fkey) != 0 || !asked.insert(c.fkey).second) {
+            continue;
+        }
+        o += std::string(asked.size() > 1 ? "," : "") + "{\"key\":" + quote(c.fkey) + ",\"tex\":" + quote(c.formula) + "}";
+    }
+    o += "]";
     o += ",\"edit_req\":{\"id\":" + quote(editCard) + ",\"rev\":" + std::to_string(editRev) + "}";
     o += ",\"toast\":{\"text\":" + quote(toast) + ",\"rev\":" + std::to_string(toastRev) + "}";
     o += std::string(",\"grid\":") + (grid ? "true" : "false") + ",\"downstream\":" + (withDownstream ? "true" : "false") +
