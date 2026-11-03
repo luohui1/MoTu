@@ -8,7 +8,10 @@ description: 鸿蒙（HarmonyOS NEXT / ArkTS / ArkUI / Pen Kit / Native Drawing�
 ## 1. 先查文档，再写代码
 1. `mcp__context7__query-docs`，`libraryId` 用 `/websites/developer_huawei_consumer_cn_doc_harmonyos-references`，问题写具体 API 名（如 `HandwriteComponent HandwriteController save load`、`OH_Drawing_CanvasDrawPath`、`SymbolGlyph symbolEffect`、`SegmentButton`）。
 2. 示例查 `/linganmin/harmonyos_samples`；ArkUI 属性查 `/pei0912/arkui_docs`。
-3. 对照本机声明文件确认签名：`D:\APPS\DevEco Studio\sdk\default\openharmony\ets\api\@kit.Penkit.d.ts`、`@kit.ArkUI.d.ts`、`@ohos.arkui.advanced.*.d.ts`；C 头文件在 `native\sysroot\usr\include\native_drawing\`、`ace\xcomponent\`、`native_window\`。
+3. 对照本机声明文件确认签名（SDK 根 `D:\APPS\DevEco Studio\sdk\default`）：
+   - Pen Kit（HMS 侧）：`hms\ets\kits\@kit.Penkit.d.ts`，具体 API 在 `hms\ets\api\@hms.*.d.ts`；
+   - ArkUI 系统组件：`openharmony\ets\component\*.d.ts`；高级组件：`openharmony\ets\api\@ohos.arkui.advanced.*.d.ets`（SegmentButton、Chip、ToolBar、TreeView、Dialog、Popup、SplitLayout、SubHeader、ComposeTitleBar、SelectionMenu、Filter、MultiNavigation 等都在）；Kit 聚合在 `openharmony\ets\kits\@kit.ArkUI.d.ts`；
+   - C 头文件：`openharmony\native\sysroot\usr\include\native_drawing\`、`ace\xcomponent\`、`native_window\`。
 4. 文档查不到、声明文件里也没有的 API 不要用。
 
 ## 2. 组件选择顺序

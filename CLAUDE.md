@@ -11,7 +11,7 @@
 
 ## 查文档
 - 写任何鸿蒙 API 前先用 context7 查：`mcp__context7__query-docs`，库 ID `/websites/developer_huawei_consumer_cn_doc_harmonyos-references`（官方参考，7 万+ 片段）；示例代码查 `/linganmin/harmonyos_samples`；ArkUI 细节查 `/pei0912/arkui_docs`。查不到再 WebFetch developer.huawei.com。
-- 本机 SDK 声明文件可直接读：`D:\APPS\DevEco Studio\sdk\default\openharmony\ets\api\`（`@ohos.*.d.ts`、`@kit.*.d.ts`）和 `native\sysroot\usr\include\`，以此为准核对签名。
+- 本机 SDK 声明文件可直接读，以此为准核对签名（根 `D:\APPS\DevEco Studio\sdk\default`）：Pen Kit 在 `hms\ets\kits\@kit.Penkit.d.ts` 与 `hms\ets\api\`；系统组件在 `openharmony\ets\component\`；高级组件在 `openharmony\ets\api\@ohos.arkui.advanced.*.d.ets`；C 头文件在 `openharmony\native\sysroot\usr\include\`。细则见 skill `harmony-dev`。
 
 ## 构建与自测（必须）
 - 工具链：`D:\APPS\DevEco Studio`；`hvigorw.bat` 在 `tools\hvigor\bin`，`ohpm.bat` 在 `tools\ohpm\bin`，`node.exe` 在 `tools\node`，`hdc.exe` 在 `sdk\default\openharmony\toolchains`。环境变量 `DEVECO_SDK_HOME=D:\APPS\DevEco Studio\sdk`、`NODE_HOME=D:\APPS\DevEco Studio\tools\node`。
