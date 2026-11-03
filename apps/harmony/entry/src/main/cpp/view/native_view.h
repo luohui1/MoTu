@@ -141,9 +141,14 @@ private:
     float engineZoom_ = 1;
     struct NodeBox {
         std::string id;
-        float x, y, w, h;  // 内容坐标
+        float x, y, w, h;  // 命中框（卡片外扩一圈），内容坐标
+        float tx, ty, tw, th;  // 笔轻点算点选的区域：卡片内容区（不含拉高后的手写区）/ 容器标题栏，内容坐标
     };
     std::vector<NodeBox> nodeBoxes_;  // 最近一次引擎状态里的节点框（命中测试缓存，持 vpMu_）
+    int64_t penDownNs_ = 0;    // 本次落笔时间
+    int64_t lastInkUpNs_ = 0;  // 上一笔留墨抬笔的时间（书写中的点不当点选）
+    /** 笔抬起时判定这一下是不是点选（与引擎同一规则）：是就不画这一笔，"tap" 字段告诉引擎 */
+    bool penTap(float x, float y, int64_t nowNs);
     std::vector<std::pair<float, float>> ports_;  // 选中卡片的连接点（内容坐标，持 vpMu_）
     bool hasHandle_ = false;                      // 选中卡片的移动把手（内容坐标，持 vpMu_）
     float handleX_ = 0, handleY_ = 0;

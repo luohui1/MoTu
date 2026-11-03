@@ -365,6 +365,17 @@ std::string CardCanvas::hitCard(float cx, float cy) const
     return "";
 }
 
+std::string CardCanvas::hitCardContent(float cx, float cy) const
+{
+    const std::string id = hitCard(cx, cy);
+    auto r = rects.find(id);
+    auto a = autoH.find(id);
+    if (id.empty() || r == rects.end() || a == autoH.end()) {
+        return id;
+    }
+    return cy - r->second.y <= a->second ? id : "";
+}
+
 void CardCanvas::portPoint(const CRect &r, int side, float &px, float &py) const
 {
     switch (side) {
@@ -2020,11 +2031,15 @@ std::string CardCanvas::stateJson(const CView &v) const
         }
         const CRect &r = it->second;
         const float m = 16;  // 命中缓存外扩：连接点 / 把手 / 折叠钮都算在卡片上
-        // title_h：标题行（含上下内边距）的高度，标题编辑框只盖这一条，不挡正文和公式
+        // title_h：标题行（含上下内边距）的高度，标题编辑框只盖这一条，不挡正文和公式；
+        // content_h：内容区高度（拉高后多出来的是手写区，笔点在那里留墨、不当点选）
         const float th = std::min(r.h, parts(c).titleB + kPadY);
-        std::snprintf(buf, sizeof(buf), ",\"rect\":[%.1f,%.1f,%.1f,%.1f],\"hit\":[%.1f,%.1f,%.1f,%.1f],\"title_h\":%.1f",
+        auto ah = autoH.find(c.id);
+        const float ch = ah != autoH.end() ? std::min(r.h, ah->second) : r.h;
+        std::snprintf(buf, sizeof(buf),
+                      ",\"rect\":[%.1f,%.1f,%.1f,%.1f],\"hit\":[%.1f,%.1f,%.1f,%.1f],\"title_h\":%.1f,\"content_h\":%.1f",
                       vx(r.x), vy(r.y), r.w * v.zoom, r.h * v.zoom, vx(r.x) - m, vy(r.y) - m, r.w * v.zoom + 2 * m,
-                      r.h * v.zoom + 2 * m, th * v.zoom);
+                      r.h * v.zoom + 2 * m, th * v.zoom, ch * v.zoom);
         o += std::string(first ? "" : ",") + "{\"id\":" + quote(c.id) + ",\"title\":" + quote(c.title) +
              ",\"parent\":" + quote(treeParent(c.id)) + ",\"collapsed\":" + (c.collapsed ? "true" : "false") + buf + "}";
         first = false;

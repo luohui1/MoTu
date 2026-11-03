@@ -124,6 +124,8 @@ public:
 
     // —— 命中（内容坐标）——
     std::string hitCard(float cx, float cy) const;
+    /** 落在卡片的内容区（标题 / 正文 / 公式，不含拉高后多出来的手写区）：笔轻点在这里才算点选 */
+    std::string hitCardContent(float cx, float cy) const;
     std::string hitLink(float cx, float cy, float zoom) const;
     std::string hitFrameBar(float cx, float cy) const;
     /** 选中卡片的连接点（0 上 1 右 2 下 3 左），返回卡片 id，side 写入 */

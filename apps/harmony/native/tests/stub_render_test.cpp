@@ -507,6 +507,46 @@ int main(int argc, char **argv)
             dragLine(e, "pen", t3.x + 12, t3.y + t3.h / 2, t3.x + t3.w / 2, t3.y + t3.h / 2, 6);
             penTap(t3.x + t3.w / 2 + 10, t3.y + t3.h / 2, 300);
             expect(stateNum(e, "stroke_count") == s1 + 2, "书写中紧接着点的点仍是墨点");
+            // 找一处空白：不压卡片 / 连线 / 容器（hit_test 为空），也不在缩略图里
+            float bx = -1, by = -1;
+            {
+                motu::Json st;
+                motu::parseJson(state(e), st);
+                float mm[4] = {0, 0, 0, 0};
+                if (const motu::Json *m = st.get("minimap_rect")) {
+                    for (size_t i = 0; i < 4 && i < m->arr.size(); ++i) {
+                        mm[i] = static_cast<float>(m->arr[i].n);
+                    }
+                }
+                for (float gy = 40; gy < H / scale - 40 && bx < 0; gy += 37) {
+                    for (float gx = 40; gx < W / scale - 40; gx += 41) {
+                        const bool inMini = gx >= mm[0] - 20 && gx <= mm[0] + mm[2] + 20 && gy >= mm[1] - 20 && gy <= mm[1] + mm[3] + 20;
+                        char *h = motu_engine_hit_test(e, gx, gy);
+                        const bool blank = h == nullptr;
+                        motu_string_free(h);
+                        if (blank && !inMini) {
+                            bx = gx;
+                            by = gy;
+                            break;
+                        }
+                    }
+                }
+            }
+            penTap(bx, by, 2000);
+            expect(stateNum(e, "stroke_count") == s1 + 3 && selId() == root.id, "停顿后在空白处点的点是墨点（不取消选中）");
+            // 外壳 C 层已判定（"tap" 字段）时照用：判成墨点就留墨，哪怕落在卡片内容区
+            {
+                g_tMs += 2000;
+                char b[220];
+                std::snprintf(b, sizeof(b), R"({"cmd":"pointer","phase":"down","id":1,"tool":"pen","x":%.1f,"y":%.1f,"pressure":0.4,"t_ms":%.1f})",
+                              root.x + 20, root.y + root.h / 2, g_tMs);
+                apply(e, b);
+                std::snprintf(b, sizeof(b), R"({"cmd":"pointer","phase":"up","id":1,"tool":"pen","x":%.1f,"y":%.1f,"pressure":0.4,"t_ms":%.1f,"tap":false})",
+                              root.x + 20, root.y + root.h / 2, g_tMs + 60);
+                apply(e, b);
+                g_tMs += 60;
+                expect(stateNum(e, "stroke_count") == s1 + 4, "外壳判成墨点（tap:false）就留墨");
+            }
 
             // k. 拖选中卡片右下角往下：卡片变高（给卡片里手写留地方），宽度不变；笔在把手上往上拖回 = 恢复按内容
             penTap(root.x + root.w / 2, root.y + root.h / 2, 2000);
@@ -517,6 +557,18 @@ int main(int argc, char **argv)
             expect(b.h >= a.h + 100 && std::fabs(b.w - a.w) < 1, "拖右下角往下 = 卡片变高，宽度不变");
             expect(std::fabs(b.y - a.y) < 1, "拉高时卡片顶部不动");
             apply(e, R"({"cmd":"set_tool","tool":"pen"})");
+            {
+                const double sH = stateNum(e, "stroke_count");
+                penTap(b.x + b.w / 2, b.y + b.h - 30, 2000);
+                expect(stateNum(e, "stroke_count") == sH + 1, "卡片拉高后的手写区里笔点留墨");
+                const std::string sj = state(e);
+                const size_t ci = sj.find("\"content_h\":", sj.find("\"title\":\"民事法律行为\""));
+                float chv = 0;
+                if (ci != std::string::npos) {
+                    std::sscanf(sj.c_str() + ci + 12, "%f", &chv);
+                }
+                expect(chv > 0 && chv < b.h - 90, "content_h 只含内容区（不含手写区）");
+            }
             const double s2 = stateNum(e, "stroke_count");
             dragLine(e, "pen", b.x + b.w, b.y + b.h, b.x + b.w, b.y + b.h - 400, 8);
             const NodeInfo c = nodeByTitle(e, "民事法律行为");
