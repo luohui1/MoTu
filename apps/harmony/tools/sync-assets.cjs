@@ -84,7 +84,12 @@ const resName = (id) => 'ic_' + id.replace(/[^a-zA-Z0-9]/g, '_');
 function syncAssets(opts) {
   const log = opts.log || ((m) => console.log(m));
   const moduleDir = opts.moduleDir;
-  const assetsSrc = opts.assetsSrc || process.env.MOTU_ASSETS_SRC || path.resolve(moduleDir, '..', '..', '..', '素材');
+  // 素材目录查找顺序：参数 → 环境变量 MOTU_ASSETS_SRC → 镜像目录里的 .motu-assets-src（build.ps1 写入，
+  // 让 DevEco 直接打开镜像构建时也能找到仓库素材）→ 源码树相对位置 <仓库>/素材
+  const marker = path.resolve(moduleDir, '..', '.motu-assets-src');
+  const fromMarker = fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').trim() : '';
+  const assetsSrc = opts.assetsSrc || process.env.MOTU_ASSETS_SRC || fromMarker ||
+    path.resolve(moduleDir, '..', '..', '..', '素材');
   if (!fs.existsSync(path.join(assetsSrc, 'README.md'))) {
     log(`[motu] 找不到素材目录 ${assetsSrc}，跳过同步（保留已有的生成文件）`);
     return false;

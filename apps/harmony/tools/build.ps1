@@ -107,6 +107,8 @@ function Invoke-Build([bool]$syncSource, [bool]$install) {
   $exclude = @('oh_modules', 'build', '.hvigor', '.preview', '.cxx', '.idea', 'node_modules')
   robocopy $src $Mirror /MIR /NFL /NDL /NJH /NJS /NP /XD @exclude /XF 'local.properties' | Out-Null
   if ($LASTEXITCODE -ge 8) { throw "robocopy 失败（$LASTEXITCODE）" }
+  # 告诉镜像里的 syncMotuAssets 去哪找素材（DevEco 直接打开镜像构建时没有 MOTU_ASSETS_SRC）
+  Set-Content -Path (Join-Path $Mirror '.motu-assets-src') -Value $assets -Encoding utf8 -NoNewline
   $signed = Restore-Signing
   Write-Host "已镜像 $src -> $Mirror（签名：$(if ($signed) { '已注入' } else { '无，产物未签名' })）"
 
