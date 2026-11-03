@@ -6,7 +6,7 @@
  *   菜单用系统 Menu（鸿蒙 NEXT 系统菜单自带模糊材质，与 L3 玻璃观感一致；如需完全自绘再换成 GlassPanel）。
  */
 import { AppActions } from '../model/AppActions';
-import { AppModel } from '../model/AppModel';
+import { AppModel, NameDialogKind } from '../model/AppModel';
 import { formatTime, NoteKind, NoteKinds, NoteMeta } from '../workspace/NoteMeta';
 import { Colors, Dims } from '../design/Tokens';
 
@@ -65,10 +65,9 @@ export struct NoteList {
           .onClick(() => this.actions?.openInNewWindow(id))
       }
       MenuItem({ content: '重命名' })
-        .onClick(() => {
-          // TODO(重命名)：弹出与新建相同的标题对话框；现在先给提示
-          this.actions?.showToast('重命名：下一版接入标题对话框');
-        })
+        .onClick(() => this.actions?.askName(NameDialogKind.RenameNote, id))
+      MenuItem({ content: '移动到…' })
+        .onClick(() => this.actions?.startMove(id))
       MenuItem({ content: '删除' })
         .onClick(() => this.actions?.deleteNote(id))
     }

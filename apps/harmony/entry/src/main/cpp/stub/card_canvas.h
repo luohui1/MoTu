@@ -26,6 +26,16 @@ struct Card {
     float w = 0;            // 0 = 按标题自动（120–360）
     int density = 1;        // 0 胶囊（只标题）| 1 卡片（标题 + 第一块内容）
     bool collapsed = false; // 折叠层级下游
+    // 公式（文档/04 3.1：外壳用 MathJax 渲染成图，经 motu_engine_set_image 按 fkey 交给引擎）
+    std::string formula;    // LaTeX，空 = 没有
+    std::string fkey;       // 图的键
+    float fw = 0, fh = 0;   // 显示尺寸（逻辑像素）
+};
+
+/** 外壳渲染好的图（预乘 BGRA），不进撤销快照、不存盘（打开笔记后外壳按 images_needed 重新交来） */
+struct CardImage {
+    int w = 0, h = 0;
+    std::vector<uint8_t> px;
 };
 
 struct Link {
@@ -88,6 +98,10 @@ public:
     bool withDownstream = false;     // 拖卡片时层级下游跟随（“连带下游”开关）
     /** 修改文档前回调（引擎在这里打撤销快照） */
     std::function<void()> beforeChange;
+    /** 公式图：fkey → 图 */
+    std::map<std::string, CardImage> images;
+    /** 外壳交来一张图（预乘 RGBA，转成 BGRA 存） */
+    void setImage(const std::string &key, const uint8_t *rgba, int w, int h);
 
     // —— 派生（relayout 计算）——
     std::map<std::string, CRect> rects;  // 可见卡片的内容矩形

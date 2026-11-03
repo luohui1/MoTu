@@ -1,0 +1,141 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "id": "common",
+      "name": "常用",
+      "items": [
+        { "label": "分式", "glyph": "a⁄b", "latex": "\\frac{a}{b}" },
+        { "label": "上标", "glyph": "x²", "latex": "x^{2}" },
+        { "label": "下标", "glyph": "xᵢ", "latex": "x_{i}" },
+        { "label": "根号", "glyph": "√x", "latex": "\\sqrt{x}" },
+        { "label": "n 次根", "glyph": "ⁿ√x", "latex": "\\sqrt[n]{x}" },
+        { "label": "括号", "glyph": "( )", "latex": "\\left( x \\right)" },
+        { "label": "绝对值", "glyph": "|x|", "latex": "\\left| x \\right|" },
+        { "label": "无穷", "glyph": "∞", "latex": "\\infty" },
+        { "label": "乘", "glyph": "×", "latex": "\\times" },
+        { "label": "点乘", "glyph": "·", "latex": "\\cdot" },
+        { "label": "正负", "glyph": "±", "latex": "\\pm" },
+        { "label": "不等于", "glyph": "≠", "latex": "\\neq" },
+        { "label": "小于等于", "glyph": "≤", "latex": "\\leq" },
+        { "label": "大于等于", "glyph": "≥", "latex": "\\geq" },
+        { "label": "约等于", "glyph": "≈", "latex": "\\approx" },
+        { "label": "省略号", "glyph": "⋯", "latex": "\\cdots" }
+      ]
+    },
+    {
+      "id": "calculus",
+      "name": "高数",
+      "items": [
+        { "label": "极限", "glyph": "lim", "latex": "\\lim_{x \\to 0}" },
+        { "label": "趋于无穷", "glyph": "lim∞", "latex": "\\lim_{n \\to \\infty}" },
+        { "label": "导数", "glyph": "d/dx", "latex": "\\frac{\\mathrm{d}y}{\\mathrm{d}x}" },
+        { "label": "二阶导", "glyph": "d²y", "latex": "\\frac{\\mathrm{d}^2 y}{\\mathrm{d}x^2}" },
+        { "label": "偏导", "glyph": "∂/∂x", "latex": "\\frac{\\partial f}{\\partial x}" },
+        { "label": "撇号导数", "glyph": "f′", "latex": "f'(x)" },
+        { "label": "不定积分", "glyph": "∫", "latex": "\\int f(x) \\, \\mathrm{d}x" },
+        { "label": "定积分", "glyph": "∫ₐᵇ", "latex": "\\int_{a}^{b} f(x) \\, \\mathrm{d}x" },
+        { "label": "二重积分", "glyph": "∬", "latex": "\\iint_{D} f(x, y) \\, \\mathrm{d}\\sigma" },
+        { "label": "曲线积分", "glyph": "∮", "latex": "\\oint_{L}" },
+        { "label": "求和", "glyph": "∑", "latex": "\\sum_{n=1}^{\\infty}" },
+        { "label": "连乘", "glyph": "∏", "latex": "\\prod_{i=1}^{n}" },
+        { "label": "梯度", "glyph": "∇", "latex": "\\nabla" },
+        { "label": "e 的幂", "glyph": "eˣ", "latex": "e^{x}" },
+        { "label": "自然对数", "glyph": "ln", "latex": "\\ln x" },
+        { "label": "正弦", "glyph": "sin", "latex": "\\sin x" },
+        { "label": "余弦", "glyph": "cos", "latex": "\\cos x" },
+        { "label": "反正切", "glyph": "arctan", "latex": "\\arctan x" },
+        { "label": "泰勒展开", "glyph": "Taylor", "latex": "f(x) = \\sum_{n=0}^{\\infty} \\frac{f^{(n)}(x_0)}{n!} (x - x_0)^n" },
+        { "label": "分段函数", "glyph": "{", "latex": "f(x) = \\begin{cases} x, & x \\geq 0 \\\\ -x, & x < 0 \\end{cases}" }
+      ]
+    },
+    {
+      "id": "greek",
+      "name": "希腊",
+      "items": [
+        { "label": "alpha", "glyph": "α", "latex": "\\alpha" },
+        { "label": "beta", "glyph": "β", "latex": "\\beta" },
+        { "label": "gamma", "glyph": "γ", "latex": "\\gamma" },
+        { "label": "delta", "glyph": "δ", "latex": "\\delta" },
+        { "label": "epsilon", "glyph": "ε", "latex": "\\varepsilon" },
+        { "label": "zeta", "glyph": "ζ", "latex": "\\zeta" },
+        { "label": "eta", "glyph": "η", "latex": "\\eta" },
+        { "label": "theta", "glyph": "θ", "latex": "\\theta" },
+        { "label": "lambda", "glyph": "λ", "latex": "\\lambda" },
+        { "label": "mu", "glyph": "μ", "latex": "\\mu" },
+        { "label": "xi", "glyph": "ξ", "latex": "\\xi" },
+        { "label": "pi", "glyph": "π", "latex": "\\pi" },
+        { "label": "rho", "glyph": "ρ", "latex": "\\rho" },
+        { "label": "sigma", "glyph": "σ", "latex": "\\sigma" },
+        { "label": "tau", "glyph": "τ", "latex": "\\tau" },
+        { "label": "phi", "glyph": "φ", "latex": "\\varphi" },
+        { "label": "omega", "glyph": "ω", "latex": "\\omega" },
+        { "label": "Delta", "glyph": "Δ", "latex": "\\Delta" },
+        { "label": "Sigma", "glyph": "Σ", "latex": "\\Sigma" },
+        { "label": "Omega", "glyph": "Ω", "latex": "\\Omega" }
+      ]
+    },
+    {
+      "id": "operator",
+      "name": "运算",
+      "items": [
+        { "label": "除", "glyph": "÷", "latex": "\\div" },
+        { "label": "负正", "glyph": "∓", "latex": "\\mp" },
+        { "label": "并", "glyph": "∪", "latex": "\\cup" },
+        { "label": "交", "glyph": "∩", "latex": "\\cap" },
+        { "label": "叉乘", "glyph": "⊗", "latex": "\\otimes" },
+        { "label": "直和", "glyph": "⊕", "latex": "\\oplus" },
+        { "label": "阶乘", "glyph": "n!", "latex": "n!" },
+        { "label": "组合数", "glyph": "C", "latex": "\\binom{n}{k}" },
+        { "label": "向量", "glyph": "a⃗", "latex": "\\vec{a}" },
+        { "label": "平均", "glyph": "x̄", "latex": "\\bar{x}" },
+        { "label": "估计", "glyph": "x̂", "latex": "\\hat{x}" },
+        { "label": "取整", "glyph": "⌊x⌋", "latex": "\\lfloor x \\rfloor" }
+      ]
+    },
+    {
+      "id": "relation",
+      "name": "关系",
+      "items": [
+        { "label": "恒等", "glyph": "≡", "latex": "\\equiv" },
+        { "label": "正比", "glyph": "∝", "latex": "\\propto" },
+        { "label": "属于", "glyph": "∈", "latex": "\\in" },
+        { "label": "不属于", "glyph": "∉", "latex": "\\notin" },
+        { "label": "子集", "glyph": "⊂", "latex": "\\subset" },
+        { "label": "子集或等", "glyph": "⊆", "latex": "\\subseteq" },
+        { "label": "任意", "glyph": "∀", "latex": "\\forall" },
+        { "label": "存在", "glyph": "∃", "latex": "\\exists" },
+        { "label": "空集", "glyph": "∅", "latex": "\\varnothing" },
+        { "label": "远小于", "glyph": "≪", "latex": "\\ll" },
+        { "label": "等价", "glyph": "∼", "latex": "\\sim" },
+        { "label": "实数集", "glyph": "ℝ", "latex": "\\mathbb{R}" }
+      ]
+    },
+    {
+      "id": "arrow",
+      "name": "箭头",
+      "items": [
+        { "label": "趋于", "glyph": "→", "latex": "\\to" },
+        { "label": "推出", "glyph": "⇒", "latex": "\\Rightarrow" },
+        { "label": "等价于", "glyph": "⇔", "latex": "\\Leftrightarrow" },
+        { "label": "映射", "glyph": "↦", "latex": "\\mapsto" },
+        { "label": "左箭头", "glyph": "←", "latex": "\\leftarrow" },
+        { "label": "上箭头", "glyph": "↑", "latex": "\\uparrow" },
+        { "label": "下箭头", "glyph": "↓", "latex": "\\downarrow" },
+        { "label": "长推出", "glyph": "⟹", "latex": "\\Longrightarrow" }
+      ]
+    },
+    {
+      "id": "matrix",
+      "name": "矩阵",
+      "items": [
+        { "label": "2×2 矩阵", "glyph": "( )", "latex": "\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}" },
+        { "label": "3×3 矩阵", "glyph": "[ ]", "latex": "\\begin{bmatrix} a_{11} & a_{12} & a_{13} \\\\ a_{21} & a_{22} & a_{23} \\\\ a_{31} & a_{32} & a_{33} \\end{bmatrix}" },
+        { "label": "行列式", "glyph": "| |", "latex": "\\begin{vmatrix} a & b \\\\ c & d \\end{vmatrix}" },
+        { "label": "方程组", "glyph": "{", "latex": "\\begin{cases} x + y = 1 \\\\ x - y = 0 \\end{cases}" },
+        { "label": "转置", "glyph": "Aᵀ", "latex": "A^{\\mathrm{T}}" },
+        { "label": "逆矩阵", "glyph": "A⁻¹", "latex": "A^{-1}" }
+      ]
+    }
+  ]
+}

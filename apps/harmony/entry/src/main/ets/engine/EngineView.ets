@@ -16,7 +16,9 @@ import { Colors, Motion, Radius } from '../design/Tokens';
 import { InkToolbar } from '../design/InkToolbar';
 import { MapTool, MapToolbar } from '../design/MapToolbar';
 import { CardToolbar } from '../design/CardToolbar';
-import { CanvasState, NodeRectInfo, SelInfo } from './CanvasState';
+import { CanvasState, NeededImage, NodeRectInfo, SelInfo } from './CanvasState';
+import { FormulaImage, FormulaPixels, FormulaService } from './FormulaService';
+import { FormulaEditor } from './FormulaEditor';
 import { TOOL_HAND, TOOL_SELECT } from '../design/PenDock';
 import { Log } from '../common/Log';
 import { EngineSink } from './EngineSink';
@@ -114,6 +116,12 @@ export struct EngineView {
   @State private bodySheet: boolean = false;
   @State private bodyText: string = '';
   private bodyNode: string = '';
+  // 卡片公式面板（文档/04 3.2）
+  @State private formulaSheet: boolean = false;
+  @State private formulaInit: string = '';
+  private formulaNode: string = '';
+  /** 已在渲染 / 已交给引擎的公式图 key（images_needed 去重） */
+  private imagesSent: Set<string> = new Set<string>();
   private selKey: string = '';
   /** 选中的最新位置（不放进 @State，免得拖动时每帧刷新工具栏） */
   private selRect: number[] = [];
@@ -151,6 +159,8 @@ export struct EngineView {
     this.selKey = '';
     this.lastState = undefined;
     this.sel = new SelInfo();
+    this.formulaSheet = false;
+    this.imagesSent.clear();
     this.closeEngine();
     this.openEngine();
   }
@@ -488,6 +498,70 @@ export struct EngineView {
     } else if (this.editing) {
       this.followEditor(st);
     }
+    // 打开笔记 / 复制卡片后引擎还没有的公式图：渲染（多半命中磁盘缓存）后交给引擎
+    if (st.images_needed !== undefined) {
+      for (const need of st.images_needed) {
+        if (!this.imagesSent.has(need.key)) {
+          this.imagesSent.add(need.key);
+          this.supplyImage(need);
+        }
+      }
+    }
+  }
+
+  private async supplyImage(need: NeededImage): Promise<void> {
+    const r: FormulaImage = await FormulaService.render(need.tex);
+    if (!r.ok || r.key !== need.key || this.handle === 0) {
+      return;
+    }
+    const px: FormulaPixels | undefined = await FormulaService.pixels(r);
+    if (px !== undefined && this.handle !== 0) {
+      nativeEngine.setImage(this.handle, r.key, px.buf, px.w, px.h);
+    }
+  }
+
+  // ---------------- 卡片公式 ----------------
+
+  private openFormula(): void {
+    if (this.sel.kind !== 'card') {
+      return;
+    }
+    this.formulaNode = this.sel.id;
+    this.formulaInit = this.sel.formula ?? '';
+    this.formulaSheet = true;
+  }
+
+  /** 插入 / 更新：先把图交给引擎，再给卡片挂上 LaTeX + 图键 + 尺寸 */
+  private async applyFormula(tex: string, r: FormulaImage): Promise<void> {
+    this.formulaSheet = false;
+    const px: FormulaPixels | undefined = await FormulaService.pixels(r);
+    if (px === undefined || this.handle === 0) {
+      this.actions?.showToast('公式图生成失败');
+      return;
+    }
+    nativeEngine.setImage(this.handle, r.key, px.buf, px.w, px.h);
+    this.imagesSent.add(r.key);
+    this.send(EngineCommands.setCardFormula(this.formulaNode, tex, r.key, r.w, r.h));
+  }
+
+  private removeFormula(): void {
+    this.formulaSheet = false;
+    this.send(EngineCommands.setCardFormula(this.formulaNode, '', '', 0, 0));
+  }
+
+  @Builder
+  formulaSheetContent() {
+    FormulaEditor({
+      initial: this.formulaInit,
+      assetsRoot: this.actions === undefined ? '' : this.actions.assetsRoot(),
+      onInsert: (tex: string, r: FormulaImage) => {
+        this.applyFormula(tex, r);
+      },
+      onRemove: () => this.removeFormula(),
+      onCancel: () => {
+        this.formulaSheet = false;
+      }
+    })
   }
 
   /** 编辑框贴着正在编辑的卡片 / 容器标题栏 / 连线中点 */
@@ -577,6 +651,7 @@ export struct EngineView {
       onAdd: (kind: string) => this.addAndEdit(kind),
       onEdit: () => this.editSelection(),
       onBody: () => this.openBody(),
+      onFormula: () => this.openFormula(),
       onFit: () => {
         this.send(EngineCommands.fit(0, 0));
       }
@@ -768,5 +843,13 @@ export struct EngineView {
     .width('100%')
     .height('100%')
     .backgroundColor(Colors.bgContent)
+    // 公式面板挂在外层（内容面板已挂在画布 Stack 上，一个组件只挂一个 bindSheet）
+    .bindSheet(this.formulaSheet, this.formulaSheetContent(), {
+      height: 600,
+      title: { title: '公式' },
+      onDisappear: () => {
+        this.formulaSheet = false;
+      }
+    })
   }
 }

@@ -21,6 +21,7 @@
 #include <native_drawing/drawing_point.h>
 #include <native_drawing/drawing_rect.h>
 #include <native_drawing/drawing_round_rect.h>
+#include <native_drawing/drawing_sampling_options.h>
 #include <native_drawing/drawing_types.h>
 #else
 #define MOTU_RASTER_NDRAW 0
@@ -329,6 +330,54 @@ public:
             ws[i] = w;
         }
         polyline(xy, ws, n + 1, c);
+    }
+
+    /** 贴一张预乘 BGRA 图（iw×ih）到 (x, y, dw, dh)，双线性缩放（导图卡片里的公式图） */
+    void drawImage(const uint8_t *bgra, int iw, int ih, float x, float y, float dw, float dh)
+    {
+        if (bgra == nullptr || iw <= 0 || ih <= 0 || dw <= 0 || dh <= 0) {
+            return;
+        }
+#if MOTU_RASTER_NDRAW
+        if (canvas_ != nullptr) {
+            OH_Drawing_Image_Info info{iw, ih, COLOR_FORMAT_BGRA_8888, ALPHA_FORMAT_PREMUL};
+            OH_Drawing_Bitmap *bmp =
+                OH_Drawing_BitmapCreateFromPixels(&info, const_cast<uint8_t *>(bgra), static_cast<uint32_t>(iw) * 4);
+            if (bmp != nullptr) {
+                OH_Drawing_Rect *dst = OH_Drawing_RectCreate(x, y, x + dw, y + dh);
+                OH_Drawing_SamplingOptions *so = OH_Drawing_SamplingOptionsCreate(FILTER_MODE_LINEAR, MIPMAP_MODE_NONE);
+                OH_Drawing_CanvasDrawBitmapRect(canvas_, bmp, nullptr, dst, so);
+                OH_Drawing_SamplingOptionsDestroy(so);
+                OH_Drawing_RectDestroy(dst);
+                OH_Drawing_BitmapDestroy(bmp);
+            }
+            return;
+        }
+#endif
+        const int x0 = std::max(0, static_cast<int>(std::floor(x))), y0 = std::max(0, static_cast<int>(std::floor(y)));
+        const int x1 = std::min(w_, static_cast<int>(std::ceil(x + dw))), y1 = std::min(h_, static_cast<int>(std::ceil(y + dh)));
+        for (int py = y0; py < y1; ++py) {
+            const float v = (py + 0.5f - y) / dh * ih - 0.5f;
+            const int iy = std::max(0, std::min(ih - 1, static_cast<int>(std::floor(v))));
+            const int iy2 = std::min(ih - 1, iy + 1);
+            const float fy = std::max(0.0f, std::min(1.0f, v - iy));
+            for (int px = x0; px < x1; ++px) {
+                const float u = (px + 0.5f - x) / dw * iw - 0.5f;
+                const int ix = std::max(0, std::min(iw - 1, static_cast<int>(std::floor(u))));
+                const int ix2 = std::min(iw - 1, ix + 1);
+                const float fx = std::max(0.0f, std::min(1.0f, u - ix));
+                float s[4];
+                for (int k = 0; k < 4; ++k) {
+                    auto at = [&](int ax, int ay) { return bgra[(static_cast<size_t>(ay) * iw + ax) * 4 + k] / 255.0f; };
+                    s[k] = (at(ix, iy) * (1 - fx) + at(ix2, iy) * fx) * (1 - fy) + (at(ix, iy2) * (1 - fx) + at(ix2, iy2) * fx) * fy;
+                }
+                uint8_t *p = px_ + (static_cast<size_t>(py) * w_ + px) * 4;
+                const float inv = 1 - s[3];
+                for (int k = 0; k < 4; ++k) {
+                    p[k] = to8(s[k] + p[k] / 255.0f * inv);
+                }
+            }
+        }
     }
 
 private:

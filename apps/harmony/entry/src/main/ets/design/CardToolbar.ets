@@ -1,7 +1,7 @@
 /*
  * 导图卡片工具栏：与手写工具栏（InkToolbar）同一形式——底部居中白色圆角浮层，两行。
  *   上一行常用：撤销 / 重做 · 新卡片 / 下游 / 同级 / 容器 · 整理 / 适应全图；
- *   下一行随选中变化：卡片（颜色 · 密度 · 内容 · 标题 · 折叠 · 复制 · 删除）、多选（对齐 / 等距 / 等宽 · 删除）、
+ *   下一行随选中变化：卡片（颜色 · 密度 · 内容 · 标题 · 公式 · 折叠 · 复制 · 删除）、多选（对齐 / 等距 / 等宽 · 删除）、
  *   连线（层级 / 关系 · 无箭头 / 单向 / 双向 · 标签 · 删除）、容器（颜色 · 重命名 · 解散 · 删除）、
  *   没选中（网格吸附 · 带下游 · 操作提示）。
  * 取代原来浮在卡片上方的气泡（用户反馈：要一个工具栏做精细控制）。
@@ -111,6 +111,9 @@ export struct CardToolbar {
   };
   onBody: () => void = () => {
   };
+  /** 打开公式编辑面板（文档/04 3.2） */
+  onFormula: () => void = () => {
+  };
   onFit: () => void = () => {
   };
 
@@ -153,6 +156,10 @@ export struct CardToolbar {
       onTap: () => this.onBody()
     })
     ToolBtn({ icon: $r('sys.symbol.square_and_pencil'), label: '标题', onTap: () => this.onEdit() })
+    ToolBtn({
+      icon: $r('sys.symbol.square_root'), label: '公式', active: (this.sel.formula ?? '').length > 0,
+      onTap: () => this.onFormula()
+    })
     if (this.sel.has_children) {
       ToolBtn({
         icon: this.sel.collapsed ? $r('sys.symbol.chevron_down_circle') : $r('sys.symbol.chevron_up_circle'),

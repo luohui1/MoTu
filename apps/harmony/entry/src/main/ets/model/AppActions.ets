@@ -3,7 +3,7 @@
  * 实现见 model/AppController.ets。
  */
 import { NoteKind } from '../workspace/NoteMeta';
-import { ViewMode } from './AppModel';
+import { HomeSection, NameDialogKind, ViewMode } from './AppModel';
 import { EngineSink } from '../engine/EngineSink';
 import { BrushKind } from '../design/PenDock';
 
@@ -66,4 +66,27 @@ export interface AppActions {
   flushAll(): void;
   /** 手指也能书写 */
   setFingerInk(on: boolean): void;
+
+  // —— 组织（文档/04 1.1、2.1–2.2）——
+  /** 侧栏：首页 / 最近 / 收藏 / 回收站（会关闭正在编辑的笔记） */
+  openSection(section: HomeSection): void;
+  /** 进入笔记本（folderId 空 = 根） */
+  openNotebook(notebookId: string, folderId: string): void;
+  /** 新建笔记会存到哪（"笔记本 › 文件夹"），新建对话框里显示 */
+  newNoteLocation(): string;
+  /** 打开名称对话框：新建 / 重命名笔记本、文件夹、笔记 */
+  askName(kind: NameDialogKind, targetId: string): void;
+  confirmName(value: string, color: string): void;
+  cancelName(): void;
+  deleteNotebook(id: string): void;
+  deleteFolder(id: string): void;
+  toggleStar(noteId: string): void;
+  togglePin(noteId: string): void;
+  /** 打开"移动到…"面板 */
+  startMove(noteId: string): void;
+  moveNoteTo(notebookId: string, folderId: string): void;
+  cancelMove(): void;
+  restoreNote(id: string): void;
+  purgeNote(id: string): void;
+  emptyTrash(): void;
 }

@@ -477,6 +477,36 @@ napi_value SetTheme(napi_env env, napi_callback_info info)
     return makeInt(env, r);
 }
 
+/** setImage(handle, key, rgba: ArrayBuffer, width, height): number —— 外壳渲染的公式图交给引擎 */
+napi_value SetImage(napi_env env, napi_callback_info info)
+{
+    napi_value argv[5] = {nullptr};
+    if (!getArgs(env, info, 5, argv)) {
+        return nullptr;
+    }
+    HandleEntry *h = lookup(env, argv[0]);
+    if (h == nullptr) {
+        return makeInt(env, -3);
+    }
+    void *data = nullptr;
+    size_t len = 0;
+    if (napi_get_arraybuffer_info(env, argv[2], &data, &len) != napi_ok || data == nullptr) {
+        return makeInt(env, -3);
+    }
+    const int32_t w = toInt(env, argv[3]), hgt = toInt(env, argv[4]);
+    if (w <= 0 || hgt <= 0) {
+        return makeInt(env, -3);
+    }
+    int32_t r = 0;
+    {
+        std::lock_guard<std::mutex> lk(h->inst->mu);
+        r = motu_engine_set_image(h->inst->engine, toString(env, argv[1]).c_str(), static_cast<const uint8_t *>(data), len,
+                                  static_cast<uint32_t>(w), static_cast<uint32_t>(hgt));
+    }
+    refresh(h);
+    return makeInt(env, r);
+}
+
 /** requestRender(handle) */
 napi_value RequestRender(napi_env env, napi_callback_info info)
 {
@@ -543,6 +573,7 @@ static napi_value Init(napi_env env, napi_value exports)
         {"newMapFromTemplate", nullptr, NewMapFromTemplate, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"listThemes", nullptr, ListThemes, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setTheme", nullptr, SetTheme, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"setImage", nullptr, SetImage, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"backendInfo", nullptr, BackendInfo, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
     napi_define_properties(env, exports, sizeof(desc) / sizeof(desc[0]), desc);

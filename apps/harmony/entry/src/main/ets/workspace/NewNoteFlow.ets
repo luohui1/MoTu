@@ -189,6 +189,20 @@ export struct TitleDialog {
                 .fontSize(13)
                 .fontColor(Colors.textSecondary)
             }
+            // 新建位置（文档/04 2.3）：在笔记本里就是当前笔记本 / 文件夹，否则"我的笔记"
+            Row({ space: 6 }) {
+              SymbolGlyph($r('sys.symbol.folder'))
+                .fontSize(16)
+                .fontColor([Colors.textSecondary])
+              Text(`将保存到：${this.actions?.newNoteLocation() ?? '我的笔记'}`)
+                .fontSize(13)
+                .fontColor(Colors.textSecondary)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+            .padding({ left: 10, right: 12, top: 6, bottom: 6 })
+            .borderRadius(Radius.pill)
+            .backgroundColor(Colors.glassFillStrong)
             GlassInput({
               placeholder: this.placeholder(),
               text: this.value,

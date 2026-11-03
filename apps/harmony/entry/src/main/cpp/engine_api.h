@@ -55,6 +55,13 @@ char *motu_engine_list_themes(MotuEngine *e);
 /** 切换主题；dark != 0 用 dark 变体。0 = 成功 */
 int32_t motu_engine_set_theme(MotuEngine *e, const char *theme_id, int32_t dark);
 
+/**
+ * 提议：外壳交给引擎一张渲染好的图（导图卡片里的公式，外壳用 MathJax 渲染）。
+ * key 与卡片的 formula_key 对应；rgba 为预乘 RGBA8，len >= width*height*4；同 key 再传则覆盖。0 = 成功
+ */
+int32_t motu_engine_set_image(MotuEngine *e, const char *key_utf8, const uint8_t *rgba, size_t len, uint32_t width,
+                              uint32_t height);
+
 #ifdef __cplusplus
 }
 #endif

@@ -1620,4 +1620,17 @@ int32_t motu_engine_set_theme(MotuEngine *e, const char *theme_id, int32_t dark)
     return 0;
 }
 
+int32_t motu_engine_set_image(MotuEngine *e, const char *key_utf8, const uint8_t *rgba, size_t len, uint32_t width,
+                              uint32_t height)
+{
+    if (e == nullptr || key_utf8 == nullptr || rgba == nullptr || width == 0 || height == 0 ||
+        len < static_cast<size_t>(width) * height * 4) {
+        return -3;
+    }
+    e->canvas.setImage(key_utf8, rgba, static_cast<int>(width), static_cast<int>(height));
+    e->layer.valid = false;  // 图换了，拖动中的静态层缓存也要重画
+    ++e->rev;
+    return 0;
+}
+
 }  // extern "C"

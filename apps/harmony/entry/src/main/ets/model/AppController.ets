@@ -10,9 +10,10 @@ import nativeEngine from 'libmotu_native.so';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { promptAction } from '@kit.ArkUI';
 import { AppActions } from './AppActions';
-import { AppModel, NewFlowStage, PickerKind, ViewMode } from './AppModel';
-import { DocRef, NoteKind, NoteMeta } from '../workspace/NoteMeta';
+import { AppModel, HomeSection, NameDialogKind, NewFlowStage, PickerKind, ViewMode } from './AppModel';
+import { DocRef, FolderInfo, NotebookInfo, NoteKind, NoteMeta } from '../workspace/NoteMeta';
 import { Workspace } from '../workspace/Workspace';
+import { DEFAULT_NOTEBOOK, NoteStore } from '../workspace/NoteStore';
 import { PdfImport } from '../workspace/PdfImport';
 import { EngineSink } from '../engine/EngineSink';
 import { EngineCommands } from '../engine/EngineCommands';
@@ -37,6 +38,8 @@ export class AppController implements AppActions {
   private context: common.UIAbilityContext;
   private storage: LocalStorage;
   private workspace: Workspace;
+  /** 笔记组织数据（relationalStore），start() 打开后才有 */
+  private store?: NoteStore;
   private pdf: PdfImport;
   /** 学习集新建流程里已选好的 PDF uri */
   private pendingPdfUri: string = '';
@@ -70,6 +73,25 @@ export class AppController implements AppActions {
       this.model.themes = AssetCatalog.parseThemes(nativeEngine.listThemes(this.catalogHandle));
     }
     Log.i(`素材：模板 ${this.model.templates.length} 组，主题 ${this.model.themes.length} 套，纸张 ${this.model.papers.length} 种`);
+  }
+
+  /** 启动：打开笔记数据库（第一次会迁移旧版笔记），清理过期的回收站，再读列表 */
+  async start(): Promise<void> {
+    this.model.loading = true;
+    this.store = await NoteStore.open(this.context, this.workspace);
+    if (this.store === undefined) {
+      this.showToast('笔记数据库打开失败');
+    } else {
+      for (const id of this.store.expired()) {
+        this.workspace.remove(id);
+        this.store.purge(id);
+      }
+    }
+    this.reloadNotes();
+  }
+
+  ready(): boolean {
+    return this.store !== undefined;
   }
 
   dispose(): void {
@@ -338,9 +360,30 @@ export class AppController implements AppActions {
     });
   }
 
+  /** 新建落在哪：在某个笔记本里就放进它（当前文件夹），否则放"我的笔记"根下（文档/04 2.3） */
+  newNoteLocation(): string {
+    if (this.model.section === HomeSection.Notebook && this.model.notebook(this.model.notebookId) !== undefined) {
+      const nb: NotebookInfo | undefined = this.model.notebook(this.model.notebookId);
+      const path: string[] = [nb === undefined ? '' : nb.name];
+      for (const f of this.model.folderPath()) {
+        path.push(f.name);
+      }
+      return path.join(' › ');
+    }
+    const def: NotebookInfo | undefined = this.model.notebook(DEFAULT_NOTEBOOK);
+    return def === undefined ? '我的笔记' : def.name;
+  }
+
   private async createNote(kind: NoteKind, title: string, pdfUri: string, templateId: string): Promise<void> {
     try {
       const meta: NoteMeta = this.workspace.create(kind, title, []);
+      if (this.model.section === HomeSection.Notebook && this.model.notebook(this.model.notebookId) !== undefined) {
+        meta.notebookId = this.model.notebookId;
+        meta.folderId = this.model.folderId;
+      } else {
+        meta.notebookId = DEFAULT_NOTEBOOK;
+      }
+      this.store?.insertNote(meta);
       const spec: NewNoteSpec = new NewNoteSpec();
       spec.kind = kind;
       spec.title = title;
@@ -349,7 +392,7 @@ export class AppController implements AppActions {
       if (pdfUri.length > 0) {
         const doc: DocRef = await this.pdf.adopt(pdfUri, meta.id);
         meta.docs = [doc];
-        this.workspace.write(meta);
+        this.store?.updateNote(meta, false);
         if (!doc.persisted && doc.localCopy.length === 0) {
           this.showToast('PDF 未能保存访问权限，下次打开可能需要重新选择');
         }
@@ -409,56 +452,248 @@ export class AppController implements AppActions {
 
   closeNote(): void {
     this.flushAll();
+    // 回到笔记所在的位置：改动过的笔记排到"最近"前面
+    if (this.model.openedId.length > 0) {
+      this.store?.touch(this.model.openedId);
+    }
     this.model.openedId = '';
+    this.model.sidebarOpen = true;
     this.storage.set<string>(StoreKeys.CURRENT_NOTE, '');
+    this.reloadNotes();
   }
 
   renameNote(id: string, title: string): void {
-    const note: NoteMeta | undefined = this.workspace.read(id);
+    const note: NoteMeta | undefined = this.store?.get(id);
     if (note === undefined) {
       return;
     }
     note.title = title;
-    this.workspace.touch(note);
+    this.store?.updateNote(note, true);
     // 导图笔记的根节点标题 = 笔记标题（交给引擎；根节点 id 约定为 "$root"）
     this.engines.get(id)?.send(EngineCommands.setTitle('$root', title));
     this.reloadNotes();
   }
 
+  /** 删除 = 移进回收站（30 天内可恢复），不弹确认 */
   deleteNote(id: string): void {
-    const note: NoteMeta | undefined = this.find(id);
-    const name: string = note === undefined ? '这篇笔记' : `"${note.title}"`;
+    if (this.model.openedId === id) {
+      this.closeNote();
+    }
+    this.store?.softDelete(id);
+    this.reloadNotes();
+    this.showToast('已移到回收站，30 天内可恢复');
+  }
+
+  reloadNotes(): void {
+    this.model.loading = true;
+    try {
+      if (this.store !== undefined) {
+        this.model.notes = this.store.notes();
+        this.model.notebooks = this.store.notebooks();
+        this.model.folders = this.store.folders();
+        this.model.trash = this.model.section === HomeSection.Trash ? this.store.trash() : [];
+      }
+    } catch (e) {
+      Log.e(`读取笔记列表失败 ${JSON.stringify(e)}`);
+      this.model.notes = [];
+    }
+    this.model.loading = false;
+  }
+
+  // ---------------- 组织：分区 / 笔记本 / 文件夹 / 回收站（文档/04 1.1、2.1–2.2） ----------------
+
+  openSection(section: HomeSection): void {
+    if (this.model.openedId.length > 0) {
+      this.closeNote();
+    }
+    this.model.section = section;
+    this.model.notebookId = '';
+    this.model.folderId = '';
+    if (section === HomeSection.Trash) {
+      this.reloadNotes();
+    }
+  }
+
+  openNotebook(notebookId: string, folderId: string): void {
+    if (this.model.openedId.length > 0) {
+      this.closeNote();
+    }
+    this.model.section = HomeSection.Notebook;
+    this.model.notebookId = notebookId;
+    this.model.folderId = folderId;
+  }
+
+  askName(kind: NameDialogKind, targetId: string): void {
+    this.model.nameTarget = targetId;
+    this.model.nameColor = 'sky';
+    this.model.nameValue = '';
+    if (kind === NameDialogKind.RenameNotebook) {
+      const nb: NotebookInfo | undefined = this.model.notebook(targetId);
+      this.model.nameValue = nb === undefined ? '' : nb.name;
+      this.model.nameColor = nb === undefined ? 'sky' : nb.cover;
+    } else if (kind === NameDialogKind.RenameFolder) {
+      const f: FolderInfo | undefined = this.model.folder(targetId);
+      this.model.nameValue = f === undefined ? '' : f.name;
+    } else if (kind === NameDialogKind.RenameNote) {
+      const n: NoteMeta | undefined = this.find(targetId);
+      this.model.nameValue = n === undefined ? '' : n.title;
+    } else if (kind === NameDialogKind.NewNotebook) {
+      const colors: string[] = ['sky', 'rose', 'amber', 'mint', 'violet', 'teal', 'lemon', 'pink'];
+      this.model.nameColor = colors[this.model.notebooks.length % colors.length];
+    }
+    this.uiContext.animateTo({ duration: Motion.baseMs, curve: Motion.base() }, () => {
+      this.model.nameDialog = kind;
+    });
+  }
+
+  confirmName(value: string, color: string): void {
+    const name: string = value.trim();
+    const kind: NameDialogKind = this.model.nameDialog;
+    const target: string = this.model.nameTarget;
+    this.model.nameDialog = NameDialogKind.None;
+    if (name.length === 0 || this.store === undefined) {
+      return;
+    }
+    if (kind === NameDialogKind.NewNotebook) {
+      const nb: NotebookInfo = this.store.addNotebook(name, color);
+      this.reloadNotes();
+      this.openNotebook(nb.id, '');
+    } else if (kind === NameDialogKind.RenameNotebook) {
+      this.store.updateNotebook(target, name, color);
+      this.reloadNotes();
+    } else if (kind === NameDialogKind.NewFolder) {
+      // 建在当前笔记本的当前文件夹下
+      const f: FolderInfo = this.store.addFolder(this.model.notebookId, this.model.folderId, name);
+      this.reloadNotes();
+      this.openNotebook(f.notebookId, f.id);
+    } else if (kind === NameDialogKind.RenameFolder) {
+      this.store.renameFolder(target, name);
+      this.reloadNotes();
+    } else if (kind === NameDialogKind.RenameNote) {
+      this.renameNote(target, name);
+    }
+  }
+
+  cancelName(): void {
+    this.uiContext.animateTo({ duration: Motion.fastMs, curve: Motion.fast() }, () => {
+      this.model.nameDialog = NameDialogKind.None;
+    });
+  }
+
+  deleteNotebook(id: string): void {
+    if (this.store === undefined) {
+      return;
+    }
+    if (!this.store.deleteNotebook(id)) {
+      this.showToast('"我的笔记"是默认笔记本，不能删除');
+      return;
+    }
+    if (this.model.notebookId === id) {
+      this.openSection(HomeSection.Home);
+    }
+    this.reloadNotes();
+    this.showToast('笔记本及其中的笔记已移到回收站');
+  }
+
+  deleteFolder(id: string): void {
+    const f: FolderInfo | undefined = this.model.folder(id);
+    this.store?.deleteFolder(id);
+    if (f !== undefined && this.model.folderId === id) {
+      this.model.folderId = f.parentId;
+    }
+    this.reloadNotes();
+    this.showToast('文件夹及其中的笔记已移到回收站');
+  }
+
+  toggleStar(noteId: string): void {
+    const n: NoteMeta | undefined = this.store?.get(noteId);
+    if (n !== undefined) {
+      n.starred = !n.starred;
+      this.store?.updateNote(n, false);
+      this.reloadNotes();
+    }
+  }
+
+  togglePin(noteId: string): void {
+    const n: NoteMeta | undefined = this.store?.get(noteId);
+    if (n !== undefined) {
+      n.pinned = !n.pinned;
+      this.store?.updateNote(n, false);
+      this.reloadNotes();
+    }
+  }
+
+  startMove(noteId: string): void {
+    this.uiContext.animateTo({ duration: Motion.baseMs, curve: Motion.base() }, () => {
+      this.model.movingNoteId = noteId;
+    });
+  }
+
+  moveNoteTo(notebookId: string, folderId: string): void {
+    const n: NoteMeta | undefined = this.store?.get(this.model.movingNoteId);
+    this.model.movingNoteId = '';
+    if (n === undefined) {
+      return;
+    }
+    n.notebookId = notebookId;
+    n.folderId = folderId;
+    this.store?.updateNote(n, false);
+    this.reloadNotes();
+    const nb: NotebookInfo | undefined = this.model.notebook(notebookId);
+    const f: FolderInfo | undefined = folderId.length > 0 ? this.model.folder(folderId) : undefined;
+    this.showToast(`已移到"${f !== undefined ? f.name : (nb === undefined ? '' : nb.name)}"`);
+  }
+
+  cancelMove(): void {
+    this.uiContext.animateTo({ duration: Motion.fastMs, curve: Motion.fast() }, () => {
+      this.model.movingNoteId = '';
+    });
+  }
+
+  restoreNote(id: string): void {
+    this.store?.restore(id);
+    this.reloadNotes();
+    this.showToast('已恢复');
+  }
+
+  /** 彻底删除：确认后删记录和正文目录 */
+  purgeNote(id: string): void {
+    this.confirm('彻底删除', '彻底删除后无法恢复。引用的外部 PDF 不受影响。', () => {
+      this.workspace.remove(id);
+      this.store?.purge(id);
+      this.reloadNotes();
+    });
+  }
+
+  emptyTrash(): void {
+    if (this.model.trash.length === 0) {
+      return;
+    }
+    this.confirm('清空回收站', `彻底删除回收站里的 ${this.model.trash.length} 篇笔记？删除后无法恢复。`, () => {
+      for (const n of this.model.trash) {
+        this.workspace.remove(n.id);
+        this.store?.purge(n.id);
+      }
+      this.reloadNotes();
+    });
+  }
+
+  private confirm(title: string, message: string, onOk: () => void): void {
     const opts: promptAction.ShowDialogOptions = {
-      title: '删除笔记',
-      message: `删除 ${name}？笔记内容会一起删除，引用的外部 PDF 不受影响。`,
+      title: title,
+      message: message,
       buttons: [
         { text: '取消', color: '#475569' },
         { text: '删除', color: '#F0586A' }
       ]
     };
     this.uiContext.getPromptAction().showDialog(opts).then((r: promptAction.ShowDialogSuccessResponse) => {
-      if (r.index !== 1) {
-        return;
+      if (r.index === 1) {
+        onOk();
       }
-      if (this.model.openedId === id) {
-        this.closeNote();
-      }
-      this.workspace.remove(id);
-      this.reloadNotes();
     }).catch((e: BusinessError) => {
-      Log.w(`删除对话框取消 ${e.code}`);
+      Log.w(`对话框取消 ${e.code}`);
     });
-  }
-
-  reloadNotes(): void {
-    this.model.loading = true;
-    try {
-      this.model.notes = this.workspace.list();
-    } catch (e) {
-      Log.e(`读取工作空间失败 ${JSON.stringify(e)}`);
-      this.model.notes = [];
-    }
-    this.model.loading = false;
   }
 
   // ---------------- 文档 ----------------
@@ -478,13 +713,13 @@ export class AppController implements AppActions {
     if (uri === undefined) {
       return;
     }
-    const meta: NoteMeta | undefined = this.workspace.read(noteId);
+    const meta: NoteMeta | undefined = this.store?.get(noteId);
     if (meta === undefined) {
       return;
     }
     const doc: DocRef = await this.pdf.adopt(uri, noteId);
     meta.docs = meta.docs.concat([doc]);
-    this.workspace.touch(meta);
+    this.store?.updateNote(meta, true);
     this.reloadNotes();
     this.model.viewMode = ViewMode.Map;
     this.model.splitRatio = 0.5;
