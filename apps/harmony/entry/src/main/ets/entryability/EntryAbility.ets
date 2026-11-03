@@ -136,6 +136,7 @@ export default class EntryAbility extends UIAbility {
     this.storage.setOrCreate<string>(StoreKeys.RESTORE_STATE, '');
     this.storage.setOrCreate<string>(StoreKeys.CURRENT_NOTE, '');
     this.storage.setOrCreate<string>(StoreKeys.CURRENT_VIEW, '');
+    this.storage.setOrCreate<string>(StoreKeys.PENDING_PAGE, '');
   }
 
   private handleWant(want: Want): void {
@@ -144,6 +145,10 @@ export default class EntryAbility extends UIAbility {
       const raw: Object | undefined = params[WantKeys.NOTE_ID];
       if (raw !== undefined) {
         this.storage.set<string>(StoreKeys.PENDING_NOTE, raw.toString());
+      }
+      const page: Object | undefined = params[WantKeys.DEBUG_PAGE];
+      if (page !== undefined) {
+        this.storage.set<string>(StoreKeys.PENDING_PAGE, page.toString());
       }
     }
     // 文件管理器"用墨图打开"：want.uri 是 file:// 形式的 PDF（已由系统临时授权）

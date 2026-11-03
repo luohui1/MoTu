@@ -153,12 +153,13 @@ export struct DesktopLayout {
               writing: this.model.writing,
               isPc: true,
               onSelectTool: (t: number) => this.actions?.selectTool(t),
-              onSelectColor: (c: string) => this.actions?.selectColor(c)
+              onSelectColor: (c: string) => this.actions?.selectColor(c),
+              onWidthChange: (slot: number, w: number) => this.actions?.setSlotWidth(slot, w),
+              onPressureChange: (slot: number, on: boolean) => this.actions?.setSlotPressure(slot, on)
             })
               .position({ x: '50%', y: '100%' })
               .markAnchor({ x: '50%', y: '100%' })
               .offset({ x: 0, y: -14 })
-              .scale({ x: 0.85, y: 0.85 })
           }
         }
         .layoutWeight(1)

@@ -14,6 +14,7 @@ import { Colors, Dims } from '../design/Tokens';
 @Component
 export struct NoteList {
   @Consume('app') model: AppModel;
+  @State private hoverId: string = '';
   actions?: AppActions;
   /** 只显示某类（手机"文档"页只列学习集）；undefined = 全部 */
   filterKind?: NoteKind;
@@ -112,7 +113,20 @@ export struct NoteList {
             .height(this.model.touch() ? 52 : this.rowHeight())
             .padding({ left: 10, right: 10 })
             .borderRadius(8)
-            .backgroundColor(this.isActive(n) ? Colors.accentSoft : Color.Transparent)
+            .backgroundColor(this.isActive(n) ? Colors.accentSoft :
+              (this.hoverId === n.id ? Colors.glassFillStrong : Color.Transparent))
+            .stateStyles({
+              pressed: {
+                .opacity(0.7)
+              },
+              normal: {
+                .opacity(1)
+              }
+            })
+            .animation({ duration: 120, curve: Curve.EaseOut })
+            .onHover((on: boolean) => {
+              this.hoverId = on ? n.id : (this.hoverId === n.id ? '' : this.hoverId);
+            })
             .onClick(() => {
               if (this.model.isPc() && this.model.selectedId !== n.id) {
                 // PC：第一次单击只选中，再次单击（含双击的第二下）才打开，与桌面文件列表习惯一致

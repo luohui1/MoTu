@@ -36,6 +36,7 @@ struct Index {
   @LocalStorageLink(StoreKeys.PENDING_NOTE) @Watch('onPending') pendingNote: string = '';
   @LocalStorageLink(StoreKeys.PENDING_PDF) @Watch('onPending') pendingPdf: string = '';
   @LocalStorageLink(StoreKeys.RESTORE_STATE) @Watch('onPending') restoreState: string = '';
+  @LocalStorageLink(StoreKeys.PENDING_PAGE) @Watch('onPending') pendingPage: string = '';
   private controller?: AppController;
 
   aboutToAppear(): void {
@@ -75,6 +76,10 @@ struct Index {
       const id: string = this.pendingNote;
       this.pendingNote = '';
       this.controller.openNote(id);
+    }
+    if (this.pendingPage === 'gallery') {
+      this.pendingPage = '';
+      this.controller.openGallery();
     }
     if (this.pendingPdf.length > 0) {
       const uri: string = this.pendingPdf;

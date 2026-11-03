@@ -12,7 +12,7 @@ import { AppModel, PickerKind } from '../model/AppModel';
 import { PaperInfo, ThemeInfo } from '../engine/AssetCatalog';
 import { GlassPanel } from '../design/GlassPanel';
 import { MotuIcon } from '../design/MotuIcon';
-import { Colors, Dims, GlassLevel, Radius, TypeScale } from '../design/Tokens';
+import { Colors, Dims, GlassLevel, Motion, Radius, TypeScale } from '../design/Tokens';
 
 function uriOf(path: string): string {
   try {
@@ -139,6 +139,8 @@ export struct AssetPickerOverlay {
         .width('90%')
         .height('75%')
         .constraintSize({ maxWidth: Dims.dialogMaxWidth, maxHeight: 620 })
+        .transition(TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.96, y: 0.96 }))
+          .animation({ duration: Motion.baseMs, curve: Motion.base() }))
       }
       .width('100%')
       .height('100%')

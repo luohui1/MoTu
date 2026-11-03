@@ -171,6 +171,7 @@ export struct TitleDialog {
         .width('100%')
         .height('100%')
         .backgroundColor(Colors.scrim)
+        .transition(TransitionEffect.OPACITY.animation({ duration: Motion.baseMs, curve: Curve.EaseOut }))
         .onClick(() => this.actions?.cancelNew())
 
       Column() {

@@ -6,7 +6,8 @@
  * 回退渲染：ICON_RENDERER = 'path' 时用 Shape + Path 按 IconData.ICON_PATHS 描边绘制。
  *   原因：官方文档说明 fillColor"替换 SVG 中所有可绘制元素的填充颜色"（API 21 起 supportSvg2=true 时则对 fill="none" 不生效），
  *   Lucide 是描边图标（fill="none" + stroke），真机上若出现"图标被填实"或"颜色不变"，切到 'path' 即可。（未核实，需真机确认）
- *   Path.commands 单位是 px，所以 viewPort 也用 '24px'，两者同一坐标系，再由 Shape 缩放到 iconSize（vp）。
+ *   Path.commands 的单位是 px，而 viewPort 的数值按 vp 解释（真机实测：写 '24px' 也按 24vp 处理，图标只有一半大），
+ *   所以 viewPort 设为 px2vp(24)，让"24 个物理像素的路径"正好铺满 iconSize。
  *
  * 依据：
  *   Image.fillColor：https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-basic-components-image
@@ -19,8 +20,11 @@ import { ICON_PATHS, iconMedia } from './IconData';
 
 export type IconRenderer = 'image' | 'path';
 
-/** 图标渲染方式（见文件头说明） */
-export const ICON_RENDERER: IconRenderer = 'image';
+/**
+ * 图标渲染方式（见文件头说明）。真机（MatePad，API 26 系统）实测 Image + fillColor 会把 Lucide 描边图标填实成黑块，
+ * 所以默认用 Path 描边渲染。
+ */
+export const ICON_RENDERER: IconRenderer = 'path';
 
 @Component
 export struct MotuIcon {
@@ -29,6 +33,11 @@ export struct MotuIcon {
   @Prop color: ResourceColor = Colors.textSecondary;
   /** 仅 Path 回退时使用：24 网格下的描边宽度 */
   @Prop strokeWidth: number = 1.5;
+
+  /** 24px 网格换算成 vp（viewPort 按 vp 解释） */
+  private gridVp(): number {
+    return this.getUIContext().px2vp(24);
+  }
 
   private paths(): string[] {
     const p: string[] | undefined = ICON_PATHS[this.name];
@@ -53,7 +62,7 @@ export struct MotuIcon {
             .commands(d)
         }, (d: string, index: number) => index.toString() + ':' + d)
       }
-      .viewPort({ x: 0, y: 0, width: '24px', height: '24px' })
+      .viewPort({ x: 0, y: 0, width: this.gridVp(), height: this.gridVp() })
       .width(this.iconSize)
       .height(this.iconSize)
       .fill(Color.Transparent)

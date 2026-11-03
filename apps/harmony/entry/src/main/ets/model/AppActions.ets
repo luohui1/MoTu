@@ -45,6 +45,8 @@ export interface AppActions {
   /** 笔刷盘选择 */
   selectTool(tool: number): void;
   selectColor(color: string): void;
+  setSlotWidth(slot: number, width: number): void;
+  setSlotPressure(slot: number, on: boolean): void;
   /** 主题 / 纸张面板 */
   openPicker(kind: number): void;
   closePicker(): void;

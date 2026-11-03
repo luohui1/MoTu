@@ -139,6 +139,27 @@ export class AppController implements AppActions {
     }
   }
 
+  setSlotWidth(slot: number, width: number): void {
+    this.updateSlot(slot, (old: PenSlot) => new PenSlot(old.kind, old.color, width, old.pressure));
+  }
+
+  setSlotPressure(slot: number, on: boolean): void {
+    this.updateSlot(slot, (old: PenSlot) => new PenSlot(old.kind, old.color, old.width, on));
+  }
+
+  private updateSlot(slot: number, fn: (old: PenSlot) => PenSlot): void {
+    if (slot < 0 || slot >= this.model.penSlots.length) {
+      return;
+    }
+    const slots: PenSlot[] = this.model.penSlots.slice();
+    slots[slot] = fn(slots[slot]);
+    this.model.penSlots = slots;
+    const h: number = this.activeHandle();
+    if (h !== 0 && this.model.penTool === slot) {
+      this.pushTool(h);
+    }
+  }
+
   private pushTool(handle: number): void {
     const t: number = this.model.penTool;
     if (t === TOOL_ERASER) {
@@ -148,8 +169,10 @@ export class AppController implements AppActions {
     } else if (t < this.model.penSlots.length) {
       const slot: PenSlot = this.model.penSlots[t];
       nativeEngine.applyCommand(handle, EngineCommands.setTool('pen'));
-      nativeEngine.applyCommand(handle, EngineCommands.setBrush(slot.kind === BrushKind.Fountain ? 'fountain' :
-      slot.kind.toString(), slot.color, slot.width));
+      // 关掉压感的钢笔按圆珠笔（恒定宽度）下发
+      const brush: string = slot.kind === BrushKind.Fountain ? (slot.pressure ? 'fountain' : 'ballpoint') :
+      slot.kind.toString();
+      nativeEngine.applyCommand(handle, EngineCommands.setBrush(brush, slot.color, slot.width));
     }
   }
 

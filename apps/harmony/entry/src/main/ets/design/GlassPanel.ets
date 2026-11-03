@@ -21,6 +21,15 @@
  */
 import { Colors, GlassLevel, GlassSpec, GlassSwitch, Radius } from './Tokens';
 
+/**
+ * 玻璃材质实现：
+ *   'blurStyle' —— 系统组件级材质 backgroundBlurStyle(BlurStyle.COMPONENT_*)（真机模糊稳定，系统负责降级）；
+ *   'effect'    —— backgroundEffect({ radius, saturation, color })，可精确对齐设计规范的 24px / 1.4 / glass.fill。
+ * GalleryPage 的"玻璃材质"一节并排对比两种实现；默认用系统材质。
+ */
+export type GlassMaterial = 'blurStyle' | 'effect';
+export const GLASS_MATERIAL: GlassMaterial = 'blurStyle';
+
 @Component
 export struct GlassPanel {
   @Prop level: GlassLevel = GlassLevel.L2;
@@ -34,6 +43,8 @@ export struct GlassPanel {
   /** 是否画投影（贴边的 L1 面板可关掉） */
   @Prop hasShadow: boolean = true;
   @Prop contentAlign: Alignment = Alignment.Center;
+  /** 对比用：覆盖全局材质（空串 = 跟随 GLASS_MATERIAL） */
+  @Prop material: string = '';
   @StorageProp(GlassSwitch.KEY_BLUR) blurEnabled: boolean = true;
   @BuilderParam content: () => void = this.emptyContent;
 
@@ -45,8 +56,28 @@ export struct GlassPanel {
     return this.blurEnabled && !this.degrade;
   }
 
+  private systemMaterial(): boolean {
+    const m: string = this.material.length > 0 ? this.material : GLASS_MATERIAL;
+    return m === 'blurStyle';
+  }
+
+  /** 层级 → 系统材质：L1 固定面板 THICK，L2 浮动控件 REGULAR，L3 弹出层 ULTRA_THICK */
+  private blurStyle(): BlurStyle {
+    if (!this.useBlur() || !this.systemMaterial()) {
+      return BlurStyle.NONE;
+    }
+    switch (this.level) {
+      case GlassLevel.L1:
+        return BlurStyle.COMPONENT_THICK;
+      case GlassLevel.L3:
+        return BlurStyle.COMPONENT_ULTRA_THICK;
+      default:
+        return BlurStyle.COMPONENT_REGULAR;
+    }
+  }
+
   private effect(): BackgroundEffectOptions {
-    if (this.useBlur()) {
+    if (this.useBlur() && !this.systemMaterial()) {
       const on: BackgroundEffectOptions = {
         radius: GlassSpec.blur(this.level, this.isPc),
         saturation: GlassSpec.saturation,
@@ -60,7 +91,8 @@ export struct GlassPanel {
 
   private solidFill(): ResourceColor {
     if (this.useBlur()) {
-      return Color.Transparent;
+      // 系统材质自带底色；叠一层很淡的 glass.fill 让颜色更接近设计稿的"清新白"
+      return this.systemMaterial() ? Colors.glassHighlightEnd : Color.Transparent;
     }
     return this.blurEnabled ? Colors.glassFillStrong : Colors.glassFillSolid;
   }
@@ -84,6 +116,7 @@ export struct GlassPanel {
   @Styles
   glass() {
     .borderRadius(this.radius)
+    .backgroundBlurStyle(this.blurStyle(), { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
     .backgroundEffect(this.effect())
     .backgroundColor(this.solidFill())
     .linearGradient({

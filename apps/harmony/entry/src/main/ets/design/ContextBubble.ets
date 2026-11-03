@@ -5,7 +5,7 @@
  */
 import { GlassPanel } from './GlassPanel';
 import { IconButton } from './Buttons';
-import { Colors, GlassLevel, Radius } from './Tokens';
+import { Colors, GlassLevel, Motion, Radius } from './Tokens';
 
 export class BubbleAction {
   id: string;
@@ -71,5 +71,7 @@ export struct ContextBubble {
         .zIndex(-1)
     }
     .alignItems(HorizontalAlign.Center)
+    .transition(TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.96, y: 0.96 }))
+      .animation({ duration: Motion.baseMs, curve: Motion.base() }))
   }
 }

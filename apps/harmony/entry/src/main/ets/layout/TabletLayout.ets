@@ -20,6 +20,7 @@ import { ContentArea } from './ContentArea';
 import { NoteList } from './NoteList';
 import { moreMenu } from './MoreMenu';
 import { NoteMeta } from '../workspace/NoteMeta';
+import { curves } from '@kit.ArkUI';
 
 const TOP_BAR_HEIGHT: number = 44;
 
@@ -38,7 +39,7 @@ export struct TabletLayout {
   }
 
   private setSidebar(open: boolean): void {
-    this.getUIContext().animateTo({ duration: Motion.baseMs, curve: Motion.base() }, () => {
+    this.getUIContext().animateTo({ curve: curves.springMotion(0.38, 0.86) }, () => {
       this.model.sidebarOpen = open;
     });
   }
@@ -148,12 +149,12 @@ export struct TabletLayout {
           writing: this.model.writing,
           onSelectTool: (t: number) => this.actions?.selectTool(t),
           onSelectColor: (c: string) => this.actions?.selectColor(c),
-          onConfigureSlot: (slot: number) => this.actions?.showToast(`笔刷槽 ${slot + 1} 配置：下一版接入`)
+          onWidthChange: (slot: number, w: number) => this.actions?.setSlotWidth(slot, w),
+          onPressureChange: (slot: number, on: boolean) => this.actions?.setSlotPressure(slot, on)
         })
           .position({ x: '50%', y: '100%' })
           .markAnchor({ x: '50%', y: '100%' })
           .offset({ x: 0, y: -(14 + this.model.safeBottom) })
-          .scale({ x: 0.92, y: 0.92 })
       }
 
       // 左缘滑出热区（只认手指，笔从左缘起笔不触发）
@@ -177,7 +178,7 @@ export struct TabletLayout {
           .width('100%')
           .height('100%')
           .backgroundColor(Colors.scrim)
-          .transition(TransitionEffect.OPACITY)
+          .transition(TransitionEffect.OPACITY.animation({ duration: Motion.baseMs, curve: Curve.EaseOut }))
           .onClick(() => this.setSidebar(false))
       }
       Column() {

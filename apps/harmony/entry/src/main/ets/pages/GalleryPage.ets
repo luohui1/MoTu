@@ -14,6 +14,7 @@ import { ExcerptCardMock, MapNodeMock, OutlineRowMock } from '../design/ContentM
 import { GlassInput } from '../design/GlassInput';
 import { GlassPanel } from '../design/GlassPanel';
 import { MotuIcon } from '../design/MotuIcon';
+import { ICON_PATHS } from '../design/IconData';
 import { defaultPenSlots, PenDock, PenSlot } from '../design/PenDock';
 import { SegmentedControl } from '../design/SegmentedControl';
 import { Colors, GlassLevel, GlassSwitch, Radius, Semantic, SemanticColors, Space, TypeScale } from '../design/Tokens';
@@ -243,6 +244,67 @@ struct GalleryPage {
     .clip(true)
   }
 
+  /** 两种玻璃实现并排（真机上看模糊是否真的生效） */
+  @Builder
+  materialCompare() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Row({ space: 10 }) {
+        Column().width(90).height(90).borderRadius(18).backgroundColor(Colors.accent)
+        Column().width(70).height(90).borderRadius(18).backgroundColor($r('app.color.rose'))
+        Column().width(110).height(90).borderRadius(18).backgroundColor($r('app.color.mint'))
+        Column().width(80).height(90).borderRadius(18).backgroundColor($r('app.color.lemon'))
+        Column().width(90).height(90).borderRadius(18).backgroundColor($r('app.color.violet'))
+      }
+      .padding(20)
+      Row({ space: 16 }) {
+        GlassPanel({ level: GlassLevel.L2, radius: Radius.lg, material: 'blurStyle' }) {
+          Text('系统材质 backgroundBlurStyle').fontSize(13).fontColor(Colors.textPrimary).padding(16).width(220)
+        }
+        GlassPanel({ level: GlassLevel.L2, radius: Radius.lg, material: 'effect' }) {
+          Text('backgroundEffect 24/1.4').fontSize(13).fontColor(Colors.textPrimary).padding(16).width(220)
+        }
+      }
+      .margin({ top: 50, left: 40 })
+    }
+    .width('100%')
+    .height(150)
+    .borderRadius(Radius.lg)
+    .backgroundColor(Colors.bgContent)
+    .border({ width: 1, color: Colors.lineSubtle, radius: Radius.lg })
+    .clip(true)
+    .margin({ top: 12 })
+  }
+
+  /** 图标墙：素材/图标 的前 120 个（15 × 8），核对 Path 描边渲染（1.5、圆头圆角） */
+  @Builder
+  iconWall() {
+    Grid() {
+      ForEach(Object.keys(ICON_PATHS).slice(0, 120), (name: string) => {
+        GridItem() {
+          Column({ space: 4 }) {
+            MotuIcon({ name: name, iconSize: 24, color: Colors.textPrimary })
+            Text(name)
+              .fontSize(8)
+              .fontColor(Colors.textTertiary)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Center)
+        }
+      }, (name: string) => name)
+    }
+    .columnsTemplate('1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr')
+    .rowsGap(12)
+    .columnsGap(4)
+    .width('100%')
+    .height(8 * 52)
+    .padding(16)
+    .borderRadius(Radius.md)
+    .backgroundColor(Colors.bgContent)
+    .border({ width: 1, color: Colors.lineSubtle, radius: Radius.md })
+  }
+
   // ---------- 3. 字体 ----------
   @Builder
   typeScale() {
@@ -433,8 +495,11 @@ struct GalleryPage {
           this.colors()
           this.sectionTitle('2. 玻璃材质', 'LIQUID GLASS')
           this.glassDemo()
+          this.materialCompare()
           this.sectionTitle('3. 字体', 'TYPOGRAPHY')
           this.typeScale()
+          this.sectionTitle('图标墙', 'ICONS · 15 × 8')
+          this.iconWall()
           this.sectionTitle('4. 组件', 'COMPONENTS')
           Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Start }) {
             Column() {
@@ -463,7 +528,7 @@ struct GalleryPage {
           .margin({ top: 24, bottom: 80 })
         }
         .alignItems(HorizontalAlign.Start)
-        .padding({ left: 16, right: 16, top: 32 })
+        .padding({ left: 16, right: 16, top: 64 })
         .constraintSize({ maxWidth: 1240 })
       }
       .width('100%')

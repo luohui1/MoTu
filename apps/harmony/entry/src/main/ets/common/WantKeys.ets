@@ -9,6 +9,8 @@ export class WantKeys {
   static readonly NOTE_ID: string = 'motu.noteId';
   /** 跨设备接续时携带的视图状态 JSON */
   static readonly CONTINUE_STATE: string = 'motu.continueState';
+  /** 调试：启动后直接打开某页（gallery），供 hdc 截图核对：aa start ... --ps motu.debugPage gallery */
+  static readonly DEBUG_PAGE: string = 'motu.debugPage';
 }
 
 export class StoreKeys {
@@ -30,4 +32,6 @@ export class StoreKeys {
   static readonly CURRENT_NOTE: string = 'currentNoteId';
   /** 当前视图状态 JSON（onContinue 读取） */
   static readonly CURRENT_VIEW: string = 'currentViewState';
+  /** 调试页（见 WantKeys.DEBUG_PAGE） */
+  static readonly PENDING_PAGE: string = 'pendingPage';
 }

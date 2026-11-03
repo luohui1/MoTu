@@ -27,8 +27,17 @@ export struct MButton {
   /** 可选前置图标（Lucide 名） */
   @Prop icon: string = '';
   @Prop isEnabled: boolean = true;
+  @State private pressed: boolean = false;
   onTap: () => void = () => {
   };
+
+  private onPress(e: TouchEvent): void {
+    if (e.type === TouchType.Down) {
+      this.pressed = true;
+    } else if (e.type === TouchType.Up || e.type === TouchType.Cancel) {
+      this.pressed = false;
+    }
+  }
 
   private btnHeight(): number {
     return this.btnSize === ButtonSize.Large ? 44 : 34;
@@ -75,7 +84,9 @@ export struct MButton {
       .linearGradient({ angle: 135, colors: [[Colors.accent, 0], [Colors.accent2, 1]] })
       .shadow({ radius: 7, color: Colors.accentGlow, offsetX: 0, offsetY: 4 })
       .opacity(this.isEnabled ? 1 : 0.5)
-      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+      .scale({ x: this.pressed ? 0.97 : 1, y: this.pressed ? 0.97 : 1 })
+      .animation({ duration: 120, curve: Curve.EaseOut })
+      .onTouch((e: TouchEvent) => this.onPress(e))
       .enabled(this.isEnabled)
       .onClick(() => this.onTap())
     } else if (this.kind === ButtonKind.Secondary) {
@@ -89,7 +100,9 @@ export struct MButton {
       .outline({ width: 0.5, color: Colors.glassStrokeOut, radius: this.btnRadius() })
       .shadow({ radius: 4, color: Colors.shadowGlass, offsetX: 0, offsetY: 2 })
       .opacity(this.isEnabled ? 1 : 0.5)
-      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+      .scale({ x: this.pressed ? 0.97 : 1, y: this.pressed ? 0.97 : 1 })
+      .animation({ duration: 120, curve: Curve.EaseOut })
+      .onTouch((e: TouchEvent) => this.onPress(e))
       .enabled(this.isEnabled)
       .onClick(() => this.onTap())
     } else {
@@ -98,7 +111,9 @@ export struct MButton {
       }
       .borderRadius(this.btnRadius())
       .opacity(this.isEnabled ? 1 : 0.5)
-      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
+      .scale({ x: this.pressed ? 0.97 : 1, y: this.pressed ? 0.97 : 1 })
+      .animation({ duration: 120, curve: Curve.EaseOut })
+      .onTouch((e: TouchEvent) => this.onPress(e))
       .enabled(this.isEnabled)
       .onClick(() => this.onTap())
     }
@@ -119,6 +134,8 @@ export struct IconButton {
   /** 次级按钮外观（玻璃底 + 描边），用于独立摆放的"⋯"之类 */
   @Prop glassy: boolean = false;
   @Prop isEnabled: boolean = true;
+  @State private pressed: boolean = false;
+  @State private hovered: boolean = false;
   onTap: () => void = () => {
   };
 
@@ -147,7 +164,8 @@ export struct IconButton {
     .width(this.visualSize)
     .height(this.visualSize)
     .borderRadius(9)
-    .backgroundColor(this.selected ? Colors.accentSoft : (this.glassy ? Colors.glassFillStrong : Color.Transparent))
+    .backgroundColor(this.selected ? Colors.accentSoft :
+      (this.glassy ? Colors.glassFillStrong : (this.hovered || this.pressed ? Colors.accentSoft : Color.Transparent)))
     .border(this.borderOpts())
     .responseRegion({
       x: -this.hitInset(),
@@ -157,7 +175,18 @@ export struct IconButton {
     })
     .opacity(this.isEnabled ? 1 : 0.4)
     .enabled(this.isEnabled)
-    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
+    .scale({ x: this.pressed ? 0.94 : 1, y: this.pressed ? 0.94 : 1 })
+    .animation({ duration: 120, curve: Curve.EaseOut })
+    .onTouch((e: TouchEvent) => {
+      if (e.type === TouchType.Down) {
+        this.pressed = true;
+      } else if (e.type === TouchType.Up || e.type === TouchType.Cancel) {
+        this.pressed = false;
+      }
+    })
+    .onHover((on: boolean) => {
+      this.hovered = on;
+    })
     .onClick(() => this.onTap())
   }
 }

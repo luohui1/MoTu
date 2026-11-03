@@ -1,12 +1,13 @@
 /*
  * 分段控件 Segmented（组件规范 4：玻璃槽 + 白色滑块（投影 0 1px 3px），滑块弹簧移动）。
  * 对照 style-guide .seg：槽内边距 3、槽圆角 12、项内边距 6×14、滑块圆角 9、字号 13。
- * 滑块位置靠 onAreaChange 记录每项的 x / 宽度，translate + 弹簧曲线移动（Motion.base = spring(1,80,14)）。
+ * 滑块位置靠 onAreaChange 记录每项的 x / 宽度，translate + curves.springMotion(0.35, 0.8) 移动。
  * 依据：
  *   onAreaChange：https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-universal-component-area-change-event
  *   属性动画 animation：https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-animatorproperty
  */
-import { Colors, Motion } from './Tokens';
+import { curves } from '@kit.ArkUI';
+import { Colors } from './Tokens';
 
 @Component
 export struct SegmentedControl {
@@ -43,7 +44,7 @@ export struct SegmentedControl {
         .backgroundColor(Colors.bgContent)
         .shadow({ radius: 3, color: Colors.shadowSlider, offsetX: 0, offsetY: 1 })
         .translate({ x: this.sliderX() })
-        .animation({ duration: Motion.baseMs, curve: Motion.base() })
+        .animation({ curve: curves.springMotion(0.35, 0.8) })
       Row() {
         ForEach(this.items, (label: string, index: number) => {
           Text(label)
