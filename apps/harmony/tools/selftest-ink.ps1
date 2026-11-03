@@ -18,13 +18,25 @@ $out = Join-Path $PSScriptRoot '..\screenshots'
 New-Item -ItemType Directory -Force $out | Out-Null
 
 function Shell([string]$cmd) { & $hdc -t $Device shell $cmd }
-# 只在墨图窗口可见时注入输入（用户可能正在用平板做别的事，注入会点到别的应用）
-function Assert-Foreground {
+# 焦点窗口必须是墨图（notesN）：窗口列表里有 notesN 不代表它在前台，要按 “Focus window: <窗口号>” 找到那一行。
+# 平板是共用的，用户可能正在别的应用里（比如浏览器里计时做题），这时一律不装机、不拉起、不注入。
+function Get-FocusWindowName {
     $wins = & $hdc -t $Device shell "hidumper -s WindowManagerService -a '-a'"
-    $visible = @()
-    foreach ($l in $wins) { if ("$l" -match '^-{20,}$' -and $visible.Count -gt 0) { break }; $visible += "$l" }
-    if (-not ($visible -match '^notes\d')) { throw '墨图不在前台，停止注入输入' }
+    $m = $wins | Select-String -Pattern '^Focus window:\s*(\d+)' | Select-Object -First 1
+    if (-not $m) { return '' }
+    $fid = $m.Matches[0].Groups[1].Value
+    foreach ($l in $wins) {
+        $c = "$l".Trim() -split '\s+'
+        if ($c.Count -ge 4 -and $c[3] -eq $fid) { return $c[0] }
+    }
+    return ''
 }
+function Assert-MotuFocused {
+    $name = Get-FocusWindowName
+    if ($name -notmatch '^notes\d') { throw "焦点窗口是 '$name'，不是墨图，停止（用户可能正在用平板）" }
+}
+# 只在墨图是焦点窗口时注入输入（用户可能正在用平板做别的事，注入会点到别的应用）
+function Assert-Foreground { Assert-MotuFocused }
 function Snap([string]$name) {
     Shell 'snapshot_display -f /data/local/tmp/selftest.jpeg' | Out-Null
     $dst = Join-Path $out "$Tag-$name.jpeg"
@@ -47,6 +59,8 @@ function Write-Strokes([int]$rows = 4) {
     }
 }
 
+# 开始前墨图必须已经是焦点窗口：不在别的应用之上强关 / 拉起墨图
+Assert-MotuFocused
 Shell "aa force-stop $Bundle" | Out-Null
 Start-App
 Start-Sleep -Seconds 5

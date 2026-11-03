@@ -33,14 +33,28 @@ function Snap([string]$name) {
     & $hdc -t $Device file recv "/data/local/tmp/sc-$name.jpeg" $dst | Out-Null
     return $dst
 }
+# 焦点窗口必须是墨图（notesN）：窗口列表里有 notesN 不代表它在前台，要按 “Focus window: <窗口号>” 找到那一行。
+# 平板是共用的，用户可能正在别的应用里（比如浏览器里计时做题），这时一律不装机、不拉起、不注入。
+function Get-FocusWindowName {
+    $wins = & $hdc -t $Device shell "hidumper -s WindowManagerService -a '-a'"
+    $m = $wins | Select-String -Pattern '^Focus window:\s*(\d+)' | Select-Object -First 1
+    if (-not $m) { return '' }
+    $fid = $m.Matches[0].Groups[1].Value
+    foreach ($l in $wins) {
+        $c = "$l".Trim() -split '\s+'
+        if ($c.Count -ge 4 -and $c[3] -eq $fid) { return $c[0] }
+    }
+    return ''
+}
+function Assert-MotuFocused {
+    $name = Get-FocusWindowName
+    if ($name -notmatch '^notes\d') { throw "焦点窗口是 '$name'，不是墨图，停止（用户可能正在用平板）" }
+}
 # 平板共用：有别的自测在跑就不注入
 $busy = Shell "ps -ef | grep -E 'uitest|SP_daemon' | grep -v grep"
 if ("$busy".Trim().Length -gt 0) { throw "平板上有别的自测在跑：$busy" }
-if (-not $Start) {
-    $wins = Shell "hidumper -s WindowManagerService -a '-a'"
-    $vis = @(); foreach ($l in $wins) { if ("$l" -match '^-{20,}$' -and $vis.Count -gt 0) { break }; $vis += "$l" }
-    if (-not ($vis -match '^notes\d')) { throw '墨图不在前台，停止注入' }
-}
+# 带 -Start 也要求墨图已经在前台：用例会 startAbility，不能盖到用户正在用的应用上
+Assert-MotuFocused
 $targs = "-s motu_x $X -s motu_y $Y -s motu_w $W -s motu_h $H -s motu_speed $Speed -s motu_pressure $Pressure -s motu_periods $Periods -s motu_hold $(if ($Burst -gt 0) { 20000 } else { 4000 })"
 if ($Start) { $targs += " -s motu_start $Start -s motu_side $Side -s motu_side2 $Side2 -s motu_top $Top -s motu_wr $WidthRatio -s motu_hr $HeightRatio" }
 if ($Page) { $targs += " -s motu_page $Page" }
