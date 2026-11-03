@@ -19,7 +19,8 @@ import { EngineSink } from '../engine/EngineSink';
 import { EngineCommands } from '../engine/EngineCommands';
 import { AssetCatalog } from '../engine/AssetCatalog';
 import { AssetsInstaller } from '../engine/AssetsInstaller';
-import { BrushKind, PenSlot, TOOL_ERASER, TOOL_HAND, TOOL_LASSO, TOOL_SELECT } from '../design/PenDock';
+import { BrushKind, cloneSlot, PenSlot, TOOL_ERASER, TOOL_HAND, TOOL_LASSO, TOOL_SELECT } from '../design/PenDock';
+import { inkColor, penSpec } from '../design/PenCatalog';
 import { Motion } from '../design/Tokens';
 import { Log } from '../common/Log';
 import { StoreKeys, WantKeys } from '../common/WantKeys';
@@ -150,10 +151,21 @@ export class AppController implements AppActions {
   selectColor(color: string): void {
     this.model.penColor = color;
     if (this.model.penTool < this.model.penSlots.length) {
-      // 颜色点改当前笔刷槽的颜色（数组整体替换，触发刷新）
+      // 颜色点改当前笔刷槽的颜色，其余参数（压感、不透明度）保留；换下来的颜色进“最近色”
       const slots: PenSlot[] = this.model.penSlots.slice();
       const old: PenSlot = slots[this.model.penTool];
-      slots[this.model.penTool] = new PenSlot(old.kind, color, old.width);
+      const next: PenSlot = cloneSlot(old);
+      next.color = color;
+      if (old.color !== color) {
+        const recent: string[] = [old.color];
+        for (const c of old.recent) {
+          if (c !== color && c !== old.color && recent.length < 5) {
+            recent.push(c);
+          }
+        }
+        next.recent = recent;
+      }
+      slots[this.model.penTool] = next;
       this.model.penSlots = slots;
     }
     const h: number = this.activeHandle();
@@ -163,11 +175,38 @@ export class AppController implements AppActions {
   }
 
   setSlotWidth(slot: number, width: number): void {
-    this.updateSlot(slot, (old: PenSlot) => new PenSlot(old.kind, old.color, width, old.pressure));
+    this.updateSlot(slot, (old: PenSlot) => {
+      const next: PenSlot = cloneSlot(old);
+      next.width = width;
+      return next;
+    });
   }
 
   setSlotPressure(slot: number, on: boolean): void {
-    this.updateSlot(slot, (old: PenSlot) => new PenSlot(old.kind, old.color, old.width, on));
+    this.updateSlot(slot, (old: PenSlot) => {
+      const next: PenSlot = cloneSlot(old);
+      next.pressure = on;
+      return next;
+    });
+  }
+
+  setSlotOpacity(slot: number, opacity: number): void {
+    this.updateSlot(slot, (old: PenSlot) => {
+      const next: PenSlot = cloneSlot(old);
+      next.opacity = Math.min(1, Math.max(0.1, opacity));
+      return next;
+    });
+  }
+
+  /** 面板里切换同组笔身（圆珠笔 ⇄ 钢笔、马克笔 ⇄ 荧光笔）：粗细保持，不透明度 / 压感取新笔的默认 */
+  setSlotKind(slot: number, kind: BrushKind): void {
+    this.updateSlot(slot, (old: PenSlot) => {
+      const next: PenSlot = cloneSlot(old);
+      next.kind = kind;
+      next.pressure = penSpec(kind).pressure;
+      next.opacity = penSpec(kind).opacity;
+      return next;
+    });
   }
 
   private updateSlot(slot: number, fn: (old: PenSlot) => PenSlot): void {
@@ -196,10 +235,14 @@ export class AppController implements AppActions {
     } else if (t < this.model.penSlots.length) {
       const slot: PenSlot = this.model.penSlots[t];
       nativeEngine.applyCommand(handle, EngineCommands.setTool('pen'));
-      // 关掉压感的钢笔按圆珠笔（恒定宽度）下发
-      const brush: string = slot.kind === BrushKind.Fountain ? (slot.pressure ? 'fountain' : 'ballpoint') :
-      slot.kind.toString();
-      nativeEngine.applyCommand(handle, EngineCommands.setBrush(brush, slot.color, slot.width));
+      // 关掉压感的钢笔 / 铅笔按圆珠笔（恒定宽度）下发；马克笔 = 等宽 + 颜色透明度（引擎没有单独的马克笔）
+      let brush: string = slot.kind.toString();
+      if ((slot.kind === BrushKind.Fountain || slot.kind === BrushKind.Pencil) && !slot.pressure) {
+        brush = 'ballpoint';
+      } else if (slot.kind === BrushKind.Marker) {
+        brush = 'ballpoint';
+      }
+      nativeEngine.applyCommand(handle, EngineCommands.setBrush(brush, inkColor(slot.color, slot.opacity), slot.width));
     }
   }
 

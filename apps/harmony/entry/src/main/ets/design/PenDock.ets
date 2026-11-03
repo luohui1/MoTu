@@ -18,6 +18,8 @@ export enum BrushKind {
   Ballpoint = 'ballpoint',
   Pencil = 'pencil',
   Highlighter = 'highlighter',
+  /** 马克笔：等宽、半透明（Pen Kit PenType.MARKER）；引擎按 ballpoint + 颜色透明度画 */
+  Marker = 'marker',
   Eraser = 'eraser',
   Lasso = 'lasso'
 }
@@ -30,22 +32,38 @@ export class PenSlot {
   width: number;
   /** 压感（钢笔 / 铅笔） */
   pressure: boolean;
+  /** 不透明度 0.1–1（华为笔记面板的“不透明度”） */
+  opacity: number;
+  /** 最近用过的 5 个颜色（面板颜色行“当前色 + 最近色”，不含当前色时由面板补齐），空数组 = 用默认预设 */
+  recent: string[];
 
-  constructor(kind: BrushKind, color: string, width: number, pressure: boolean = true) {
+  constructor(kind: BrushKind, color: string, width: number, pressure: boolean = true, opacity: number = 1,
+    recent: string[] = []) {
     this.kind = kind;
     this.color = color;
     this.width = width;
     this.pressure = pressure;
+    this.opacity = opacity;
+    this.recent = recent;
   }
 }
 
-/** 默认 4 个笔刷：钢笔黑、圆珠笔蓝、铅笔灰、荧光笔黄 */
+/** 复制一个笔刷槽（改字段后整体替换数组元素，才会触发界面刷新；不用类方法：@Prop 深拷贝后方法不一定还在） */
+export function cloneSlot(old: PenSlot): PenSlot {
+  return new PenSlot(old.kind, old.color, old.width, old.pressure, old.opacity, old.recent.slice());
+}
+
+/**
+ * 默认 4 个笔刷：钢笔黑、圆珠笔蓝、铅笔灰、荧光笔黄。
+ * 宽度 = Pen Kit 默认笔宽（钢笔 / 圆珠笔 4、铅笔 8、荧光笔 32）按 PenCatalog 校准后的引擎宽度，与手写页同档位画出来一样粗
+ * （这里不 import PenCatalog，避免循环引用；改校准时两处一起改）。
+ */
 export function defaultPenSlots(): PenSlot[] {
   return [
-    new PenSlot(BrushKind.Fountain, '#2C2F36', 2.2),
-    new PenSlot(BrushKind.Ballpoint, '#3B82F6', 1.6, false),
-    new PenSlot(BrushKind.Pencil, '#5B6474', 1.8),
-    new PenSlot(BrushKind.Highlighter, '#EAC54F', 14, false)
+    new PenSlot(BrushKind.Fountain, '#2C2F36', 2.16),
+    new PenSlot(BrushKind.Ballpoint, '#3B82F6', 3.2, false),
+    new PenSlot(BrushKind.Pencil, '#5B6474', 4.0),
+    new PenSlot(BrushKind.Highlighter, '#EAC54F', 34, false)
   ];
 }
 
@@ -75,6 +93,7 @@ export function toolIcon(kind: BrushKind): string {
     case BrushKind.Pencil:
       return 'pencil';
     case BrushKind.Highlighter:
+    case BrushKind.Marker:
       return 'highlighter';
     case BrushKind.Eraser:
       return 'eraser';
@@ -93,6 +112,8 @@ export function toolLabel(kind: BrushKind): string {
       return '铅笔';
     case BrushKind.Highlighter:
       return '荧光笔';
+    case BrushKind.Marker:
+      return '马克笔';
     case BrushKind.Eraser:
       return '橡皮';
     default:

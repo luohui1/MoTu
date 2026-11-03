@@ -5,6 +5,7 @@
 import { NoteKind } from '../workspace/NoteMeta';
 import { HomeSection, NameDialogKind, ViewMode } from './AppModel';
 import { EngineSink } from '../engine/EngineSink';
+import { BrushKind } from '../design/PenDock';
 
 export interface AppActions {
   /** 打开"新建"五选一菜单 */
@@ -47,6 +48,10 @@ export interface AppActions {
   selectColor(color: string): void;
   setSlotWidth(slot: number, width: number): void;
   setSlotPressure(slot: number, on: boolean): void;
+  /** 笔参数面板：不透明度 0.1–1 */
+  setSlotOpacity(slot: number, opacity: number): void;
+  /** 笔参数面板：切换同组笔身（圆珠笔 / 钢笔、马克笔 / 荧光笔） */
+  setSlotKind(slot: number, kind: BrushKind): void;
   /** 主题 / 纸张面板 */
   openPicker(kind: number): void;
   closePicker(): void;

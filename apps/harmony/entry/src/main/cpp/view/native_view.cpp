@@ -62,12 +62,17 @@ void cbTouch(OH_NativeXComponent *c, void *w)
 
 OH_NativeXComponent_Callback g_callback = {cbCreated, cbChanged, cbDestroyed, cbTouch};
 
+// 颜色解析与引擎（stub/raster.h rgbaFromHex）一致：#RRGGBB 或 #AARRGGBB（笔参数面板的不透明度）。
+// 只认 #RRGGBB 时，带透明度的笔书写中会退回默认墨色、抬笔后才变成真实颜色。
 void hexToPremul(const std::string &hex, float alpha, float out[4])
 {
-    unsigned r = 0x2C, g = 0x2F, b = 0x36;
+    unsigned r = 0x2C, g = 0x2F, b = 0x36, a = 0xFF;
     if (hex.size() == 7 && hex[0] == '#') {
         std::sscanf(hex.c_str() + 1, "%02x%02x%02x", &r, &g, &b);
+    } else if (hex.size() == 9 && hex[0] == '#') {
+        std::sscanf(hex.c_str() + 1, "%02x%02x%02x%02x", &a, &r, &g, &b);
     }
+    alpha *= a / 255.0f;
     out[0] = r / 255.0f * alpha;
     out[1] = g / 255.0f * alpha;
     out[2] = b / 255.0f * alpha;
@@ -889,7 +894,8 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
                 live_ = InkStroke();
                 const bool hl = tool_.brush == "highlighter";
                 hexToPremul(tool_.colorHex, hl ? 0.35f : 1.0f, live_.color);
-                live_.translucent = hl;
+                // 半透明的笔：同一笔内像素只叠一次（引擎落盘时整笔一次合成，书写中也要一样，否则关节处更深）
+                live_.translucent = hl || live_.color[3] < 0.999f;
                 InkPoint p;
                 {
                     std::lock_guard<std::mutex> lk(vpMu_);
@@ -913,12 +919,16 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
         }
         if (ev.type == OH_NATIVEXCOMPONENT_MOVE) {
             std::string co;
+            // 历史点压力与当前点同样处理（夹到 0–1；手指书写没有压力按 0.5），书写中显示和交给引擎的是同一组数
+            auto histPressure = [&](float f) -> float {
+                return fingerAsPen && f <= 0 ? 0.5f : std::min(1.0f, std::max(0.0f, f));
+            };
             if (mode_ == Mode::Ink) {
                 std::lock_guard<std::mutex> lk(vpMu_);
                 for (const auto &h : history) {
                     InkPoint p;
                     liveVp_.toContent(h.x, h.y, p.x, p.y);
-                    p.r = strokeRadius(h.force);
+                    p.r = strokeRadius(histPressure(h.force));
                     live_.pts.push_back(p);
                 }
                 InkPoint p;
@@ -937,7 +947,8 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
             for (const auto &h : history) {
                 char b[128];
                 std::snprintf(b, sizeof(b), "%s{\"x\":%.2f,\"y\":%.2f,\"pressure\":%.3f,\"t_ms\":%.3f}",
-                              co.empty() ? "" : ",", h.x / scale_, h.y / scale_, h.force, h.timeStamp / 1e6);
+                              co.empty() ? "" : ",", h.x / scale_, h.y / scale_, histPressure(h.force),
+                              h.timeStamp / 1e6);
                 co += b;
             }
             const std::string cmd = pointerJson("move", ev.id, toolName, x, y, pressure, tiltX, tiltY, tMs, co);
