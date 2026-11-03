@@ -95,9 +95,42 @@ export struct ContentArea {
     return n.docs[0].name;
   }
 
+  /** 富文本 / 画布：引擎尚未实现，显示占位（不是空白） */
+  @Builder
+  pendingEngine(kind: NoteKind) {
+    Column({ space: 14 }) {
+      MotuIcon({ name: kind === NoteKind.Rich ? 'notebook-pen' : 'shapes', iconSize: 44, color: Colors.accent })
+      Text(kind === NoteKind.Rich ? '富文本编辑器 · 引擎接入中' : '自由画布 · 引擎接入中')
+        .fontSize(18)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(Colors.textPrimary)
+      Text(kind === NoteKind.Rich ? '块式编辑（段落 / 标题 / 列表 / 公式 / 手写块 / 画布块）由 Rust 内容引擎实现，接入后在这里编辑。' :
+        '图形、连线、手绘、文本框由 Rust 内容引擎实现，接入后在这里绘制。')
+        .fontSize(13)
+        .fontColor(Colors.textSecondary)
+        .textAlign(TextAlign.Center)
+        .constraintSize({ maxWidth: 420 })
+      Text('现在可以用：思维导图笔记（含模板）、手写笔记')
+        .fontSize(12)
+        .fontColor(Colors.textTertiary)
+    }
+    .padding(32)
+    .borderRadius(Radius.lg)
+    .backgroundColor(Colors.bgContent)
+    .border({ width: 1, color: Colors.lineSubtle, radius: Radius.lg })
+  }
+
   @Builder
   enginePane() {
-    if (this.model.openedNote() !== undefined && this.openedKind() === NoteKind.Ink && this.model.inkBackend === 'penkit') {
+    if (this.openedKind() === NoteKind.Rich || this.openedKind() === NoteKind.Canvas) {
+      Column() {
+        this.pendingEngine(this.openedKind())
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+      .backgroundColor(Colors.bgCanvas)
+    } else if (this.model.openedNote() !== undefined && this.openedKind() === NoteKind.Ink && this.model.inkBackend === 'penkit') {
       PenKitInkView({ filePath: this.actions === undefined ? '' : this.actions.notePath(this.model.openedId) + '.hw' })
     } else if (this.model.openedNote() !== undefined) {
       EngineView({

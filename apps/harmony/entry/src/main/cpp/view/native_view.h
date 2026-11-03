@@ -133,6 +133,8 @@ private:
         float x, y, w, h;  // 内容坐标
     };
     std::vector<NodeBox> nodeBoxes_;  // 最近一次引擎状态里的节点框（命中测试缓存，持 vpMu_）
+    float miniRect_[4] = {0, 0, 0, 0};  // 缩略图面板（视图逻辑坐标，持 vpMu_）；宽为 0 表示没有
+    bool inMinimap(float x, float y);
 
     // —— 工作线程 ——
     std::thread worker_;
@@ -142,6 +144,8 @@ private:
     bool busy_ = false;
     bool stopWorker_ = false;
     std::vector<uint8_t> frame_;
+    std::vector<uint8_t> prevFrame_;  // 上一帧，用来算脏矩形
+    Viewport prevVp_;
 };
 
 }  // namespace motu

@@ -45,6 +45,8 @@ struct Stroke {
     std::string color = "#2C2F36";
     float width = 2.2f;
     std::string brush = "pen";
+    /** 附着的节点（PRD X10：节点移动笔迹跟随）；非空时 pts 是相对该节点框左上角的坐标 */
+    std::string node;
 };
 
 struct Model {
@@ -130,8 +132,14 @@ struct MotuEngine {
     std::string viewMode = "map";
     std::string paper = "blank";
     // 指针状态
-    enum class Drag { None, Ink, Pan, Erase, Tap } drag = Drag::None;
+    enum class Drag { None, Ink, Pan, Erase, Tap, NodeCandidate, NodeDrag, Lasso, MoveSel, Mini } drag = Drag::None;
     Stroke cur;
+    std::string dragNode, dropTarget;
+    float dragVX = 0, dragVY = 0;          // 拖节点时指针位置（视图逻辑坐标）
+    std::vector<Pt> lasso;                 // 套索路径（内容坐标）
+    std::vector<size_t> selStrokes;        // 套索选中的笔迹下标
+    bool focusMode = false;                // 聚焦模式：非当前分支 20% 透明（设计规范 5.2）
+    bool minimap = true;                   // 缩略图（组件规范 Minimap：160×110，视口矩形 accent 描边）
     std::vector<Pt> predicted;
     float lastX = 0, lastY = 0, downX = 0, downY = 0;
     bool erasedThisDrag = false;
@@ -259,6 +267,21 @@ void deleteNode(MotuEngine *e, const std::string &id)
     }
     e->m.nodes = keep;
     e->m.selection = parentId;
+    std::vector<Stroke> inks;
+    for (const auto &st : e->m.strokes) {
+        bool dead = false;
+        for (const auto &d : doomed) {
+            if (st.node == d) {
+                dead = true;
+                break;
+            }
+        }
+        if (!dead) {
+            inks.push_back(st);
+        }
+    }
+    e->m.strokes = inks;
+    e->selStrokes.clear();
 }
 
 // ---------------- 布局 ----------------
@@ -416,7 +439,7 @@ void saveModel(MotuEngine *e)
         const Stroke &s = e->m.strokes[i];
         o += (i ? "," : "");
         o += "{\"color\":" + jsonQuote(s.color) + ",\"width\":" + std::to_string(s.width) + ",\"brush\":" + jsonQuote(s.brush) +
-             ",\"pts\":[";
+             ",\"node\":" + jsonQuote(s.node) + ",\"pts\":[";
         for (size_t j = 0; j < s.pts.size(); ++j) {
             char buf[64];
             snprintf(buf, sizeof(buf), "%s%.1f,%.1f,%.2f", j ? "," : "", s.pts[j].x, s.pts[j].y, s.pts[j].p);
@@ -467,6 +490,7 @@ bool loadModel(MotuEngine *e)
             s.color = sj.str("color", "#2C2F36");
             s.width = static_cast<float>(sj.num("width", 2.2));
             s.brush = sj.str("brush", "pen");
+            s.node = sj.str("node");
             if (const Json *pts = sj.get("pts")) {
                 for (size_t i = 0; i + 2 < pts->arr.size(); i += 3) {
                     Pt p;
@@ -601,14 +625,36 @@ std::string listJsonDir(MotuEngine *e, const std::string &sub, bool templates)
 
 // ---------------- 输入 ----------------
 
+/** 附着笔迹的偏移（节点框左上角，内容坐标）；未附着为 0 */
+bool strokeOrigin(MotuEngine *e, const Stroke &st, float &ox, float &oy)
+{
+    ox = oy = 0;
+    if (st.node.empty()) {
+        return true;
+    }
+    auto it = e->boxes.find(st.node);
+    if (it == e->boxes.end()) {
+        return false;  // 附着的节点被折叠隐藏
+    }
+    ox = it->second.x;
+    oy = it->second.y;
+    return true;
+}
+
 void eraseAt(MotuEngine *e, float cx, float cy, float radius)
 {
+    layout(e);
     std::vector<Stroke> keep;
     bool any = false;
-    for (const auto &s : e->m.strokes) {
+    for (const auto &st : e->m.strokes) {
+        float ox = 0, oy = 0;
         bool hit = false;
-        for (const auto &p : s.pts) {
-            if (std::hypot(p.x - cx, p.y - cy) <= radius + s.width) {
+        if (!strokeOrigin(e, st, ox, oy)) {
+            keep.push_back(st);
+            continue;
+        }
+        for (const auto &p : st.pts) {
+            if (std::hypot(p.x + ox - cx, p.y + oy - cy) <= radius + st.width) {
                 hit = true;
                 break;
             }
@@ -616,7 +662,7 @@ void eraseAt(MotuEngine *e, float cx, float cy, float radius)
         if (hit) {
             any = true;
         } else {
-            keep.push_back(s);
+            keep.push_back(st);
         }
     }
     if (any) {
@@ -625,6 +671,7 @@ void eraseAt(MotuEngine *e, float cx, float cy, float radius)
             e->erasedThisDrag = true;
         }
         e->m.strokes = keep;
+        e->selStrokes.clear();
     }
 }
 
@@ -646,16 +693,227 @@ void inkBegin(MotuEngine *e)
     e->drag = MotuEngine::Drag::Ink;
 }
 
+/** 写在导图上的笔迹附着到最近的节点（笔迹中心落在节点框外扩 16 以内） */
+void attachToNode(MotuEngine *e, Stroke &st)
+{
+    if ((e->kind != "map" && e->kind != "studyset") || st.pts.empty()) {
+        return;
+    }
+    layout(e);
+    float x0 = st.pts[0].x, y0 = st.pts[0].y, x1 = x0, y1 = y0;
+    for (const auto &p : st.pts) {
+        x0 = std::min(x0, p.x);
+        y0 = std::min(y0, p.y);
+        x1 = std::max(x1, p.x);
+        y1 = std::max(y1, p.y);
+    }
+    const float cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    std::string best;
+    float bestD = 1e9f;
+    for (const auto &kv : e->boxes) {
+        const Box &b = kv.second;
+        const float m = 16;
+        if (cx >= b.x - m && cx <= b.x + b.w + m && cy >= b.y - m && cy <= b.y + b.h + m) {
+            const float d = std::hypot(cx - (b.x + b.w / 2), cy - (b.y + b.h / 2));
+            if (d < bestD) {
+                bestD = d;
+                best = kv.first;
+            }
+        }
+    }
+    if (best.empty()) {
+        return;
+    }
+    const Box &b = e->boxes[best];
+    for (auto &p : st.pts) {
+        p.x -= b.x;
+        p.y -= b.y;
+    }
+    st.node = best;
+}
+
 void inkEnd(MotuEngine *e, bool commit)
 {
     if (commit && !e->cur.pts.empty()) {
         snapshot(e);
-        e->m.strokes.push_back(e->cur);
+        Stroke st = e->cur;
+        attachToNode(e, st);
+        e->m.strokes.push_back(st);
         changed(e);
     }
     e->cur = Stroke();
     e->predicted.clear();
     e->drag = MotuEngine::Drag::None;
+}
+
+bool pointInPolygon(const std::vector<Pt> &poly, float x, float y)
+{
+    bool in = false;
+    for (size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++) {
+        if (((poly[i].y > y) != (poly[j].y > y)) &&
+            (x < (poly[j].x - poly[i].x) * (y - poly[i].y) / (poly[j].y - poly[i].y + 1e-6f) + poly[i].x)) {
+            in = !in;
+        }
+    }
+    return in;
+}
+
+/** 套索选中：笔迹 60% 以上的点落在套索多边形内 */
+void lassoSelect(MotuEngine *e)
+{
+    e->selStrokes.clear();
+    if (e->lasso.size() < 3) {
+        return;
+    }
+    layout(e);
+    for (size_t i = 0; i < e->m.strokes.size(); ++i) {
+        const Stroke &st = e->m.strokes[i];
+        float ox = 0, oy = 0;
+        if (!strokeOrigin(e, st, ox, oy)) {
+            continue;
+        }
+        size_t inside = 0;
+        for (const auto &p : st.pts) {
+            if (pointInPolygon(e->lasso, p.x + ox, p.y + oy)) {
+                ++inside;
+            }
+        }
+        if (!st.pts.empty() && inside * 10 >= st.pts.size() * 6) {
+            e->selStrokes.push_back(i);
+        }
+    }
+}
+
+/** 选中笔迹的包围盒（内容坐标） */
+bool selectionBounds(MotuEngine *e, float &x0, float &y0, float &x1, float &y1)
+{
+    bool any = false;
+    for (size_t idx : e->selStrokes) {
+        if (idx >= e->m.strokes.size()) {
+            continue;
+        }
+        const Stroke &st = e->m.strokes[idx];
+        float ox = 0, oy = 0;
+        if (!strokeOrigin(e, st, ox, oy)) {
+            continue;
+        }
+        for (const auto &p : st.pts) {
+            if (!any) {
+                x0 = x1 = p.x + ox;
+                y0 = y1 = p.y + oy;
+                any = true;
+            }
+            x0 = std::min(x0, p.x + ox);
+            y0 = std::min(y0, p.y + oy);
+            x1 = std::max(x1, p.x + ox);
+            y1 = std::max(y1, p.y + oy);
+        }
+    }
+    return any;
+}
+
+/** 折叠按钮（节点右侧小圆点）命中 */
+std::string hitCollapse(MotuEngine *e, float vx, float vy)
+{
+    layout(e);
+    float cx = 0, cy = 0;
+    toContent(e, vx, vy, cx, cy);
+    for (const auto &n : e->m.nodes) {
+        if (n.children.empty()) {
+            continue;
+        }
+        auto it = e->boxes.find(n.id);
+        if (it == e->boxes.end()) {
+            continue;
+        }
+        const Box &b = it->second;
+        if (std::hypot(cx - (b.x + b.w + 9), cy - (b.y + b.h / 2)) <= 11) {
+            return n.id;
+        }
+    }
+    return "";
+}
+
+/** 缩略图在视图里的位置（逻辑坐标，右下角 160×110） */
+bool minimapRect(MotuEngine *e, float &x, float &y, float &w, float &h)
+{
+    if (!e->minimap || (e->kind != "map" && e->kind != "studyset") || e->viewW < 360 || e->viewH < 300) {
+        return false;
+    }
+    w = 160;
+    h = 110;
+    x = e->viewW - w - 16;
+    y = e->viewH - h - 16;
+    return true;
+}
+
+/** 导图内容的包围盒（内容坐标） */
+bool contentBounds(MotuEngine *e, float &x0, float &y0, float &x1, float &y1)
+{
+    layout(e);
+    bool any = false;
+    for (const auto &kv : e->boxes) {
+        const Box &b = kv.second;
+        if (!any) {
+            x0 = b.x;
+            y0 = b.y;
+            x1 = b.x + b.w;
+            y1 = b.y + b.h;
+            any = true;
+        }
+        x0 = std::min(x0, b.x);
+        y0 = std::min(y0, b.y);
+        x1 = std::max(x1, b.x + b.w);
+        y1 = std::max(y1, b.y + b.h);
+    }
+    return any;
+}
+
+/** 缩略图的映射：内容坐标 → 视图逻辑坐标 */
+struct MiniMap {
+    float x = 0, y = 0, w = 0, h = 0;  // 面板
+    float s = 1, ox = 0, oy = 0;       // view = content * s + o
+};
+
+bool miniMap(MotuEngine *e, MiniMap &m)
+{
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    if (!minimapRect(e, m.x, m.y, m.w, m.h) || !contentBounds(e, x0, y0, x1, y1)) {
+        return false;
+    }
+    const float pad = 10;
+    const float bw = std::max(1.0f, x1 - x0), bh = std::max(1.0f, y1 - y0);
+    m.s = std::min((m.w - pad * 2) / bw, (m.h - pad * 2) / bh);
+    m.ox = m.x + (m.w - bw * m.s) / 2 - x0 * m.s;
+    m.oy = m.y + (m.h - bh * m.s) / 2 - y0 * m.s;
+    return true;
+}
+
+/** 点在缩略图上：把该处居中（返回 true 表示命中缩略图） */
+bool miniNavigate(MotuEngine *e, float vx, float vy)
+{
+    MiniMap m;
+    if (!miniMap(e, m) || vx < m.x || vy < m.y || vx > m.x + m.w || vy > m.y + m.h) {
+        return false;
+    }
+    const float cx = (vx - m.ox) / m.s, cy = (vy - m.oy) / m.s;
+    e->panX = e->viewW / 2 - cx * e->zoom;
+    e->panY = e->viewH / 2 - cy * e->zoom;
+    e->viewInit = true;
+    ++e->rev;
+    return true;
+}
+
+bool inSubtree(MotuEngine *e, const std::string &root, const std::string &id)
+{
+    std::vector<std::string> sub;
+    collectSubtree(e, root, sub);
+    for (const auto &x : sub) {
+        if (x == id) {
+            return true;
+        }
+    }
+    return false;
 }
 
 std::string onPointer(MotuEngine *e, const Json &j)
@@ -666,16 +924,39 @@ std::string onPointer(MotuEngine *e, const Json &j)
     const float y = static_cast<float>(j.num("y"));
     const float pressure = static_cast<float>(j.num("pressure", 0.5));
     const int buttons = static_cast<int>(j.num("buttons", 1));
+    const bool isMap = e->kind == "map" || e->kind == "studyset";
     if (phase == "down") {
         e->downX = e->lastX = x;
         e->downY = e->lastY = y;
         e->erasedThisDrag = false;
         const bool penLike = device == "pen" || device == "mouse";
-        if (device == "eraser" || (penLike && e->tool == "eraser")) {
+        float cx = 0, cy = 0;
+        toContent(e, x, y, cx, cy);
+        MiniMap mm;
+        if (isMap && miniMap(e, mm) && x >= mm.x && y >= mm.y && x <= mm.x + mm.w && y <= mm.y + mm.h) {
+            e->drag = MotuEngine::Drag::Mini;  // 缩略图：点按 / 拖动定位
+            miniNavigate(e, x, y);
+        } else if (device == "eraser" || (penLike && e->tool == "eraser")) {
             e->drag = MotuEngine::Drag::Erase;
-            float cx = 0, cy = 0;
-            toContent(e, x, y, cx, cy);
             eraseAt(e, cx, cy, 8);
+        } else if (penLike && e->tool == "lasso") {
+            float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+            if (!e->selStrokes.empty() && selectionBounds(e, x0, y0, x1, y1) && cx >= x0 - 10 && cx <= x1 + 10 &&
+                cy >= y0 - 10 && cy <= y1 + 10) {
+                snapshot(e);
+                e->drag = MotuEngine::Drag::MoveSel;  // 按在选区里：拖动选中的笔迹
+            } else {
+                e->selStrokes.clear();
+                e->lasso.clear();
+                Pt p;
+                p.x = cx;
+                p.y = cy;
+                e->lasso.push_back(p);
+                e->drag = MotuEngine::Drag::Lasso;
+            }
+        } else if (isMap && (device == "finger" || (device == "mouse" && e->tool != "pen")) && !hitNode(e, x, y).empty()) {
+            e->drag = MotuEngine::Drag::NodeCandidate;  // 按在节点上：点按选中 / 拖动换父节点
+            e->dragNode = hitNode(e, x, y);
         } else if (device == "finger" || e->tool == "hand" || (buttons & 6) != 0 || device == "touchpad") {
             e->drag = MotuEngine::Drag::Tap;  // 移动超过阈值后变成平移
         } else if (penLike && e->tool == "pen") {
@@ -687,12 +968,22 @@ std::string onPointer(MotuEngine *e, const Json &j)
         return ok();
     }
     if (phase == "move") {
-        if (e->drag == MotuEngine::Drag::Tap && std::hypot(x - e->downX, y - e->downY) > 6) {
+        const float d = std::hypot(x - e->downX, y - e->downY);
+        if (e->drag == MotuEngine::Drag::Tap && d > 6) {
             e->drag = MotuEngine::Drag::Pan;
+        }
+        if (e->drag == MotuEngine::Drag::NodeCandidate && d > 6 && !e->dragNode.empty() &&
+            !findNode(e, e->dragNode)->parent.empty()) {
+            e->drag = MotuEngine::Drag::NodeDrag;
         }
         if (e->drag == MotuEngine::Drag::Pan) {
             e->panX += x - e->lastX;
             e->panY += y - e->lastY;
+        } else if (e->drag == MotuEngine::Drag::NodeDrag) {
+            e->dragVX = x;
+            e->dragVY = y;
+            const std::string t = hitNode(e, x, y);
+            e->dropTarget = (!t.empty() && !inSubtree(e, e->dragNode, t)) ? t : "";
         } else if (e->drag == MotuEngine::Drag::Ink) {
             if (const Json *co = j.get("coalesced")) {
                 for (const auto &c : co->arr) {
@@ -714,31 +1005,97 @@ std::string onPointer(MotuEngine *e, const Json &j)
             float cx = 0, cy = 0;
             toContent(e, x, y, cx, cy);
             eraseAt(e, cx, cy, 8);
+        } else if (e->drag == MotuEngine::Drag::Mini) {
+            miniNavigate(e, x, y);
+        } else if (e->drag == MotuEngine::Drag::Lasso) {
+            Pt p;
+            toContent(e, x, y, p.x, p.y);
+            e->lasso.push_back(p);
+        } else if (e->drag == MotuEngine::Drag::MoveSel) {
+            const float dx = (x - e->lastX) / e->zoom, dy = (y - e->lastY) / e->zoom;
+            for (size_t idx : e->selStrokes) {
+                if (idx < e->m.strokes.size()) {
+                    for (auto &p : e->m.strokes[idx].pts) {
+                        p.x += dx;
+                        p.y += dy;
+                    }
+                }
+            }
         }
         e->lastX = x;
         e->lastY = y;
         return ok();
     }
     if (phase == "up" || phase == "cancel") {
-        if (e->drag == MotuEngine::Drag::Ink) {
-            // 导图上用笔轻点节点 = 选中，不留墨点
+        const bool up = phase == "up";
+        const MotuEngine::Drag drag = e->drag;
+        e->drag = MotuEngine::Drag::None;
+        if (drag == MotuEngine::Drag::Ink) {
+            e->drag = MotuEngine::Drag::Ink;
+            // 导图上用笔轻点节点 = 选中，不留墨点；轻点折叠按钮 = 折叠 / 展开
             const bool tap = std::hypot(x - e->downX, y - e->downY) < 3 && e->cur.pts.size() <= 3;
-            const std::string hit = tap ? hitNode(e, x, y) : "";
-            if (!hit.empty()) {
+            const std::string fold = tap && isMap ? hitCollapse(e, x, y) : "";
+            const std::string hit = tap && isMap ? hitNode(e, x, y) : "";
+            if (!fold.empty()) {
+                inkEnd(e, false);
+                snapshot(e);
+                findNode(e, fold)->collapsed = !findNode(e, fold)->collapsed;
+                changed(e);
+            } else if (!hit.empty()) {
                 inkEnd(e, false);
                 e->m.selection = hit;
                 ++e->rev;
             } else {
-                inkEnd(e, phase == "up");
+                inkEnd(e, up);
             }
-        } else if (e->drag == MotuEngine::Drag::Tap && phase == "up") {
-            const std::string hit = hitNode(e, x, y);
-            e->m.selection = hit.empty() ? e->m.selection : hit;
+        } else if (drag == MotuEngine::Drag::NodeDrag) {
+            if (up && !e->dropTarget.empty()) {
+                // 拖到另一个节点上：换父节点（PRD 4.2）
+                snapshot(e);
+                const std::string nodeId = e->dragNode;
+                Node *n = findNode(e, nodeId);
+                if (Node *op = findNode(e, n->parent)) {
+                    auto &ch = op->children;
+                    for (size_t i = 0; i < ch.size(); ++i) {
+                        if (ch[i] == nodeId) {
+                            ch.erase(ch.begin() + static_cast<long>(i));
+                            break;
+                        }
+                    }
+                }
+                Node *target = findNode(e, e->dropTarget);
+                target->children.push_back(nodeId);
+                target->collapsed = false;
+                findNode(e, nodeId)->parent = target->id;
+                e->m.selection = nodeId;
+                changed(e);
+            }
+            e->dragNode.clear();
+            e->dropTarget.clear();
+        } else if (drag == MotuEngine::Drag::Mini) {
+            miniNavigate(e, x, y);
+        } else if ((drag == MotuEngine::Drag::Tap || drag == MotuEngine::Drag::NodeCandidate) && up) {
+            const std::string fold = isMap ? hitCollapse(e, x, y) : "";
+            if (!fold.empty()) {
+                snapshot(e);
+                findNode(e, fold)->collapsed = !findNode(e, fold)->collapsed;
+                changed(e);
+            } else {
+                const std::string hit = isMap ? hitNode(e, x, y) : "";
+                e->m.selection = hit.empty() ? e->m.selection : hit;
+                e->selStrokes.clear();
+                ++e->rev;
+            }
+            e->dragNode.clear();
+        } else if (drag == MotuEngine::Drag::Erase && e->erasedThisDrag) {
+            changed(e);
+        } else if (drag == MotuEngine::Drag::Lasso) {
+            lassoSelect(e);
+            e->lasso.clear();
             ++e->rev;
-        } else if (e->drag == MotuEngine::Drag::Erase && e->erasedThisDrag) {
+        } else if (drag == MotuEngine::Drag::MoveSel) {
             changed(e);
         }
-        e->drag = MotuEngine::Drag::None;
         return ok();
     }
     return ok();  // hover
@@ -781,6 +1138,25 @@ std::string onKey(MotuEngine *e, const Json &j)
             sel->collapsed = !sel->collapsed;
             changed(e);
         }
+        return ok();
+    }
+    if ((key == "Delete" || key == "Backspace") && !e->selStrokes.empty()) {
+        snapshot(e);
+        std::vector<Stroke> keep;
+        for (size_t i = 0; i < e->m.strokes.size(); ++i) {
+            bool chosen = false;
+            for (size_t idx : e->selStrokes) {
+                if (idx == i) {
+                    chosen = true;
+                }
+            }
+            if (!chosen) {
+                keep.push_back(e->m.strokes[i]);
+            }
+        }
+        e->m.strokes = keep;
+        e->selStrokes.clear();
+        changed(e);
         return ok();
     }
     if (key == "Delete" || key == "Backspace") {
@@ -881,6 +1257,7 @@ std::string applyOne(MotuEngine *e, const Json &j)
     }
     if (cmd == "set_paper") {
         e->paper = j.str("id", "blank");
+        ++e->rev;
         return ok();
     }
     if (cmd == "new_note") {
@@ -894,6 +1271,7 @@ std::string applyOne(MotuEngine *e, const Json &j)
         return ok();
     }
     if (cmd == "undo" || cmd == "redo") {
+        e->selStrokes.clear();
         auto &from = cmd == "undo" ? e->undo : e->redo;
         auto &to = cmd == "undo" ? e->redo : e->undo;
         if (from.empty()) {
@@ -935,6 +1313,35 @@ std::string applyOne(MotuEngine *e, const Json &j)
     if (cmd == "fit") {
         e->viewInit = false;
         return ok();
+    }
+    if (cmd == "focus") {
+        // 视口居中到节点（默认当前选中）
+        layout(e);
+        Node *n = findNode(e, j.str("node", "$selection"));
+        if (n == nullptr || e->boxes.find(n->id) == e->boxes.end()) {
+            return fail("node not found", -4);
+        }
+        const Box &b = e->boxes[n->id];
+        e->panX = e->viewW / 2 - (b.x + b.w / 2) * e->zoom;
+        e->panY = e->viewH / 2 - (b.y + b.h / 2) * e->zoom;
+        e->viewInit = true;
+        ++e->rev;
+        return ok();
+    }
+    if (cmd == "set_focus_mode") {
+        e->focusMode = j.boolean("on", !e->focusMode);
+        ++e->rev;
+        return ok();
+    }
+    if (cmd == "set_minimap") {
+        e->minimap = j.boolean("on", !e->minimap);
+        ++e->rev;
+        return ok();
+    }
+    if (cmd == "delete_selection") {
+        Json k;
+        motu::parseJson(R"({"phase":"down","key":"Delete"})", k);
+        return onKey(e, k);
     }
     if (cmd == "set_layout") {
         return ok();
@@ -1044,38 +1451,158 @@ std::string applyOne(MotuEngine *e, const Json &j)
 
 // ---------------- 绘制 ----------------
 
+/**
+ * 纸张（素材/纸张/*.svg 的近似画法；桩里没有 SVG 渲染器，按各 SVG 的图案参数画线）。
+ * 1mm = 3.78 逻辑像素（96dpi）；平铺图案随视口平移 / 缩放，A4 版式（康奈尔、周计划）沿纵向一页接一页。
+ */
 void drawPaper(MotuEngine *e, motu::Raster &r, float scale)
 {
-    const Rgba line = e->theme.dark ? motu::rgbaFromHex("#273049", {}) : motu::rgbaFromHex("#E2E8F0", {});
+    const bool dk = e->theme.dark;
+    const Rgba faint = motu::rgbaFromHex(dk ? "#273049" : "#E2E8F0", {});
+    const Rgba strong = motu::rgbaFromHex(dk ? "#34405C" : "#CBD5E1", {});
     const std::string &p = e->paper;
-    float gap = 0;
-    if (p.rfind("ruled-7mm", 0) == 0) {
-        gap = 26;
-    } else if (p.rfind("ruled-8mm", 0) == 0) {
-        gap = 30;
-    } else if (p.rfind("grid-5mm", 0) == 0 || p.rfind("dots-5mm", 0) == 0) {
-        gap = 19;
-    }
-    if (gap <= 0) {
-        return;
-    }
-    const float g = gap * e->zoom * scale;
-    const float oy = std::fmod(e->panY * scale, g);
-    const float ox = std::fmod(e->panX * scale, g);
-    if (p.rfind("dots", 0) == 0) {
-        for (float y = oy; y < r.height(); y += g) {
-            for (float x = ox; x < r.width(); x += g) {
-                r.fillCircle(x, y, 1.2f * scale, line);
+    const float mm = 3.78f * e->zoom * scale;  // 1mm 的屏幕像素
+    const float ox = e->panX * scale, oy = e->panY * scale;
+    const float W = static_cast<float>(r.width()), H = static_cast<float>(r.height());
+    auto lw = [&](float widthMm) { return std::max(0.8f * scale, widthMm * mm); };
+    auto is = [&](const char *prefix) { return p.rfind(prefix, 0) == 0; };
+    // 第一个 >= from 的 o + k*period
+    auto first = [](float o, float period, float from) { return o + std::ceil((from - o) / period) * period; };
+    auto hline = [&](float y, float x0, float x1, float w, Rgba c) { r.segment(x0, y, x1, y, w, w, c); };
+    auto vline = [&](float x, float y0, float y1, float w, Rgba c) { r.segment(x, y0, x, y1, w, w, c); };
+    auto dashed = [&](float x0, float y0, float x1, float y1, float on, float off, float w, Rgba c) {
+        const float len = std::hypot(x1 - x0, y1 - y0);
+        if (len <= 0 || on + off <= 0.5f) {
+            r.segment(x0, y0, x1, y1, w, w, c);
+            return;
+        }
+        const float ux = (x1 - x0) / len, uy = (y1 - y0) / len;
+        for (float t = 0; t < len; t += on + off) {
+            const float t1 = std::min(len, t + on);
+            r.segment(x0 + ux * t, y0 + uy * t, x0 + ux * t1, y0 + uy * t1, w, w, c);
+        }
+    };
+    if (is("ruled-7mm") || is("ruled-8mm")) {
+        const float g = (is("ruled-7mm") ? 7.0f : 8.0f) * mm;
+        for (float y = first(oy, g, 0); y < H; y += g) {
+            hline(y, 0, W, lw(0.15f), faint);
+        }
+    } else if (is("grid-5mm")) {
+        const float g = 5 * mm;
+        for (float y = first(oy, g, 0); y < H; y += g) {
+            hline(y, 0, W, lw(0.15f), faint);
+        }
+        for (float x = first(ox, g, 0); x < W; x += g) {
+            vline(x, 0, H, lw(0.15f), faint);
+        }
+    } else if (is("dots-5mm")) {
+        const float g = 5 * mm;
+        for (float y = first(oy, g, 0); y < H; y += g) {
+            for (float x = first(ox, g, 0); x < W; x += g) {
+                r.fillCircle(x, y, std::max(1.0f * scale, 0.3f * mm), strong);
             }
         }
-        return;
-    }
-    for (float y = oy; y < r.height(); y += g) {
-        r.segment(0, y, static_cast<float>(r.width()), y, scale, scale, line);
-    }
-    if (p.rfind("grid", 0) == 0) {
-        for (float x = ox; x < r.width(); x += g) {
-            r.segment(x, 0, x, static_cast<float>(r.height()), scale, scale, line);
+    } else if (is("isometric-dots")) {
+        const float gx = 5 * mm, gy = 8.66f * mm;
+        for (float y = first(oy, gy / 2, 0); y < H; y += gy / 2) {
+            const bool odd = static_cast<long>(std::lround((y - oy) / (gy / 2))) % 2 != 0;
+            for (float x = first(ox + (odd ? gx / 2 : 0), gx, 0); x < W; x += gx) {
+                r.fillCircle(x, y, std::max(1.0f * scale, 0.3f * mm), strong);
+            }
+        }
+    } else if (is("coordinate")) {
+        if (mm >= 4) {
+            for (float y = first(oy, mm, 0); y < H; y += mm) {
+                hline(y, 0, W, lw(0.08f), faint);
+            }
+            for (float x = first(ox, mm, 0); x < W; x += mm) {
+                vline(x, 0, H, lw(0.08f), faint);
+            }
+        }
+        const float g = 10 * mm;
+        for (float y = first(oy, g, 0); y < H; y += g) {
+            hline(y, 0, W, lw(0.25f), strong);
+        }
+        for (float x = first(ox, g, 0); x < W; x += g) {
+            vline(x, 0, H, lw(0.25f), strong);
+        }
+    } else if (is("tianzige") || is("mizige")) {
+        const float g = 20 * mm, dash = std::max(2.0f, 1 * mm);
+        const bool mi = is("mizige");
+        for (float y = first(oy, g, -g); y < H; y += g) {
+            for (float x = first(ox, g, -g); x < W; x += g) {
+                dashed(x + g / 2, y, x + g / 2, y + g, dash, dash, lw(0.2f), faint);
+                dashed(x, y + g / 2, x + g, y + g / 2, dash, dash, lw(0.2f), faint);
+                if (mi) {
+                    dashed(x, y, x + g, y + g, dash, dash, lw(0.2f), faint);
+                    dashed(x + g, y, x, y + g, dash, dash, lw(0.2f), faint);
+                }
+            }
+        }
+        for (float y = first(oy, g, 0); y < H; y += g) {
+            hline(y, 0, W, lw(0.3f), strong);
+        }
+        for (float x = first(ox, g, 0); x < W; x += g) {
+            vline(x, 0, H, lw(0.3f), strong);
+        }
+    } else if (is("english-4line")) {
+        const float g = 20 * mm, dash = std::max(2.0f, 1.2f * mm);
+        for (float y = first(oy, g, -g); y < H; y += g) {
+            hline(y + 3 * mm, 0, W, lw(0.2f), strong);
+            dashed(0, y + 7 * mm, W, y + 7 * mm, dash, dash * 0.67f, lw(0.2f), faint);
+            hline(y + 11 * mm, 0, W, lw(0.2f), strong);
+            hline(y + 15 * mm, 0, W, lw(0.2f), strong);
+        }
+    } else if (is("staff")) {
+        const float g = 24 * mm;
+        for (float y = first(oy, g, -g); y < H; y += g) {
+            for (int k = 0; k < 5; ++k) {
+                hline(y + (8 + 2 * k) * mm, 0, W, lw(0.15f), strong);
+            }
+        }
+    } else if (is("cornell") || is("weekly-planner")) {
+        // A4 版式：页宽 210mm，从内容原点开始，页与页之间留 8mm 空隙
+        const float pw = 210 * mm, ph = 297 * mm, gap = 8 * mm;
+        const Rgba sheet = dk ? motu::rgbaFromHex("#1B2131", {}) : motu::rgbaFromHex("#FFFFFF", {});
+        const bool cornell = is("cornell");
+        for (float py = first(oy, ph + gap, -(ph + gap)); py < H; py += ph + gap) {
+            const float px = ox;
+            if (px > W || px + pw < 0) {
+                continue;
+            }
+            r.fillRoundRect(px, py, pw, ph, 2 * scale, sheet);
+            r.strokeRoundRect(px, py, pw, ph, 2 * scale, 1 * scale, faint);
+            auto X = [&](float v) { return px + v * mm; };
+            auto Y = [&](float v) { return py + v * mm; };
+            if (cornell) {
+                for (float v = 33; v <= 233.5f; v += 8) {
+                    hline(Y(v), X(65), X(200), lw(0.15f), faint);
+                }
+                for (float v = 245; v <= 285.5f; v += 8) {
+                    hline(Y(v), X(10), X(200), lw(0.15f), faint);
+                }
+                hline(Y(25), X(10), X(200), lw(0.4f), strong);
+                hline(Y(237), X(10), X(200), lw(0.4f), strong);
+                vline(X(65), Y(25), Y(237), lw(0.4f), strong);
+                vline(X(10), Y(25), Y(287), lw(0.4f), strong);
+                vline(X(200), Y(25), Y(287), lw(0.4f), strong);
+                hline(Y(287), X(10), X(200), lw(0.4f), strong);
+            } else {
+                const float rows[5] = {28, 92.75f, 157.5f, 222.25f, 287};
+                for (float v : rows) {
+                    hline(Y(v), X(10), X(200), lw(0.4f), strong);
+                }
+                vline(X(10), Y(28), Y(287), lw(0.4f), strong);
+                vline(X(105), Y(28), Y(287), lw(0.4f), strong);
+                vline(X(200), Y(28), Y(287), lw(0.4f), strong);
+                for (int b = 0; b < 4; ++b) {
+                    for (int k = 0; k < 7; ++k) {
+                        const float v = rows[b] + 12 + 8 * k;
+                        hline(Y(v), X(13), X(102), lw(0.15f), faint);
+                        hline(Y(v), X(108), X(197), lw(0.15f), faint);
+                    }
+                }
+            }
         }
     }
 }
@@ -1099,14 +1626,69 @@ void drawStroke(motu::Raster &r, const std::vector<Pt> &pts, const Stroke &s, fl
         }
         return base;
     };
-    auto vx = [&](const Pt &p) { return (p.x * zoom + panX) * scale; };
-    auto vy = [&](const Pt &p) { return (p.y * zoom + panY) * scale; };
-    if (pts.size() == 1) {
-        r.fillCircle(vx(pts[0]), vy(pts[0]), w(pts[0].p) / 2, c);
-        return;
+    std::vector<float> xy(pts.size() * 2), ws(pts.size());
+    for (size_t i = 0; i < pts.size(); ++i) {
+        xy[i * 2] = (pts[i].x * zoom + panX) * scale;
+        xy[i * 2 + 1] = (pts[i].y * zoom + panY) * scale;
+        ws[i] = w(pts[i].p);
     }
-    for (size_t i = 1; i < pts.size(); ++i) {
-        r.segment(vx(pts[i - 1]), vy(pts[i - 1]), vx(pts[i]), vy(pts[i]), w(pts[i - 1].p), w(pts[i].p), c);
+    r.polyline(xy.data(), ws.data(), pts.size(), c);
+}
+
+/** 聚焦模式下当前分支（选中节点的祖先 + 子树）之外的节点透明度 20%；拖动中的子树 35% */
+float nodeAlpha(MotuEngine *e, const std::string &id)
+{
+    if (!e->dragNode.empty() && e->drag == MotuEngine::Drag::NodeDrag && inSubtree(e, e->dragNode, id)) {
+        return 0.35f;
+    }
+    if (!e->focusMode || e->m.selection.empty()) {
+        return 1;
+    }
+    Node *sel = findNode(e, e->m.selection);
+    if (sel == nullptr || sel->parent.empty()) {
+        return 1;  // 选中中心主题：全图都是当前分支
+    }
+    if (inSubtree(e, sel->id, id)) {
+        return 1;
+    }
+    for (Node *a = findNode(e, sel->parent); a != nullptr; a = a->parent.empty() ? nullptr : findNode(e, a->parent)) {
+        if (a->id == id) {
+            return 1;
+        }
+    }
+    return 0.2f;
+}
+
+void drawNode(MotuEngine *e, motu::Raster &r, const Node &n, const Box &b, float x, float y, float scale, float alpha,
+              uint8_t *buf, uint32_t width, uint32_t height)
+{
+    const float z = e->zoom;
+    const float w = b.w * z * scale, h = b.h * z * scale;
+    const bool sel = n.id == e->m.selection;
+    const Rgba bc = motu::withAlpha(branchColor(e, n, b.branch), alpha);
+    const float rad = (b.depth == 0 ? 20.0f : 14.0f) * z * scale;
+    if (sel) {
+        r.strokeRoundRect(x - 3 * scale, y - 3 * scale, w + 6 * scale, h + 6 * scale, rad + 3 * scale, 4 * z * scale,
+                          motu::withAlpha(e->theme.selection, 0.25f * alpha));
+    }
+    Rgba textColor = motu::withAlpha(e->theme.nodeText, alpha);
+    if (b.depth == 0) {
+        r.fillRoundRect(x, y, w, h, rad, motu::withAlpha(e->theme.rootFill, alpha));
+        textColor = motu::withAlpha(e->theme.rootText, alpha);
+    } else {
+        r.fillRoundRect(x, y, w, h, rad, motu::withAlpha(e->theme.nodeFill, alpha));
+        r.strokeRoundRect(x, y, w, h, rad, 1 * z * scale, motu::withAlpha(bc, 0.55f));
+        r.fillRoundRect(x + 1.5f * z * scale, y + 8 * z * scale, 3 * z * scale, h - 16 * z * scale, 1.5f * z * scale, bc);
+    }
+    if (sel) {
+        r.strokeRoundRect(x, y, w, h, rad, 2 * z * scale, motu::withAlpha(e->theme.selection, alpha));
+    }
+    // 标题：真机上用系统字体；否则画文字条
+    const float fs = b.fontSize * z * scale;
+    const float tx = x + (b.depth == 0 ? 20 : 17) * z * scale;
+    const float tw = textWidth(n.title, b.fontSize) * z * scale;
+    if (!motu::stubDrawText(buf, width, height, n.title, tx, y + h / 2, fs, textColor, b.depth <= 1)) {
+        r.fillRoundRect(tx, y + h / 2 - fs * 0.28f, tw, fs * 0.56f, fs * 0.28f, motu::withAlpha(textColor, 0.45f));
     }
 }
 
@@ -1130,7 +1712,7 @@ void drawMap(MotuEngine *e, motu::Raster &r, float scale, uint8_t *buf, uint32_t
         const float x0 = X(p.x + p.w), y0 = Y(p.y + p.h / 2), x3 = X(b.x), y3 = Y(b.y + b.h / 2);
         const float mx = (x0 + x3) / 2;
         const float lw = (b.depth == 1 ? 3.0f : (b.depth == 2 ? 2.0f : 1.5f)) * z * scale;
-        r.cubic(x0, y0, mx, y0, mx, y3, x3, y3, lw, branchColor(e, n, b.branch));
+        r.cubic(x0, y0, mx, y0, mx, y3, x3, y3, lw, motu::withAlpha(branchColor(e, n, b.branch), nodeAlpha(e, n.id)));
     }
     // 节点
     for (const auto &n : e->m.nodes) {
@@ -1140,38 +1722,111 @@ void drawMap(MotuEngine *e, motu::Raster &r, float scale, uint8_t *buf, uint32_t
         }
         const Box &b = it->second;
         const float x = X(b.x), y = Y(b.y), w = b.w * z * scale, h = b.h * z * scale;
-        if (x > r.width() || y > r.height() || x + w < 0 || y + h < 0) {
+        if (x > r.width() || y > r.height() || x + w + 20 * scale < 0 || y + h < 0) {
             continue;
         }
-        const bool sel = n.id == e->m.selection;
-        const Rgba bc = branchColor(e, n, b.branch);
-        const float rad = (b.depth == 0 ? 20.0f : 14.0f) * z * scale;
-        if (sel) {
-            r.strokeRoundRect(x - 3 * scale, y - 3 * scale, w + 6 * scale, h + 6 * scale, rad + 3 * scale,
-                              4 * z * scale, motu::withAlpha(e->theme.selection, 0.25f));
+        const float alpha = nodeAlpha(e, n.id);
+        drawNode(e, r, n, b, x, y, scale, alpha, buf, width, height);
+        if (n.id == e->dropTarget) {
+            // 拖放目标：accent 粗描边
+            const float rad = (b.depth == 0 ? 20.0f : 14.0f) * z * scale;
+            r.strokeRoundRect(x - 4 * scale, y - 4 * scale, w + 8 * scale, h + 8 * scale, rad + 4 * scale, 3 * scale,
+                              e->theme.selection);
         }
-        Rgba textColor = e->theme.nodeText;
-        if (b.depth == 0) {
-            r.fillRoundRect(x, y, w, h, rad, e->theme.rootFill);
-            textColor = e->theme.rootText;
-        } else {
-            r.fillRoundRect(x, y, w, h, rad, e->theme.nodeFill);
-            r.strokeRoundRect(x, y, w, h, rad, 1 * z * scale, motu::withAlpha(bc, 0.55f));
-            r.fillRoundRect(x + 1.5f * z * scale, y + 8 * z * scale, 3 * z * scale, h - 16 * z * scale, 1.5f * z * scale, bc);
+        // 折叠 / 展开按钮：折叠时实心圆 + 子节点数；选中且展开时空心圆 + 减号
+        if (!n.children.empty()) {
+            const Rgba bc = motu::withAlpha(branchColor(e, n, b.branch), alpha);
+            const float cx = x + w + 9 * z * scale, cy = y + h / 2;
+            if (n.collapsed) {
+                r.fillCircle(cx, cy, 8 * z * scale, bc);
+                const std::string cnt = std::to_string(n.children.size());
+                const float fs = 10 * z * scale;
+                if (!motu::stubDrawText(buf, width, height, cnt, cx - fs * 0.3f * static_cast<float>(cnt.size()), cy, fs,
+                                        motu::rgbaFromHex("#FFFFFF", {}), true)) {
+                    r.fillCircle(cx, cy, 2.5f * z * scale, motu::rgbaFromHex("#FFFFFF", {}));
+                }
+            } else if (n.id == e->m.selection && !n.parent.empty()) {
+                r.fillCircle(cx, cy, 7 * z * scale, e->theme.nodeFill);
+                r.strokeRoundRect(cx - 7 * z * scale, cy - 7 * z * scale, 14 * z * scale, 14 * z * scale, 7 * z * scale,
+                                  1.2f * z * scale, bc);
+                r.segment(cx - 3.5f * z * scale, cy, cx + 3.5f * z * scale, cy, 1.5f * z * scale, 1.5f * z * scale, bc);
+            }
         }
-        if (sel) {
-            r.strokeRoundRect(x, y, w, h, rad, 2 * z * scale, e->theme.selection);
+    }
+    // 拖动中的节点：跟手的半透明副本
+    if (e->drag == MotuEngine::Drag::NodeDrag && !e->dragNode.empty()) {
+        Node *n = findNode(e, e->dragNode);
+        auto it = e->boxes.find(e->dragNode);
+        if (n != nullptr && it != e->boxes.end()) {
+            const Box &b = it->second;
+            const float gx = (e->dragVX - 12) * scale, gy = e->dragVY * scale - b.h * z * scale / 2;
+            drawNode(e, r, *n, b, gx, gy, scale, 0.85f, buf, width, height);
         }
-        // 标题：真机上用系统字体；否则画文字条
-        const float fs = b.fontSize * z * scale;
-        const float tx = x + (b.depth == 0 ? 20 : 17) * z * scale;
-        const float tw = textWidth(n.title, b.fontSize) * z * scale;
-        if (!motu::stubDrawText(buf, width, height, n.title, tx, y + h / 2, fs, textColor, b.depth <= 1)) {
-            r.fillRoundRect(tx, y + h / 2 - fs * 0.28f, tw, fs * 0.56f, fs * 0.28f, motu::withAlpha(textColor, 0.45f));
+    }
+}
+
+/** 套索路径、笔迹选区框 */
+void drawSelection(MotuEngine *e, motu::Raster &r, float scale)
+{
+    const Rgba ac = e->theme.selection;
+    auto X = [&](float cx) { return (cx * e->zoom + e->panX) * scale; };
+    auto Y = [&](float cy) { return (cy * e->zoom + e->panY) * scale; };
+    if (e->drag == MotuEngine::Drag::Lasso && e->lasso.size() > 1) {
+        for (size_t i = 1; i < e->lasso.size(); ++i) {
+            r.segment(X(e->lasso[i - 1].x), Y(e->lasso[i - 1].y), X(e->lasso[i].x), Y(e->lasso[i].y), 1.5f * scale,
+                      1.5f * scale, ac);
         }
-        if (n.collapsed && !n.children.empty()) {
-            r.fillCircle(x + w + 8 * z * scale, y + h / 2, 6 * z * scale, bc);
+        r.segment(X(e->lasso.back().x), Y(e->lasso.back().y), X(e->lasso[0].x), Y(e->lasso[0].y), 1.0f * scale,
+                  1.0f * scale, motu::withAlpha(ac, 0.4f));
+    }
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    if (!e->selStrokes.empty() && selectionBounds(e, x0, y0, x1, y1)) {
+        const float px = X(x0) - 8 * scale, py = Y(y0) - 8 * scale;
+        const float pw = X(x1) - X(x0) + 16 * scale, ph = Y(y1) - Y(y0) + 16 * scale;
+        r.fillRoundRect(px, py, pw, ph, 8 * scale, motu::withAlpha(ac, 0.06f));
+        r.strokeRoundRect(px, py, pw, ph, 8 * scale, 1.5f * scale, ac);
+        // 四角控制点
+        for (int k = 0; k < 4; ++k) {
+            const float hx = (k & 1) ? px + pw : px, hy = (k & 2) ? py + ph : py;
+            r.fillCircle(hx, hy, 4.5f * scale, e->theme.nodeFill);
+            r.strokeRoundRect(hx - 4.5f * scale, hy - 4.5f * scale, 9 * scale, 9 * scale, 4.5f * scale, 1.5f * scale, ac);
         }
+    }
+}
+
+/** 缩略图：面板 + 节点色块 + 当前视口（accent 描边） */
+void drawMinimap(MotuEngine *e, motu::Raster &r, float scale)
+{
+    MiniMap m;
+    if (!miniMap(e, m)) {
+        return;
+    }
+    const float S = scale;
+    const Rgba panel = motu::withAlpha(e->theme.nodeFill, 0.94f);
+    const Rgba border = e->theme.dark ? motu::rgbaFromHex("#2A3247", {}) : motu::rgbaFromHex("#E2E8F0", {});
+    r.fillRoundRect((m.x) * S, (m.y + 2) * S, m.w * S, m.h * S, 12 * S, motu::rgbaFromHex("#0F0F172A", {}));
+    r.fillRoundRect(m.x * S, m.y * S, m.w * S, m.h * S, 12 * S, panel);
+    r.strokeRoundRect(m.x * S, m.y * S, m.w * S, m.h * S, 12 * S, 1 * S, border);
+    for (const auto &n : e->m.nodes) {
+        auto it = e->boxes.find(n.id);
+        if (it == e->boxes.end()) {
+            continue;
+        }
+        const Box &b = it->second;
+        const Rgba c = b.depth == 0 ? e->theme.rootFill : motu::withAlpha(branchColor(e, n, b.branch), 0.75f);
+        const float bw = std::max(2.0f, b.w * m.s), bh = std::max(1.5f, b.h * m.s);
+        r.fillRoundRect((b.x * m.s + m.ox) * S, (b.y * m.s + m.oy) * S, bw * S, bh * S, std::min(bh / 2, 2.0f) * S, c);
+    }
+    // 视口
+    float vx0 = (-e->panX / e->zoom) * m.s + m.ox, vy0 = (-e->panY / e->zoom) * m.s + m.oy;
+    float vx1 = vx0 + e->viewW / e->zoom * m.s, vy1 = vy0 + e->viewH / e->zoom * m.s;
+    vx0 = std::max(vx0, m.x + 2);
+    vy0 = std::max(vy0, m.y + 2);
+    vx1 = std::min(vx1, m.x + m.w - 2);
+    vy1 = std::min(vy1, m.y + m.h - 2);
+    if (vx1 > vx0 && vy1 > vy0) {
+        r.fillRoundRect(vx0 * S, vy0 * S, (vx1 - vx0) * S, (vy1 - vy0) * S, 4 * S, motu::withAlpha(e->theme.selection, 0.08f));
+        r.strokeRoundRect(vx0 * S, vy0 * S, (vx1 - vx0) * S, (vy1 - vy0) * S, 4 * S, 1.5f * S, e->theme.selection);
     }
 }
 
@@ -1266,8 +1921,14 @@ int32_t motu_engine_render_rgba(MotuEngine *e, uint32_t width, uint32_t height, 
         drawMap(e, r, scale, out_buf, width, height);
     }
     for (const auto &s : e->m.strokes) {
-        drawStroke(r, s.pts, s, e->zoom, e->panX, e->panY, scale, 1);
+        float ox = 0, oy = 0;
+        if (!strokeOrigin(e, s, ox, oy)) {
+            continue;
+        }
+        const float alpha = isMap && !s.node.empty() ? nodeAlpha(e, s.node) : (e->focusMode && isMap ? 0.2f : 1.0f);
+        drawStroke(r, s.pts, s, e->zoom, e->panX + ox * e->zoom, e->panY + oy * e->zoom, scale, alpha);
     }
+    drawSelection(e, r, scale);
     if (e->drag == MotuEngine::Drag::Ink) {
         drawStroke(r, e->cur.pts, e->cur, e->zoom, e->panX, e->panY, scale, 1);
         if (!e->predicted.empty() && !e->cur.pts.empty()) {
@@ -1276,6 +1937,9 @@ int32_t motu_engine_render_rgba(MotuEngine *e, uint32_t width, uint32_t height, 
             pr.insert(pr.end(), e->predicted.begin(), e->predicted.end());
             drawStroke(r, pr, e->cur, e->zoom, e->panX, e->panY, scale, 0.5f);
         }
+    }
+    if (isMap) {
+        drawMinimap(e, r, scale);
     }
     return 0;
 }
@@ -1302,7 +1966,19 @@ char *motu_engine_get_state_json(MotuEngine *e)
                      ",\"tool\":" + jsonQuote(e->tool) + ",\"theme\":" + jsonQuote(e->theme.id) +
                      ",\"writing\":" + (e->drag == MotuEngine::Drag::Ink ? "true" : "false") + ",\"viewport\":{\"pan_x\":" +
                      std::to_string(e->panX) + ",\"pan_y\":" + std::to_string(e->panY) + ",\"zoom\":" + std::to_string(e->zoom) +
-                     "},\"stroke_count\":" + std::to_string(e->m.strokes.size()) + ",\"nodes\":[";
+                     "},\"stroke_count\":" + std::to_string(e->m.strokes.size()) +
+                     ",\"selected_strokes\":" + std::to_string(e->selStrokes.size()) +
+                     ",\"focus_mode\":" + (e->focusMode ? "true" : "false") +
+                     ",\"minimap\":" + (e->minimap ? "true" : "false");
+    {
+        float mx = 0, my = 0, mw = 0, mh = 0;
+        if (minimapRect(e, mx, my, mw, mh)) {
+            char mb[96];
+            snprintf(mb, sizeof(mb), ",\"minimap_rect\":[%.1f,%.1f,%.1f,%.1f]", mx, my, mw, mh);
+            o += mb;
+        }
+    }
+    o += ",\"nodes\":[";
     layout(e);
     for (size_t i = 0; i < e->m.nodes.size(); ++i) {
         const Node &n = e->m.nodes[i];

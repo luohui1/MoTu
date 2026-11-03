@@ -184,23 +184,120 @@ void GlRenderer::resize(int width, int height)
     cv_.notify_all();
 }
 
-void GlRenderer::setContent(std::vector<uint8_t> &&pixels, int w, int h, const Viewport &vp, uint64_t includedSeq)
+void GlRenderer::setContent(std::vector<uint8_t> &&pixels, int w, int h, const Viewport &vp, uint64_t includedSeq,
+                            int dx, int dy, int dw, int dh)
 {
     {
         std::lock_guard<std::mutex> lk(mu_);
-        contentPixels_.swap(pixels);
-        contentW_ = w;
-        contentH_ = h;
-        contentVp_ = vp;
+        incoming_.pixels.swap(pixels);
+        incoming_.w = w;
+        incoming_.h = h;
+        incoming_.vp = vp;
+        incoming_.seq = includedSeq;
+        incoming_.dx = dx;
+        incoming_.dy = dy;
+        incoming_.dw = dw;
+        incoming_.dh = dh;
         contentNew_ = true;
-        hasContent_ = true;
-        includedSeq_ = includedSeq;
-        while (!pending_.empty() && pending_.front().seq <= includedSeq) {
-            pending_.pop_front();
-        }
         dirty_ = true;
     }
     cv_.notify_all();
+}
+
+namespace {
+constexpr int kChunkRows = 160;  // 每帧最多上传的行数（2800 宽约 1.8MB，实测约 5ms）
+}
+
+bool GlRenderer::processUpload()
+{
+    bool fresh = false;
+    Upload in;
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (contentNew_) {
+            in.pixels.swap(incoming_.pixels);
+            in.w = incoming_.w;
+            in.h = incoming_.h;
+            in.vp = incoming_.vp;
+            in.seq = incoming_.seq;
+            in.dx = incoming_.dx;
+            in.dy = incoming_.dy;
+            in.dw = incoming_.dw;
+            in.dh = incoming_.dh;
+            contentNew_ = false;
+            fresh = true;
+        }
+    }
+    auto finish = [this](const Viewport &vp, uint64_t seq) {
+        std::lock_guard<std::mutex> lk(mu_);
+        contentVp_ = vp;
+        hasContent_ = true;
+        includedSeq_ = seq;
+        while (!pending_.empty() && pending_.front().seq <= seq) {
+            pending_.pop_front();
+        }
+    };
+    const int64_t u0 = nowNs();
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    if (fresh) {
+        const bool sameVp = hasContent_ && in.vp.zoom == contentVp_.zoom && in.vp.panX == contentVp_.panX &&
+                            in.vp.panY == contentVp_.panY;
+        const bool small = in.dw * in.dh <= in.w * in.h / 4;
+        if (!hasContent_ || texW_ != in.w || texH_ != in.h) {
+            // 第一帧 / 尺寸变了：直接整帧（只发生一次）
+            glBindTexture(GL_TEXTURE_2D, tex_[front_]);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, in.w, in.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, in.pixels.data());
+            texW_ = in.w;
+            texH_ = in.h;
+            chunking_ = false;
+            finish(in.vp, in.seq);
+        } else if (!chunking_ && sameVp && small) {
+            // 只传脏区（落笔、改节点等局部变化）
+            if (in.dw > 0 && in.dh > 0) {
+                glBindTexture(GL_TEXTURE_2D, tex_[front_]);
+                glPixelStorei(GL_UNPACK_ROW_LENGTH, in.w);
+                glPixelStorei(GL_UNPACK_SKIP_PIXELS, in.dx);
+                glPixelStorei(GL_UNPACK_SKIP_ROWS, in.dy);
+                glTexSubImage2D(GL_TEXTURE_2D, 0, in.dx, in.dy, in.dw, in.dh, GL_RGBA, GL_UNSIGNED_BYTE, in.pixels.data());
+                glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+                glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+                glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+            }
+            finish(in.vp, in.seq);
+        } else {
+            // 视口变了 / 大面积变化：分批传进后备纹理（期间继续显示旧纹理 + GPU 变换）
+            chunk_ = std::move(in);
+            chunking_ = true;
+            chunkRow_ = 0;
+        }
+    }
+    if (chunking_) {
+        const int back = 1 - front_;
+        glBindTexture(GL_TEXTURE_2D, tex_[back]);
+        if (backW_ != chunk_.w || backH_ != chunk_.h) {
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, chunk_.w, chunk_.h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            backW_ = chunk_.w;
+            backH_ = chunk_.h;
+        }
+        const int rows = std::min(kChunkRows, chunk_.h - chunkRow_);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, chunkRow_, chunk_.w, rows, GL_RGBA, GL_UNSIGNED_BYTE,
+                        chunk_.pixels.data() + static_cast<size_t>(chunkRow_) * chunk_.w * 4);
+        chunkRow_ += rows;
+        if (chunkRow_ >= chunk_.h) {
+            front_ = back;
+            std::swap(texW_, backW_);
+            std::swap(texH_, backH_);
+            chunking_ = false;
+            finish(chunk_.vp, chunk_.seq);
+            chunk_.pixels.clear();
+        }
+    }
+    const double ms = (nowNs() - u0) / 1e6;
+    {
+        std::lock_guard<std::mutex> lk(statMu_);
+        statUploadMax_ = std::max(statUploadMax_, ms);
+    }
+    return chunking_;
 }
 
 void GlRenderer::setView(const Viewport &vp)
@@ -340,12 +437,14 @@ bool GlRenderer::initGl(OHNativeWindow *window)
     glBindBuffer(GL_ARRAY_BUFFER, quadVbo_);
     glBufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STATIC_DRAW);
     glGenBuffers(1, &inkVbo_);
-    glGenTextures(1, &tex_);
-    glBindTexture(GL_TEXTURE_2D, tex_);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glGenTextures(2, tex_);
+    for (unsigned t : tex_) {
+        glBindTexture(GL_TEXTURE_2D, t);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
     vsync_ = OH_NativeVSync_Create("motu_ink", 8);
     LOGI("GPU 渲染路径就绪（GLES3，%{public}s）", reinterpret_cast<const char *>(glGetString(GL_RENDERER)));
     return true;
@@ -361,7 +460,7 @@ void GlRenderer::destroyGl()
         return;
     }
     EGLDisplay display = static_cast<EGLDisplay>(display_);
-    glDeleteTextures(1, &tex_);
+    glDeleteTextures(2, tex_);
     glDeleteBuffers(1, &quadVbo_);
     glDeleteBuffers(1, &inkVbo_);
     glDeleteVertexArrays(1, &vao_);
@@ -371,7 +470,8 @@ void GlRenderer::destroyGl()
     eglDestroySurface(display, static_cast<EGLSurface>(surface_));
     eglDestroyContext(display, static_cast<EGLContext>(context_));
     display_ = surface_ = context_ = nullptr;
-    texW_ = texH_ = 0;
+    texW_ = texH_ = backW_ = backH_ = 0;
+    chunking_ = false;
 }
 
 void GlRenderer::loop(OHNativeWindow *window)
@@ -447,9 +547,9 @@ void GlRenderer::drawStroke(const InkStroke &s, int stencilRef)
 void GlRenderer::drawFrame()
 {
     const int64_t t0 = nowNs();
+    const bool more = processUpload();
     // 取场景快照（拷贝笔迹，避免长时间持锁）
-    std::vector<uint8_t> upload;
-    int upW = 0, upH = 0, w = 0, h = 0;
+    int w = 0, h = 0;
     Viewport view, cvp;
     bool hasContent = false, liveOn = false, sizeChanged = false;
     InkStroke live;
@@ -458,17 +558,11 @@ void GlRenderer::drawFrame()
     float clr[3];
     {
         std::lock_guard<std::mutex> lk(mu_);
-        dirty_ = false;
+        dirty_ = more || contentNew_;  // 分批上传没完成：下一 vsync 继续
         w = width_;
         h = height_;
         sizeChanged = sizeChanged_;
         sizeChanged_ = false;
-        if (contentNew_) {
-            upload.swap(contentPixels_);
-            upW = contentW_;
-            upH = contentH_;
-            contentNew_ = false;
-        }
         cvp = contentVp_;
         view = view_;
         hasContent = hasContent_;
@@ -482,21 +576,6 @@ void GlRenderer::drawFrame()
         std::memcpy(clr, clear_, sizeof(clr));
     }
     (void)sizeChanged;
-    if (!upload.empty()) {
-        const int64_t u0 = nowNs();
-        glBindTexture(GL_TEXTURE_2D, tex_);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        if (upW != texW_ || upH != texH_) {
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, upW, upH, 0, GL_RGBA, GL_UNSIGNED_BYTE, upload.data());
-            texW_ = upW;
-            texH_ = upH;
-        } else {
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, upW, upH, GL_RGBA, GL_UNSIGNED_BYTE, upload.data());
-        }
-        const double ms = (nowNs() - u0) / 1e6;
-        std::lock_guard<std::mutex> lk(statMu_);
-        statUploadMax_ = std::max(statUploadMax_, ms);
-    }
 
     glViewport(0, 0, w, h);
     glClearColor(clr[0], clr[1], clr[2], 1);
@@ -515,7 +594,7 @@ void GlRenderer::drawFrame()
         glUniform4f(glGetUniformLocation(texProg_, "uRect"), offX, offY, texW_ * k, texH_ * k);
         glUniform2f(glGetUniformLocation(texProg_, "uViewport"), static_cast<float>(w), static_cast<float>(h));
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, tex_);
+        glBindTexture(GL_TEXTURE_2D, tex_[front_]);
         glUniform1i(glGetUniformLocation(texProg_, "uTex"), 0);
         glBindBuffer(GL_ARRAY_BUFFER, quadVbo_);
         glEnableVertexAttribArray(0);

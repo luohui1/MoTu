@@ -59,8 +59,12 @@ public:
     bool running() const { return running_.load(); }
     void resize(int width, int height);
 
-    /** 引擎新内容（预乘 BGRA，stride = w*4），附带其视口与已包含的提交序号 */
-    void setContent(std::vector<uint8_t> &&pixels, int w, int h, const Viewport &vp, uint64_t includedSeq);
+    /**
+     * 引擎新内容（整帧预乘 BGRA，stride = w*4），附带视口、已包含的提交序号，以及与上一帧相比的脏矩形。
+     * 上传策略（避免一次传 20MB 卡帧）：视口没变且脏区小 → 只传脏区；否则分批（每 vsync 若干行）传进后备纹理，传完再切换。
+     */
+    void setContent(std::vector<uint8_t> &&pixels, int w, int h, const Viewport &vp, uint64_t includedSeq, int dx,
+                    int dy, int dw, int dh);
     /** 当前（预测）视口：内容层与笔迹按它变换 */
     void setView(const Viewport &vp);
     void setLiveStroke(const InkStroke &s, int64_t inputNs);
@@ -94,12 +98,18 @@ private:
     bool stop_ = false;
     int width_ = 0, height_ = 0;
     bool sizeChanged_ = false;
-    std::vector<uint8_t> contentPixels_;
-    int contentW_ = 0, contentH_ = 0;
+    struct Upload {
+        std::vector<uint8_t> pixels;
+        int w = 0, h = 0;
+        Viewport vp;
+        uint64_t seq = 0;
+        int dx = 0, dy = 0, dw = 0, dh = 0;
+    };
+    Upload incoming_;          // 工作线程交来的最新一帧（持 mu_）
     bool contentNew_ = false;
-    Viewport contentVp_;
+    Viewport contentVp_;       // 当前显示纹理的视口（渲染线程）
     bool hasContent_ = false;
-    uint64_t includedSeq_ = 0;
+    uint64_t includedSeq_ = 0; // 当前显示纹理包含到的提交序号
     Viewport view_;
     InkStroke live_;
     bool liveOn_ = false;
@@ -115,8 +125,16 @@ private:
 
     // —— GL 对象（仅渲染线程访问）——
     void *display_ = nullptr, *surface_ = nullptr, *context_ = nullptr;
-    unsigned texProg_ = 0, inkProg_ = 0, tex_ = 0, quadVbo_ = 0, inkVbo_ = 0, vao_ = 0;
-    int texW_ = 0, texH_ = 0;
+    unsigned texProg_ = 0, inkProg_ = 0, quadVbo_ = 0, inkVbo_ = 0, vao_ = 0;
+    unsigned tex_[2] = {0, 0};
+    int front_ = 0;
+    int texW_ = 0, texH_ = 0;      // 前台纹理尺寸
+    int backW_ = 0, backH_ = 0;    // 后备纹理尺寸
+    // 分批上传进行中（渲染线程私有）
+    Upload chunk_;
+    bool chunking_ = false;
+    int chunkRow_ = 0;
+    bool processUpload();          // 返回 true 表示还要继续下一帧
     std::vector<float> inkVerts_;
 
     // —— 统计 ——

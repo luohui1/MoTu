@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "common/mini_json.h"
 #include "engine_api.h"
 
 #ifdef _WIN32
@@ -132,6 +133,61 @@ std::string state(MotuEngine *e)
     return out;
 }
 
+struct NodeInfo {
+    std::string id, parent;
+    bool collapsed = false;
+    float x = 0, y = 0, w = 0, h = 0;  // 视图逻辑坐标
+    bool found = false;
+};
+NodeInfo nodeByTitle(MotuEngine *e, const std::string &title)
+{
+    NodeInfo n;
+    motu::Json st;
+    if (!motu::parseJson(state(e), st)) {
+        return n;
+    }
+    if (const motu::Json *nodes = st.get("nodes")) {
+        for (const auto &j : nodes->arr) {
+            if (j.str("title") != title) {
+                continue;
+            }
+            n.id = j.str("id");
+            n.parent = j.str("parent");
+            n.collapsed = j.boolean("collapsed", false);
+            if (const motu::Json *r = j.get("rect")) {
+                if (r->arr.size() >= 4) {
+                    n.x = static_cast<float>(r->arr[0].n);
+                    n.y = static_cast<float>(r->arr[1].n);
+                    n.w = static_cast<float>(r->arr[2].n);
+                    n.h = static_cast<float>(r->arr[3].n);
+                    n.found = true;
+                }
+            }
+        }
+    }
+    return n;
+}
+double stateNum(MotuEngine *e, const char *key)
+{
+    motu::Json st;
+    return motu::parseJson(state(e), st) ? st.num(key, -1) : -1;
+}
+void pointer(MotuEngine *e, const char *phase, const char *tool, float x, float y)
+{
+    char buf[200];
+    std::snprintf(buf, sizeof(buf), R"({"cmd":"pointer","phase":"%s","id":1,"tool":"%s","x":%.1f,"y":%.1f,"pressure":0.5,"t_ms":0})",
+                  phase, tool, x, y);
+    apply(e, buf);
+}
+void dragLine(MotuEngine *e, const char *tool, float x0, float y0, float x1, float y1, int steps)
+{
+    pointer(e, "down", tool, x0, y0);
+    for (int i = 1; i <= steps; ++i) {
+        pointer(e, "move", tool, x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps);
+    }
+    pointer(e, "up", tool, x1, y1);
+}
+
 }  // namespace
 
 #ifdef _WIN32
@@ -204,12 +260,100 @@ int main(int argc, char **argv)
     r = apply(e, R"({"cmd":"frobnicate"})");
     expect(r.find("unknown cmd") != std::string::npos && r.find("\"code\":-2") != std::string::npos, "未知命令返回 -2");
 
-    std::printf("4. 渲染\n");
+    std::printf("4. 导图交互：拖节点换父级 / 折叠 / 附着笔迹 / 套索 / 缩略图 / 聚焦\n");
+    motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+    {
+        NodeInfo a = nodeByTitle(e, "对话方式"), b = nodeByTitle(e, "行为能力"), g = nodeByTitle(e, "生效要件");
+        expect(a.found && b.found && g.found, "状态里有节点 rect");
+        dragLine(e, "finger", a.x + a.w / 2, a.y + a.h / 2, g.x + g.w / 2, g.y + g.h / 2, 12);
+        expect(nodeByTitle(e, "对话方式").parent == g.id, "手指拖节点到「生效要件」上 → 换父节点");
+        apply(e, R"({"cmd":"undo"})");
+        expect(nodeByTitle(e, "对话方式").parent != g.id, "换父节点可撤销");
+        apply(e, R"({"cmd":"redo"})");
+
+        motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+        g = nodeByTitle(e, "生效要件");
+        pointer(e, "down", "finger", g.x + g.w + 9, g.y + g.h / 2);
+        pointer(e, "up", "finger", g.x + g.w + 9, g.y + g.h / 2);
+        expect(nodeByTitle(e, "生效要件").collapsed, "点节点右侧圆点 → 折叠");
+        pointer(e, "down", "finger", g.x + g.w + 9, g.y + g.h / 2);
+        pointer(e, "up", "finger", g.x + g.w + 9, g.y + g.h / 2);
+        expect(!nodeByTitle(e, "生效要件").collapsed, "再点 → 展开");
+
+        // 在「无效与可撤销」上写一笔，把它拖去「意思表示」下面，笔迹跟着走（在新位置能擦掉）
+        apply(e, R"({"cmd":"set_brush","brush":"pen","color":"#2C2F36","width":2.4})");
+        motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+        NodeInfo w = nodeByTitle(e, "无效与可撤销");
+        const double before = stateNum(e, "stroke_count");
+        dragLine(e, "pen", w.x + 10, w.y + w.h / 2, w.x + w.w - 10, w.y + w.h / 2, 10);
+        expect(stateNum(e, "stroke_count") == before + 1, "在节点上写一笔");
+        NodeInfo yi = nodeByTitle(e, "意思表示");
+        dragLine(e, "finger", w.x + w.w / 2, w.y + w.h / 2, yi.x + yi.w / 2, yi.y + yi.h / 2, 12);
+        motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+        NodeInfo w2 = nodeByTitle(e, "无效与可撤销");
+        expect(w2.parent == yi.id && (std::fabs(w2.x - w.x) > 20 || std::fabs(w2.y - w.y) > 20), "节点换了位置");
+        writePng(outDir + "/frame_map_attached.png", frame, W, H);
+        apply(e, R"({"cmd":"set_tool","tool":"eraser"})");
+        dragLine(e, "pen", w2.x + w2.w / 2 - 4, w2.y + w2.h / 2, w2.x + w2.w / 2 + 4, w2.y + w2.h / 2, 2);
+        expect(stateNum(e, "stroke_count") == before, "在节点新位置擦掉附着笔迹（笔迹跟随节点）");
+        apply(e, R"({"cmd":"undo"})");
+
+        // 套索：圈住刚才那笔 → 选中 → Delete 删除
+        apply(e, R"({"cmd":"set_tool","tool":"lasso"})");
+        motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+        w2 = nodeByTitle(e, "无效与可撤销");
+        const float lx0 = w2.x - 8, ly0 = w2.y - 8, lx1 = w2.x + w2.w + 8, ly1 = w2.y + w2.h + 8;
+        pointer(e, "down", "pen", lx0, ly0);
+        pointer(e, "move", "pen", lx1, ly0);
+        pointer(e, "move", "pen", lx1, ly1);
+        pointer(e, "move", "pen", lx0, ly1);
+        pointer(e, "up", "pen", lx0, ly0 + 2);
+        expect(stateNum(e, "selected_strokes") == 1, "套索选中 1 笔");
+        motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+        writePng(outDir + "/frame_map_lasso.png", frame, W, H);
+        const double withInk = stateNum(e, "stroke_count");
+        apply(e, R"({"cmd":"key","phase":"down","key":"Delete","mods":0})");
+        expect(stateNum(e, "stroke_count") == withInk - 1, "Delete 删除选中的笔迹");
+        apply(e, R"({"cmd":"set_tool","tool":"pen"})");
+
+        // 删除节点时附着笔迹一起删
+        apply(e, R"({"cmd":"undo"})");
+        const double c0 = stateNum(e, "stroke_count");
+        apply(e, (std::string(R"({"cmd":"delete_node","node":")") + w2.id + "\"}").c_str());
+        expect(stateNum(e, "stroke_count") == c0 - 1, "删节点连带删附着笔迹");
+        apply(e, R"({"cmd":"undo"})");
+
+        // 缩略图：点右下角面板 → 视口跳转
+        motu::Json st;
+        motu::parseJson(state(e), st);
+        const motu::Json *mr = st.get("minimap_rect");
+        expect(mr != nullptr && mr->arr.size() == 4, "状态里有 minimap_rect");
+        if (mr != nullptr && mr->arr.size() == 4) {
+            const float mx = static_cast<float>(mr->arr[0].n), my = static_cast<float>(mr->arr[1].n);
+            const double px0 = st.get("viewport")->num("pan_x", 0);
+            pointer(e, "down", "finger", mx + 8, my + 55);
+            pointer(e, "up", "finger", mx + 8, my + 55);
+            motu::Json st2;
+            motu::parseJson(state(e), st2);
+            expect(std::fabs(st2.get("viewport")->num("pan_x", 0) - px0) > 1, "点缩略图左侧 → 视口平移");
+        }
+        r = apply(e, R"({"cmd":"focus","node":"$selection"})");
+        expect(r.find("\"ok\":true") != std::string::npos, "focus 居中到选中节点");
+        apply(e, (std::string(R"({"cmd":"select","node":")") + nodeByTitle(e, "意思表示").id + "\"}").c_str());
+        apply(e, R"({"cmd":"set_focus_mode","on":true})");
+        motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+        writePng(outDir + "/frame_map_focus.png", frame, W, H);
+        expect(state(e).find("\"focus_mode\":true") != std::string::npos, "聚焦模式");
+        apply(e, R"({"cmd":"set_focus_mode","on":false})");
+        apply(e, R"({"cmd":"fit"})");
+    }
+
+    std::printf("5. 渲染\n");
     expect(motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size()) == 0, "render_rgba");
     expect(writePng(outDir + "/frame_map.png", frame, W, H), "写 frame_map.png");
 
     if (!assets.empty()) {
-        std::printf("5. 素材：模板 / 主题\n");
+        std::printf("6. 素材：模板 / 主题\n");
         char *t = motu_engine_list_templates(e);
         std::string tl = t != nullptr ? t : "";
         motu_string_free(t);
@@ -223,6 +367,16 @@ int main(int argc, char **argv)
         motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
         writePng(outDir + "/frame_template_dark.png", frame, W, H);
         std::printf("  模板数：%zu 字节的列表\n", tl.size());
+    }
+    {
+        const char *papers[] = {"tianzige-light", "mizige-light", "english-4line-light", "staff-light", "cornell-light",
+                                "weekly-planner-light", "coordinate-light", "isometric-dots-light"};
+        apply(e, R"({"cmd":"new_note","kind":"ink","title":"paper"})");
+        for (const char *pp : papers) {
+            apply(e, std::string(R"({"cmd":"set_paper","id":")").append(pp).append("\"}").c_str());
+            expect(motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size()) == 0, pp);
+            writePng(outDir + "/paper_" + pp + ".png", frame, W, H);
+        }
     }
     motu_engine_free(e);
     std::printf(g_fail == 0 ? "全部通过\n" : "有 %d 项失败\n", g_fail);

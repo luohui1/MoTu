@@ -147,6 +147,16 @@ class NewNoteCmd {
   title: string = '';
 }
 
+class SwitchCmd {
+  cmd: string;
+  on: boolean;
+
+  constructor(cmd: string, on: boolean) {
+    this.cmd = cmd;
+    this.on = on;
+  }
+}
+
 class PaperCmd {
   cmd: string = 'set_paper';
   id: string = 'blank';
@@ -286,6 +296,21 @@ export class EngineCommands {
     const c: PaperCmd = new PaperCmd();
     c.id = id;
     return JSON.stringify(c);
+  }
+
+  /** 提议命令：视口居中到节点（默认当前选中） */
+  static focus(node: string): string {
+    return JSON.stringify(new NodeCmd('focus', node));
+  }
+
+  /** 提议命令：聚焦模式（当前分支之外 20% 透明） */
+  static setFocusMode(on: boolean): string {
+    return JSON.stringify(new SwitchCmd('set_focus_mode', on));
+  }
+
+  /** 提议命令：缩略图开关 */
+  static setMinimap(on: boolean): string {
+    return JSON.stringify(new SwitchCmd('set_minimap', on));
   }
 
   static fit(width: number, height: number): string {

@@ -12,7 +12,9 @@ import nativeEngine from 'libmotu_native.so';
 import { AppActions } from '../model/AppActions';
 import { AppModel } from '../model/AppModel';
 import { NoteKind } from '../workspace/NoteMeta';
-import { Colors, Motion, Radius } from '../design/Tokens';
+import { Colors, GlassLevel, Motion, Radius } from '../design/Tokens';
+import { GlassPanel } from '../design/GlassPanel';
+import { IconButton } from '../design/Buttons';
 import { Log } from '../common/Log';
 import { EngineSink } from './EngineSink';
 import { EngineCommands, MOD_ALT, MOD_CTRL, MOD_META, MOD_SHIFT } from './EngineCommands';
@@ -87,6 +89,9 @@ export struct EngineView {
   @State private editW: number = 160;
   @State private editH: number = 36;
   @State private statsText: string = '';
+  // 导图浮动工具（右下，缩略图上方）
+  @State private focusMode: boolean = false;
+  @State private minimap: boolean = true;
   private handle: number = 0;
   private viewId: string = '';
   private statsTimer: number = -1;
@@ -109,6 +114,8 @@ export struct EngineView {
   onNoteChanged(): void {
     // 同一个 EngineView 切到另一篇笔记：换引擎实例，XComponent / GPU 渲染线程复用
     this.editing = false;
+    this.focusMode = false;
+    this.minimap = true;
     this.closeEngine();
     this.openEngine();
   }
@@ -279,6 +286,67 @@ export struct EngineView {
     }
   }
 
+  // ---------------- 导图浮动工具 ----------------
+
+  private send(json: string): string {
+    if (this.handle === 0) {
+      return '';
+    }
+    return nativeEngine.applyCommand(this.handle, json);
+  }
+
+  private addChildAndEdit(): void {
+    const result: string = this.send(EngineCommands.addChild('$selection', '新主题'));
+    try {
+      const r: AddResult = JSON.parse(result) as AddResult;
+      if (r.ok && r.node !== undefined && r.node.length > 0) {
+        this.beginEdit(r.node);
+      }
+    } catch (err) {
+      Log.w(`解析 ${result} 失败`);
+    }
+  }
+
+  @Builder
+  mapTool(icon: string, selected: boolean, onTap: () => void) {
+    IconButton({ icon: icon, selected: selected, visualSize: 40, iconSize: 22, onTap: onTap })
+  }
+
+  /** 导图工具条：加子节点 / 折叠展开 / 定位 / 聚焦模式 / 适应全图 / 缩略图（书写时 0.35 透明） */
+  @Builder
+  mapTools() {
+    Stack() {
+      GlassPanel({ level: GlassLevel.L2, radius: Radius.pill }) {
+        Column({ space: 4 }) {
+          this.mapTool('plus', false, () => this.addChildAndEdit())
+          this.mapTool('fold-vertical', false, () => {
+            this.send(EngineCommands.toggleCollapsed('$selection'));
+          })
+          Divider().width(20).color(Colors.lineSubtle).margin({ top: 2, bottom: 2 })
+          this.mapTool('target', false, () => {
+            this.send(EngineCommands.focus('$selection'));
+          })
+          this.mapTool('focus', this.focusMode, () => {
+            this.focusMode = !this.focusMode;
+            this.send(EngineCommands.setFocusMode(this.focusMode));
+          })
+          this.mapTool('maximize', false, () => {
+            this.send(EngineCommands.fit(0, 0));
+          })
+          this.mapTool('layers', this.minimap, () => {
+            this.minimap = !this.minimap;
+            this.send(EngineCommands.setMinimap(this.minimap));
+          })
+        }
+        .padding({ top: 6, bottom: 6, left: 4, right: 4 })
+        .alignItems(HorizontalAlign.Center)
+      }
+    }
+    .position({ right: 16, bottom: this.minimap ? 16 + 110 + 12 : 16 })
+    .opacity(this.model.writing ? 0.35 : 1)
+    .animation({ duration: Motion.baseMs, curve: Motion.base() })
+  }
+
   // ---------------- 跨应用拖入（UDMF） ----------------
 
   private onDropData(event: DragEvent): void {
@@ -379,6 +447,10 @@ export struct EngineView {
           .onBlur(() => this.commitEdit())
           .transition(TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.96, y: 0.96 }))
             .animation({ duration: Motion.fastMs, curve: Curve.EaseOut }))
+      }
+
+      if (!this.preview && (this.kind === NoteKind.Map || this.kind === NoteKind.StudySet)) {
+        this.mapTools()
       }
 
       if (this.statsText.length > 0) {

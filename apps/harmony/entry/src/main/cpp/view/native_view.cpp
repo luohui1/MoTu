@@ -7,8 +7,10 @@
 
 #include <ace/xcomponent/native_interface_xcomponent.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 #include "common/log.h"
 #include "common/mini_json.h"
@@ -321,6 +323,12 @@ void NativeView::readStateLocked()
         vp.panX = static_cast<float>(v->num("pan_x", 0));
         vp.panY = static_cast<float>(v->num("pan_y", 0));
     }
+    float mini[4] = {0, 0, 0, 0};
+    if (const Json *m = st.get("minimap_rect")) {
+        for (size_t i = 0; i < 4 && i < m->arr.size(); ++i) {
+            mini[i] = static_cast<float>(m->arr[i].n);
+        }
+    }
     std::vector<NodeBox> boxes;
     if (const Json *nodes = st.get("nodes")) {
         for (const auto &n : nodes->arr) {
@@ -342,6 +350,7 @@ void NativeView::readStateLocked()
     baseVp_ = vp;
     engineZoom_ = vp.zoom;
     nodeBoxes_.swap(boxes);
+    std::copy(mini, mini + 4, miniRect_);
 }
 
 void NativeView::renderContentLocked(uint64_t seq)
@@ -371,10 +380,53 @@ void NativeView::renderContentLocked(uint64_t seq)
             vpOps_.pop_front();
         }
     }
+    // 脏矩形：与上一帧逐行比较（视口变了就整帧）
+    int dx = 0, dy = 0, dw = static_cast<int>(w), dh = static_cast<int>(h);
+    const bool sameVp = prevFrame_.size() == frame_.size() && prevVp_.zoom == vp.zoom && prevVp_.panX == vp.panX &&
+                        prevVp_.panY == vp.panY;
+    if (sameVp) {
+        const size_t stride = static_cast<size_t>(w) * 4;
+        int y0 = -1, y1 = -1, x0 = static_cast<int>(w), x1 = -1;
+        for (uint32_t y = 0; y < h; ++y) {
+            const uint8_t *a = frame_.data() + y * stride;
+            const uint8_t *b = prevFrame_.data() + y * stride;
+            if (std::memcmp(a, b, stride) == 0) {
+                continue;
+            }
+            if (y0 < 0) {
+                y0 = static_cast<int>(y);
+            }
+            y1 = static_cast<int>(y);
+            const auto *pa = reinterpret_cast<const uint32_t *>(a);
+            const auto *pb = reinterpret_cast<const uint32_t *>(b);
+            for (int x = 0; x < x0; ++x) {
+                if (pa[x] != pb[x]) {
+                    x0 = x;
+                    break;
+                }
+            }
+            for (int x = static_cast<int>(w) - 1; x > x1; --x) {
+                if (pa[x] != pb[x]) {
+                    x1 = x;
+                    break;
+                }
+            }
+        }
+        if (y0 < 0) {
+            dw = dh = 0;  // 没变化
+        } else {
+            dx = x0;
+            dy = y0;
+            dw = x1 - x0 + 1;
+            dh = y1 - y0 + 1;
+        }
+    }
+    prevFrame_ = frame_;
+    prevVp_ = vp;
     // 背景色取左上角像素（BGRA）
     gl_.setClearColor(frame_[2] / 255.0f, frame_[1] / 255.0f, frame_[0] / 255.0f);
     std::vector<uint8_t> copy(frame_);
-    gl_.setContent(std::move(copy), static_cast<int>(w), static_cast<int>(h), vp, seq);
+    gl_.setContent(std::move(copy), static_cast<int>(w), static_cast<int>(h), vp, seq, dx, dy, dw, dh);
     refreshPrediction();
 }
 
@@ -562,6 +614,13 @@ std::string NativeView::pointerJson(const char *phase, int id, const char *tool,
     return s + "}";
 }
 
+bool NativeView::inMinimap(float x, float y)
+{
+    std::lock_guard<std::mutex> lk(vpMu_);
+    return miniRect_[2] > 0 && x >= miniRect_[0] && y >= miniRect_[1] && x <= miniRect_[0] + miniRect_[2] &&
+           y <= miniRect_[1] + miniRect_[3];
+}
+
 void NativeView::onTouch(OH_NativeXComponent *component, void *window)
 {
     if (!engine_) {
@@ -617,7 +676,7 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
             downX_ = lastX_ = x;
             downY_ = lastY_ = y;
             emit("{\"event\":\"writing\",\"on\":true}");
-            if (!rubber && tool_.tool == "pen" && gpu_) {
+            if (!rubber && tool_.tool == "pen" && gpu_ && !inMinimap(x, y)) {
                 mode_ = Mode::Ink;
                 live_ = InkStroke();
                 const bool hl = tool_.brush == "highlighter";
@@ -725,8 +784,8 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
         downX_ = lastX_ = x;
         downY_ = lastY_ = y;
         const std::string hit = hitNodeCached(x, y);
-        if (!hit.empty()) {
-            mode_ = Mode::Forward;  // 按在节点上：交给引擎（选中 / 拖动换父节点）
+        if (!hit.empty() || inMinimap(x, y)) {
+            mode_ = Mode::Forward;  // 按在节点 / 缩略图上：交给引擎（选中、拖动换父节点、缩略图定位）
             enqueue({pointerJson("down", ev.id, "finger", x, y, 0.5f, 0, 0, tMs, "")}, true, 0);
         } else {
             mode_ = Mode::Tap;

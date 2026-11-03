@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <vector>
 
 namespace motu {
 
@@ -136,23 +137,85 @@ public:
                });
     }
 
+    /**
+     * 变宽折线（xy 交错存放，ws 为各点线宽）。不透明时逐段画；半透明时先在包围盒里取每个像素的最大覆盖率，
+     * 再合成一次，关节处不会叠色成“珠子”（荧光笔、聚焦模式变淡的笔迹 / 连线）。
+     */
+    void polyline(const float *xy, const float *ws, size_t n, Rgba c)
+    {
+        if (n == 0) {
+            return;
+        }
+        if (n == 1) {
+            fillCircle(xy[0], xy[1], ws[0] / 2, c);
+            return;
+        }
+        if (c.a >= 0.999f) {
+            for (size_t i = 1; i < n; ++i) {
+                segment(xy[i * 2 - 2], xy[i * 2 - 1], xy[i * 2], xy[i * 2 + 1], ws[i - 1], ws[i], c);
+            }
+            return;
+        }
+        float bx0 = xy[0], by0 = xy[1], bx1 = bx0, by1 = by0, wm = 0;
+        for (size_t i = 0; i < n; ++i) {
+            bx0 = std::min(bx0, xy[i * 2]);
+            by0 = std::min(by0, xy[i * 2 + 1]);
+            bx1 = std::max(bx1, xy[i * 2]);
+            by1 = std::max(by1, xy[i * 2 + 1]);
+            wm = std::max(wm, ws[i]);
+        }
+        const float m = wm / 2 + 1;
+        const int ix0 = std::max(0, static_cast<int>(std::floor(bx0 - m)));
+        const int iy0 = std::max(0, static_cast<int>(std::floor(by0 - m)));
+        const int ix1 = std::min(w_ - 1, static_cast<int>(std::ceil(bx1 + m)));
+        const int iy1 = std::min(h_ - 1, static_cast<int>(std::ceil(by1 + m)));
+        if (ix1 < ix0 || iy1 < iy0) {
+            return;
+        }
+        const int mw = ix1 - ix0 + 1, mh = iy1 - iy0 + 1;
+        mask_.assign(static_cast<size_t>(mw) * mh, 0);
+        for (size_t i = 1; i < n; ++i) {
+            const float x0 = xy[i * 2 - 2], y0 = xy[i * 2 - 1], x1 = xy[i * 2], y1 = xy[i * 2 + 1];
+            const float w0 = ws[i - 1], w1 = ws[i];
+            const float sm = std::max(w0, w1) / 2 + 1;
+            const float sx = x1 - x0, sy = y1 - y0, len2 = sx * sx + sy * sy;
+            forBox(std::min(x0, x1) - sm, std::min(y0, y1) - sm, std::max(x0, x1) + sm, std::max(y0, y1) + sm,
+                   [&](int px, int py) {
+                       const float ax = px + 0.5f - x0, ay = py + 0.5f - y0;
+                       const float t = len2 > 0 ? clamp01((ax * sx + ay * sy) / len2) : 0;
+                       const float d = std::hypot(ax - sx * t, ay - sy * t) - (w0 + (w1 - w0) * t) / 2;
+                       const uint8_t cov = to8(clamp01(0.5f - d));
+                       uint8_t &dst = mask_[static_cast<size_t>(py - iy0) * mw + (px - ix0)];
+                       dst = std::max(dst, cov);
+                   });
+        }
+        for (int y = 0; y < mh; ++y) {
+            for (int x = 0; x < mw; ++x) {
+                const uint8_t cov = mask_[static_cast<size_t>(y) * mw + x];
+                if (cov != 0) {
+                    blend(ix0 + x, iy0 + y, c, cov / 255.0f);
+                }
+            }
+        }
+    }
+
     void cubic(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3, float w, Rgba c)
     {
         const int n = 24;
-        float px = x0, py = y0;
-        for (int i = 1; i <= n; ++i) {
+        float xy[(n + 1) * 2], ws[n + 1];
+        for (int i = 0; i <= n; ++i) {
             const float t = static_cast<float>(i) / n, u = 1 - t;
-            const float qx = u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3;
-            const float qy = u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3;
-            segment(px, py, qx, qy, w, w, c);
-            px = qx;
-            py = qy;
+            xy[i * 2] = u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3;
+            xy[i * 2 + 1] = u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3;
+            ws[i] = w;
         }
+        polyline(xy, ws, n + 1, c);
     }
 
 private:
     uint8_t *px_;
     int w_, h_;
+    std::vector<uint8_t> mask_;  // polyline 半透明合成用的覆盖率缓冲
 
     static uint8_t to8(float v) { return static_cast<uint8_t>(std::lround(clamp01(v) * 255.0f)); }
     static float clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
