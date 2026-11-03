@@ -254,11 +254,11 @@ export class AppController implements AppActions {
     const sink: EngineSink | undefined = this.engines.get(this.model.openedId);
     if (sink !== undefined) {
       if (mode === ViewMode.Outline) {
-        sink.send(EngineCommands.viewMode('outline'));
+        sink.send(EngineCommands.setViewMode('outline'));
       } else if (mode === ViewMode.Cards) {
-        sink.send(EngineCommands.viewMode('cards'));
+        sink.send(EngineCommands.setViewMode('cards'));
       } else if (mode === ViewMode.Map) {
-        sink.send(EngineCommands.viewMode('map'));
+        sink.send(EngineCommands.setViewMode('map'));
       }
     }
     this.storage.set<string>(StoreKeys.CURRENT_VIEW, this.viewStateJson());

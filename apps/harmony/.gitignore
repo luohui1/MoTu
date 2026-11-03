@@ -16,3 +16,6 @@ oh-package-lock.json5
 entry/src/main/cpp/third_party/motu_core/lib/
 # 本地测试输出
 native/tests/out/
+
+# 素材同步产物（来源 素材/，由 tools/sync-assets.cjs 生成）
+entry/src/main/resources/rawfile/motu-assets/

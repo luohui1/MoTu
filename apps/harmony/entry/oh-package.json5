@@ -1,10 +1,7 @@
-// entry 模块依赖
-// libmotu_native.so 的类型声明来自本地 C++ 模块（src/main/cpp/types/libmotu_native），
-// 依据 DevEco Studio "Native C++" 模板：https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/napi-guidelines
 {
   "name": "entry",
-  "version": "0.1.0",
-  "description": "墨图鸿蒙外壳主模块",
+  "version": "1.0.0",
+  "description": "墨图鸿蒙外壳主模块；libmotu_native.so 类型声明见 src/main/cpp/types/libmotu_native",
   "main": "",
   "author": "",
   "license": "",

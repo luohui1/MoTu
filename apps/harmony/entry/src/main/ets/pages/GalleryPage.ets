@@ -13,7 +13,7 @@ import { BubbleAction, ContextBubble } from '../design/ContextBubble';
 import { ExcerptCardMock, MapNodeMock, OutlineRowMock } from '../design/ContentMocks';
 import { GlassInput } from '../design/GlassInput';
 import { GlassPanel } from '../design/GlassPanel';
-import { LucideIcon } from '../design/LucideIcon';
+import { MotuIcon } from '../design/MotuIcon';
 import { defaultPenSlots, PenDock, PenSlot } from '../design/PenDock';
 import { SegmentedControl } from '../design/SegmentedControl';
 import { Colors, GlassLevel, GlassSwitch, Radius, Semantic, SemanticColors, Space, TypeScale } from '../design/Tokens';
@@ -90,17 +90,21 @@ struct GalleryPage {
   @State inputText: string = '';
   private bubbleActions: BubbleAction[] = [
     new BubbleAction('excerpt', 'file-text', '摘录'),
-    new BubbleAction('toNode', 'arrow-right', '摘录到当前节点'),
-    new BubbleAction('outline', 'list-tree', '加入大纲'),
+    new BubbleAction('toNode', 'git-fork', '摘录到当前节点'),
+    new BubbleAction('outline', 'layout-list', '加入大纲'),
     new BubbleAction('ai', 'sparkles', 'AI 解释')
   ];
-  private fbarIcons: string[] = ['pen-line', 'highlighter', 'square', 'arrow-right', 'list-tree', 'type', 'history'];
+  private fbarIcons: string[] = ['pen-line', 'highlighter', 'square', 'spline', 'layout-list', 'type', 'rotate-ccw'];
 
   private toggleDark(): void {
     this.dark = !this.dark;
-    const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
-    ctx.getApplicationContext().setColorMode(this.dark ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK :
-    ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT);
+    const ctx: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    try {
+      ctx.getApplicationContext().setColorMode(this.dark ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK :
+      ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT);
+    } catch (e) {
+      this.dark = !this.dark;
+    }
   }
 
   @Builder
@@ -279,8 +283,8 @@ struct GalleryPage {
       IconButton({ icon: 'ellipsis', glassy: true, visualSize: 34 })
     }
     Row({ space: 8 }) {
-      MButton({ label: '新建思维导图', kind: ButtonKind.Primary, size: ButtonSize.Large, icon: 'plus' })
-      MButton({ label: '导入 PDF', kind: ButtonKind.Secondary, size: ButtonSize.Large, icon: 'book-open' })
+      MButton({ label: '新建思维导图', kind: ButtonKind.Primary, btnSize: ButtonSize.Large, icon: 'plus' })
+      MButton({ label: '导入 PDF', kind: ButtonKind.Secondary, btnSize: ButtonSize.Large, icon: 'book-open' })
     }
     .margin({ top: 10 })
     this.subTitle('分段控件')
@@ -399,12 +403,11 @@ struct GalleryPage {
         Column() {
           Row({ space: 12 }) {
             IconButton({
-              icon: 'chevron-right',
+              icon: 'chevron-left',
               onTap: () => {
                 this.getUIContext().getRouter().back();
               }
             })
-              .rotate({ angle: 180 })
             Column({ space: 4 }) {
               Text('墨图 设计样稿').fontSize(28).fontWeight(FontWeight.Medium).fontColor(Colors.textPrimary)
               Text('清新液态玻璃 · ArkUI 落地对照 style-guide.html').fontSize(14).fontColor(Colors.textSecondary)
@@ -454,7 +457,7 @@ struct GalleryPage {
           }
           .width('100%')
           Row({ space: 8 }) {
-            LucideIcon({ name: 'sparkles', size: 16, color: Colors.textTertiary })
+            MotuIcon({ name: 'sparkles', iconSize: 16, color: Colors.textTertiary })
             Text('图标：Lucide（ISC），1.5px 描边，24 网格').fontSize(12).fontColor(Colors.textTertiary)
           }
           .margin({ top: 24, bottom: 80 })

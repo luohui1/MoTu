@@ -10,7 +10,7 @@ import { LayoutMode } from '../layout/Breakpoint';
 import { GlassPanel } from '../design/GlassPanel';
 import { GlassInput } from '../design/GlassInput';
 import { ButtonKind, MButton } from '../design/Buttons';
-import { LucideIcon } from '../design/LucideIcon';
+import { MotuIcon } from '../design/MotuIcon';
 import { Colors, Dims, GlassLevel, Motion, Radius, TypeScale } from '../design/Tokens';
 import { NoteKind, NoteKinds } from './NoteMeta';
 
@@ -42,7 +42,7 @@ export struct NewNoteMenu {
   item(kind: NoteKind) {
     Row({ space: 12 }) {
       Stack() {
-        LucideIcon({ name: NoteKinds.icon(kind), size: 20, color: Colors.accent })
+        MotuIcon({ name: NoteKinds.icon(kind), iconSize: 20, color: Colors.accent })
       }
       .width(36)
       .height(36)
@@ -95,7 +95,6 @@ export struct NewNoteMenu {
       .padding(8)
       .width('100%')
     }
-    .width('100%')
   }
 
   build() {
@@ -166,7 +165,7 @@ export struct TitleDialog {
         GlassPanel({ level: GlassLevel.L3, radius: Radius.lg }) {
           Column({ space: 16 }) {
             Row({ space: 10 }) {
-              LucideIcon({ name: NoteKinds.icon(this.model.newKind), size: 22, color: Colors.accent })
+              MotuIcon({ name: NoteKinds.icon(this.model.newKind), iconSize: 22, color: Colors.accent })
               Text(this.heading())
                 .fontSize(this.model.isPc() ? TypeScale.pc.title : TypeScale.tablet.title)
                 .fontWeight(FontWeight.Medium)

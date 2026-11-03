@@ -4,7 +4,7 @@
  * 依据：TextInput https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-basic-components-textinput
  */
 import { Colors, Radius } from './Tokens';
-import { LucideIcon } from './LucideIcon';
+import { MotuIcon } from './MotuIcon';
 
 @Component
 export struct GlassInput {
@@ -31,7 +31,7 @@ export struct GlassInput {
   build() {
     Row({ space: 6 }) {
       if (this.icon.length > 0) {
-        LucideIcon({ name: this.icon, size: 18, color: Colors.textTertiary })
+        MotuIcon({ name: this.icon, iconSize: 18, color: Colors.textTertiary })
       }
       TextInput({ placeholder: this.placeholder, text: this.text })
         .layoutWeight(1)

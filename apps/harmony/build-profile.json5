@@ -3,7 +3,8 @@
 //       （DevEco Studio 5.0 "Native C++" 模板的同名文件结构）
 // 说明：
 // - compatibleSdkVersion 5.0.0(12) = API 12，满足"API 12 及以上"。
-// - 未写 targetSdkVersion / compileSdkVersion：默认取本机已安装的最高 SDK，避免"指定版本未安装"导致构建失败。
+// - targetSdkVersion 6.0.1(21)：与本机 DevEco Studio 6.0.1 的 SDK 一致（不写会有 hvigor 警告）；
+//   用更老的 IDE 时改成本机 SDK 版本，或删掉这一行。
 // - signingConfigs 留空：DevEco Studio → File → Project Structure → Signing Configs → 勾选
 //   "Automatically generate signature" 会自动回填；命令行构建见 环境搭建.md 第 5 节。
 {
@@ -14,6 +15,7 @@
         "name": "default",
         "signingConfig": "default",
         "compatibleSdkVersion": "5.0.0(12)",
+        "targetSdkVersion": "6.0.1(21)",
         "runtimeOS": "HarmonyOS",
         "buildOption": {
           "strictMode": {

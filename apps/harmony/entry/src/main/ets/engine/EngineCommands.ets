@@ -1,5 +1,6 @@
 /*
- * 命令协议 v1 的 ArkTS 构造器（规范见 apps/harmony/native/命令协议.md，Windows 端遵守同一份协议）。
+ * 命令协议 v1 的 ArkTS 构造器（规范见 apps/harmony/native/命令协议.md；Windows 端遵守同一份协议）。
+ * 判别键 cmd、字段 snake_case、坐标为 vp（逻辑像素），与引擎 C ABI 草案一致。
  * ArkTS 不允许无类型对象字面量，所以每种命令一个类，JSON.stringify 实例即得协议 JSON。
  * 依据：KeyCode https://developer.huawei.com/consumer/cn/doc/harmonyos-references/js-apis-keycode
  */
@@ -19,22 +20,22 @@ export class PointSample {
   x: number = 0;
   y: number = 0;
   pressure: number = 0.5;
-  tiltX: number = 0;
-  tiltY: number = 0;
-  t: number = 0;
+  tilt_x: number = 0;
+  tilt_y: number = 0;
+  t_ms: number = 0;
 }
 
 export class PointerCmd {
-  type: string = 'pointer';
+  cmd: string = 'pointer';
   phase: string = 'move';
   id: number = 0;
   tool: string = 'unknown';
   x: number = 0;
   y: number = 0;
   pressure: number = 0.5;
-  tiltX: number = 0;
-  tiltY: number = 0;
-  t: number = 0;
+  tilt_x: number = 0;
+  tilt_y: number = 0;
+  t_ms: number = 0;
   buttons: number = BTN_PRIMARY;
   mods: number = 0;
   /** 接触面积 [0,1]，掌压拒绝用（可选） */
@@ -43,16 +44,16 @@ export class PointerCmd {
   predicted: PointSample[] = [];
 }
 
-class TypeOnly {
-  type: string;
+class CmdOnly {
+  cmd: string;
 
-  constructor(type: string) {
-    this.type = type;
+  constructor(cmd: string) {
+    this.cmd = cmd;
   }
 }
 
 class KeyCmd {
-  type: string = 'key';
+  cmd: string = 'key';
   phase: string = 'down';
   key: string = '';
   code: string = '';
@@ -61,17 +62,17 @@ class KeyCmd {
 }
 
 class WheelCmd {
-  type: string = 'wheel';
+  cmd: string = 'wheel';
   x: number = 0;
   y: number = 0;
   dx: number = 0;
   dy: number = 0;
   mods: number = 0;
-  t: number = 0;
+  t_ms: number = 0;
 }
 
 class GestureCmd {
-  type: string = 'gesture';
+  cmd: string = 'gesture';
   kind: string = 'pinch';
   phase: string = 'update';
   cx: number = 0;
@@ -82,59 +83,68 @@ class GestureCmd {
 }
 
 class ToolCmd {
-  type: string = 'tool.set';
+  cmd: string = 'set_tool';
   tool: string = 'pen';
-  brush: string = 'fountain';
-  color: string = '#2C2F36';
-  width: number = 2;
   eraser: string = 'stroke';
 }
 
+class BrushCmd {
+  cmd: string = 'set_brush';
+  brush: string = 'pen';
+  color: string = '#2C2F36';
+  width: number = 2;
+}
+
 class ViewModeCmd {
-  type: string = 'view.mode';
+  cmd: string = 'set_view_mode';
   mode: string = 'map';
 }
 
-class AddNodeCmd {
-  type: string = 'map.addNode';
+class AddChildCmd {
+  cmd: string = 'add_child';
   parent: string = '$selection';
   title: string = '';
-  index: number = -1;
-  select: boolean = true;
-  edit: boolean = false;
+}
+
+class AddSiblingCmd {
+  cmd: string = 'add_sibling';
+  node: string = '$selection';
+  title: string = '';
 }
 
 class SetTitleCmd {
-  type: string = 'map.setTitle';
+  cmd: string = 'set_title';
   node: string = '';
   title: string = '';
 }
 
 class MoveNodeCmd {
-  type: string = 'map.moveNode';
+  cmd: string = 'move_node';
   node: string = '';
-  parent: string = '';
+  new_parent: string = '';
   index: number = -1;
 }
 
-class CollapseCmd {
-  type: string = 'map.toggleCollapse';
+class SetCollapsedCmd {
+  cmd: string = 'set_collapsed';
   node: string = '';
+  collapsed: boolean = false;
 }
 
 class NodeCmd {
-  type: string;
+  cmd: string;
   node: string;
 
-  constructor(type: string, node: string) {
-    this.type = type;
+  constructor(cmd: string, node: string) {
+    this.cmd = cmd;
     this.node = node;
   }
 }
 
-class SelectCmd {
-  type: string = 'map.select';
-  nodes: string[] = [];
+class FitCmd {
+  cmd: string = 'fit';
+  width: number = 0;
+  height: number = 0;
 }
 
 export class EngineCommands {
@@ -143,11 +153,11 @@ export class EngineCommands {
   }
 
   static undo(): string {
-    return JSON.stringify(new TypeOnly('undo'));
+    return JSON.stringify(new CmdOnly('undo'));
   }
 
   static redo(): string {
-    return JSON.stringify(new TypeOnly('redo'));
+    return JSON.stringify(new CmdOnly('redo'));
   }
 
   static key(phase: string, key: string, code: string, mods: number, repeat: boolean): string {
@@ -160,20 +170,20 @@ export class EngineCommands {
     return JSON.stringify(c);
   }
 
-  static wheel(x: number, y: number, dx: number, dy: number, mods: number, t: number): string {
+  static wheel(x: number, y: number, dx: number, dy: number, mods: number, tMs: number): string {
     const c: WheelCmd = new WheelCmd();
     c.x = x;
     c.y = y;
     c.dx = dx;
     c.dy = dy;
     c.mods = mods;
-    c.t = t;
+    c.t_ms = tMs;
     return JSON.stringify(c);
   }
 
-  static pinch(phase: string, cx: number, cy: number, scale: number, dx: number, dy: number): string {
+  static gesture(kind: string, phase: string, cx: number, cy: number, scale: number, dx: number, dy: number): string {
     const c: GestureCmd = new GestureCmd();
-    c.kind = 'pinch';
+    c.kind = kind;
     c.phase = phase;
     c.cx = cx;
     c.cy = cy;
@@ -183,26 +193,38 @@ export class EngineCommands {
     return JSON.stringify(c);
   }
 
-  static tool(tool: string, brush: string, color: string, width: number): string {
+  static setTool(tool: string): string {
     const c: ToolCmd = new ToolCmd();
     c.tool = tool;
-    c.brush = brush;
+    return JSON.stringify(c);
+  }
+
+  /** PenDock 的 BrushKind（fountain/ballpoint/pencil/highlighter）→ 引擎 brush 名 */
+  static setBrush(kind: string, color: string, width: number): string {
+    const c: BrushCmd = new BrushCmd();
+    c.brush = kind === 'fountain' ? 'pen' : kind;
     c.color = color;
     c.width = width;
     return JSON.stringify(c);
   }
 
-  static viewMode(mode: string): string {
+  static setViewMode(mode: string): string {
     const c: ViewModeCmd = new ViewModeCmd();
     c.mode = mode;
     return JSON.stringify(c);
   }
 
-  static addNode(parent: string, title: string, edit: boolean): string {
-    const c: AddNodeCmd = new AddNodeCmd();
+  static addChild(parent: string, title: string): string {
+    const c: AddChildCmd = new AddChildCmd();
     c.parent = parent;
     c.title = title;
-    c.edit = edit;
+    return JSON.stringify(c);
+  }
+
+  static addSibling(node: string, title: string): string {
+    const c: AddSiblingCmd = new AddSiblingCmd();
+    c.node = node;
+    c.title = title;
     return JSON.stringify(c);
   }
 
@@ -213,35 +235,46 @@ export class EngineCommands {
     return JSON.stringify(c);
   }
 
-  static moveNode(node: string, parent: string, index: number): string {
+  static moveNode(node: string, newParent: string, index: number): string {
     const c: MoveNodeCmd = new MoveNodeCmd();
     c.node = node;
-    c.parent = parent;
+    c.new_parent = newParent;
     c.index = index;
     return JSON.stringify(c);
   }
 
-  static toggleCollapse(node: string): string {
-    const c: CollapseCmd = new CollapseCmd();
+  static setCollapsed(node: string, collapsed: boolean): string {
+    const c: SetCollapsedCmd = new SetCollapsedCmd();
     c.node = node;
+    c.collapsed = collapsed;
     return JSON.stringify(c);
+  }
+
+  static toggleCollapsed(node: string): string {
+    return JSON.stringify(new NodeCmd('toggle_collapsed', node));
   }
 
   static deleteNode(node: string): string {
-    return JSON.stringify(new NodeCmd('map.deleteNode', node));
+    return JSON.stringify(new NodeCmd('delete_node', node));
   }
 
-  static focusNode(node: string): string {
-    return JSON.stringify(new NodeCmd('map.focus', node));
+  static select(node: string): string {
+    return JSON.stringify(new NodeCmd('select', node));
   }
 
-  static select(nodes: string[]): string {
-    const c: SelectCmd = new SelectCmd();
-    c.nodes = nodes;
+  static fit(width: number, height: number): string {
+    const c: FitCmd = new FitCmd();
+    c.width = width;
+    c.height = height;
     return JSON.stringify(c);
   }
 
-  /** ArkUI KeyCode → W3C KeyboardEvent.key（协议 2.4）；不认识的键返回空串（不下发） */
+  /** 引擎返回 {"ok":false,...} 时为 false；空串（桥接层出错）也算失败 */
+  static ok(result: string): boolean {
+    return result.indexOf('"ok":true') >= 0 || result.indexOf('"ok": true') >= 0;
+  }
+
+  /** ArkUI KeyCode → W3C KeyboardEvent.key（协议 2.2）；不认识的键返回空串（不下发） */
   static keyName(code: number, shift: boolean): string {
     if (code >= KeyCode.KEYCODE_A && code <= KeyCode.KEYCODE_Z) {
       const ch: string = String.fromCharCode(97 + code - KeyCode.KEYCODE_A);

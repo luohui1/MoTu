@@ -6,7 +6,7 @@
  *   responseRegion（扩大触控热区到 44）：https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-universal-attributes-touch-target
  */
 import { Colors, Radius } from './Tokens';
-import { LucideIcon } from './LucideIcon';
+import { MotuIcon } from './MotuIcon';
 
 export enum ButtonKind {
   Primary = 0,
@@ -23,19 +23,19 @@ export enum ButtonSize {
 export struct MButton {
   @Prop label: string = '';
   @Prop kind: ButtonKind = ButtonKind.Primary;
-  @Prop size: ButtonSize = ButtonSize.Normal;
+  @Prop btnSize: ButtonSize = ButtonSize.Normal;
   /** 可选前置图标（Lucide 名） */
   @Prop icon: string = '';
-  @Prop enabled: boolean = true;
+  @Prop isEnabled: boolean = true;
   onTap: () => void = () => {
   };
 
-  private height(): number {
-    return this.size === ButtonSize.Large ? 44 : 34;
+  private btnHeight(): number {
+    return this.btnSize === ButtonSize.Large ? 44 : 34;
   }
 
-  private radius(): number {
-    return this.size === ButtonSize.Large ? Radius.md : Radius.sm;
+  private btnRadius(): number {
+    return this.btnSize === ButtonSize.Large ? Radius.md : Radius.sm;
   }
 
   private textColor(): ResourceColor {
@@ -53,16 +53,16 @@ export struct MButton {
   inner() {
     Row({ space: 6 }) {
       if (this.icon.length > 0) {
-        LucideIcon({ name: this.icon, size: 18, color: this.textColor() })
+        MotuIcon({ name: this.icon, iconSize: 18, color: this.textColor() })
       }
       Text(this.label)
-        .fontSize(this.size === ButtonSize.Large ? 15 : 13)
+        .fontSize(this.btnSize === ButtonSize.Large ? 15 : 13)
         .fontWeight(FontWeight.Medium)
         .fontColor(this.textColor())
         .maxLines(1)
     }
-    .height(this.height())
-    .padding({ left: this.size === ButtonSize.Large ? 20 : 14, right: this.size === ButtonSize.Large ? 20 : 14 })
+    .height(this.btnHeight())
+    .padding({ left: this.btnSize === ButtonSize.Large ? 20 : 14, right: this.btnSize === ButtonSize.Large ? 20 : 14 })
     .justifyContent(FlexAlign.Center)
   }
 
@@ -71,35 +71,35 @@ export struct MButton {
       Row() {
         this.inner()
       }
-      .borderRadius(this.radius())
+      .borderRadius(this.btnRadius())
       .linearGradient({ angle: 135, colors: [[Colors.accent, 0], [Colors.accent2, 1]] })
       .shadow({ radius: 7, color: Colors.accentGlow, offsetX: 0, offsetY: 4 })
-      .opacity(this.enabled ? 1 : 0.5)
+      .opacity(this.isEnabled ? 1 : 0.5)
       .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-      .enabled(this.enabled)
+      .enabled(this.isEnabled)
       .onClick(() => this.onTap())
     } else if (this.kind === ButtonKind.Secondary) {
       Row() {
         this.inner()
       }
-      .borderRadius(this.radius())
+      .borderRadius(this.btnRadius())
       .backgroundColor(Colors.glassFillStrong)
       .backgroundEffect({ radius: 12, saturation: 1.4 })
-      .border({ width: 1, color: Colors.glassStrokeIn, radius: this.radius() })
-      .outline({ width: 0.5, color: Colors.glassStrokeOut, radius: this.radius() })
+      .border({ width: 1, color: Colors.glassStrokeIn, radius: this.btnRadius() })
+      .outline({ width: 0.5, color: Colors.glassStrokeOut, radius: this.btnRadius() })
       .shadow({ radius: 4, color: Colors.shadowGlass, offsetX: 0, offsetY: 2 })
-      .opacity(this.enabled ? 1 : 0.5)
+      .opacity(this.isEnabled ? 1 : 0.5)
       .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-      .enabled(this.enabled)
+      .enabled(this.isEnabled)
       .onClick(() => this.onTap())
     } else {
       Row() {
         this.inner()
       }
-      .borderRadius(this.radius())
-      .opacity(this.enabled ? 1 : 0.5)
+      .borderRadius(this.btnRadius())
+      .opacity(this.isEnabled ? 1 : 0.5)
       .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.97 })
-      .enabled(this.enabled)
+      .enabled(this.isEnabled)
       .onClick(() => this.onTap())
     }
   }
@@ -118,7 +118,7 @@ export struct IconButton {
   @Prop touch: boolean = true;
   /** 次级按钮外观（玻璃底 + 描边），用于独立摆放的"⋯"之类 */
   @Prop glassy: boolean = false;
-  @Prop enabled: boolean = true;
+  @Prop isEnabled: boolean = true;
   onTap: () => void = () => {
   };
 
@@ -138,9 +138,9 @@ export struct IconButton {
 
   build() {
     Stack() {
-      LucideIcon({
+      MotuIcon({
         name: this.icon,
-        size: this.iconSize,
+        iconSize: this.iconSize,
         color: this.selected ? Colors.accent : Colors.textSecondary
       })
     }
@@ -155,8 +155,8 @@ export struct IconButton {
       width: this.visualSize + this.hitInset() * 2,
       height: this.visualSize + this.hitInset() * 2
     })
-    .opacity(this.enabled ? 1 : 0.4)
-    .enabled(this.enabled)
+    .opacity(this.isEnabled ? 1 : 0.4)
+    .enabled(this.isEnabled)
     .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.94 })
     .onClick(() => this.onTap())
   }

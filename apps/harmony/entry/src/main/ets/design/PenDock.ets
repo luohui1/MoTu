@@ -9,7 +9,7 @@
  *   LongPressGesture：https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-basic-gestures-longpressgesture
  */
 import { GlassPanel } from './GlassPanel';
-import { LucideIcon } from './LucideIcon';
+import { MotuIcon } from './MotuIcon';
 import { Colors, GlassLevel, Motion, Radius } from './Tokens';
 
 /** 笔刷种类（与命令协议 tool.set 的 brush 字段一致） */
@@ -96,9 +96,9 @@ export struct PenDock {
 
           // 套索
           Stack() {
-            LucideIcon({
-              name: 'lasso',
-              size: 22,
+            MotuIcon({
+              name: 'lasso-dashed',
+              iconSize: 22,
               color: this.selectedTool === TOOL_LASSO ? Colors.accent : Colors.textSecondary
             })
           }

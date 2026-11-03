@@ -88,7 +88,7 @@ export class NoteKinds {
       case NoteKind.Rich:
         return 'notebook-pen';
       case NoteKind.Ink:
-        return 'signature';
+        return 'pen-tool';
       case NoteKind.Canvas:
         return 'shapes';
       case NoteKind.StudySet:

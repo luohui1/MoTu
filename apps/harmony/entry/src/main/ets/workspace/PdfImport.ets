@@ -70,7 +70,7 @@ export class PdfImport {
   /** 打开学习集前调用：激活持久化授权；失败时若有沙盒副本则改用副本 */
   async activate(doc: DocRef): Promise<boolean> {
     if (!doc.persisted) {
-      return doc.localCopy.length > 0 && fs.accessSync(doc.localCopy);
+      return PdfImport.exists(doc.localCopy);
     }
     const policy: fileShare.PolicyInfo = { uri: doc.uri, operationMode: fileShare.OperationMode.READ_MODE };
     try {
@@ -79,7 +79,18 @@ export class PdfImport {
     } catch (e) {
       const err: BusinessError = e as BusinessError;
       Log.w(`activatePermission 失败 ${err.code} ${err.message}`);
-      return doc.localCopy.length > 0 && fs.accessSync(doc.localCopy);
+      return PdfImport.exists(doc.localCopy);
+    }
+  }
+
+  private static exists(path: string): boolean {
+    if (path.length === 0) {
+      return false;
+    }
+    try {
+      return fs.accessSync(path);
+    } catch (e) {
+      return false;
     }
   }
 
@@ -136,7 +147,11 @@ export class PdfImport {
       return '';
     } finally {
       if (src !== undefined) {
-        fs.closeSync(src);
+        try {
+          fs.closeSync(src);
+        } catch (e) {
+          Log.w('closeSync 失败');
+        }
       }
     }
   }

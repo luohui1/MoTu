@@ -8,7 +8,7 @@ import { AppActions } from '../model/AppActions';
 import { AppModel, PhoneTab } from '../model/AppModel';
 import { GlassPanel } from '../design/GlassPanel';
 import { IconButton } from '../design/Buttons';
-import { LucideIcon } from '../design/LucideIcon';
+import { MotuIcon } from '../design/MotuIcon';
 import { Colors, GlassLevel, GlassSwitch, Radius } from '../design/Tokens';
 import { ContentArea } from './ContentArea';
 import { NoteList } from './NoteList';
@@ -30,7 +30,7 @@ class TabDef {
 const TABS: TabDef[] = [
   new TabDef(PhoneTab.Docs, '文档', 'file-text'),
   new TabDef(PhoneTab.Maps, '导图', 'network'),
-  new TabDef(PhoneTab.Review, '复习', 'repeat-2'),
+  new TabDef(PhoneTab.Review, '复习', 'repeat'),
   new TabDef(PhoneTab.Me, '我的', 'user')
 ];
 
@@ -53,8 +53,7 @@ export struct PhoneLayout {
       Column() {
         GlassPanel({ level: GlassLevel.L2, radius: Radius.pill, fillParent: true }) {
           Row({ space: 4 }) {
-            IconButton({ icon: 'chevron-right', onTap: () => this.actions?.closeNote() })
-              .rotate({ angle: 180 })
+            IconButton({ icon: 'chevron-left', onTap: () => this.actions?.closeNote() })
             Text(this.title())
               .fontSize(15)
               .fontWeight(FontWeight.Medium)
@@ -125,7 +124,7 @@ export struct PhoneLayout {
     Column({ space: 12 }) {
       this.header('复习')
       Column({ space: 8 }) {
-        LucideIcon({ name: 'calendar-check', size: 40, color: Colors.accent })
+        MotuIcon({ name: 'calendar-days', iconSize: 40, color: Colors.accent })
         Text('今日复习')
           .fontSize(17)
           .fontWeight(FontWeight.Medium)
@@ -148,9 +147,9 @@ export struct PhoneLayout {
   @Builder
   meRow(icon: string, label: string, onTap: () => void) {
     Row({ space: 12 }) {
-      LucideIcon({ name: icon, size: 20 })
+      MotuIcon({ name: icon, iconSize: 20 })
       Text(label).fontSize(15).fontColor(Colors.textPrimary).layoutWeight(1)
-      LucideIcon({ name: 'chevron-right', size: 16, color: Colors.textTertiary })
+      MotuIcon({ name: 'chevron-right', iconSize: 16, color: Colors.textTertiary })
     }
     .width('100%')
     .height(52)
@@ -164,7 +163,7 @@ export struct PhoneLayout {
       this.header('我的')
       Column() {
         Row({ space: 12 }) {
-          LucideIcon({ name: 'sparkles', size: 20 })
+          MotuIcon({ name: 'sparkles', iconSize: 20 })
           Text('玻璃模糊').fontSize(15).fontColor(Colors.textPrimary).layoutWeight(1)
           Toggle({ type: ToggleType.Switch, isOn: this.blurEnabled })
             .selectedColor(Colors.accent)
@@ -193,7 +192,7 @@ export struct PhoneLayout {
       Row() {
         ForEach(TABS, (t: TabDef) => {
           Column({ space: 2 }) {
-            LucideIcon({ name: t.icon, size: 22, color: this.model.phoneTab === t.tab ? Colors.accent : Colors.textTertiary })
+            MotuIcon({ name: t.icon, iconSize: 22, color: this.model.phoneTab === t.tab ? Colors.accent : Colors.textTertiary })
             Text(t.label)
               .fontSize(10)
               .fontColor(this.model.phoneTab === t.tab ? Colors.accent : Colors.textTertiary)

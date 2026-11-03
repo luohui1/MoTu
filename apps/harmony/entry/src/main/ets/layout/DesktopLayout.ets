@@ -45,7 +45,7 @@ export struct DesktopLayout {
   }
 
   @Builder
-  toolbar() {
+  toolbarBuilder() {
     Row({ space: 2 }) {
       Text(this.title())
         .fontSize(14)
@@ -58,9 +58,9 @@ export struct DesktopLayout {
       IconButton({ icon: 'search', touch: false, visualSize: 28, iconSize: 18,
         onTap: () => this.actions?.showToast('搜索：下一版接入（FTS5 在引擎）') })
       IconButton({ icon: 'undo-2', touch: false, visualSize: 28, iconSize: 18,
-        enabled: this.model.openedId.length > 0, onTap: () => this.actions?.undo() })
+        isEnabled: this.model.openedId.length > 0, onTap: () => this.actions?.undo() })
       IconButton({ icon: 'redo-2', touch: false, visualSize: 28, iconSize: 18,
-        enabled: this.model.openedId.length > 0, onTap: () => this.actions?.redo() })
+        isEnabled: this.model.openedId.length > 0, onTap: () => this.actions?.redo() })
       Blank()
       if (this.model.openedId.length > 0) {
         SegmentedControl({
@@ -88,7 +88,7 @@ export struct DesktopLayout {
   rail() {
     Column({ space: 6 }) {
       IconButton({ icon: 'library', touch: false, selected: this.listVisible(), onTap: () => this.toggleList() })
-      IconButton({ icon: 'history', touch: false, selected: this.model.viewMode === ViewMode.Review,
+      IconButton({ icon: 'rotate-ccw', touch: false, selected: this.model.viewMode === ViewMode.Review,
         onTap: () => this.actions?.setView(ViewMode.Review) })
       IconButton({ icon: 'search', touch: false,
         onTap: () => this.actions?.showToast('搜索：下一版接入') })
@@ -136,7 +136,7 @@ export struct DesktopLayout {
 
   build() {
     Column() {
-      this.toolbar()
+      this.toolbarBuilder()
       Row() {
         this.rail()
         if (this.listVisible()) {

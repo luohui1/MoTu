@@ -25,8 +25,12 @@ export class Workspace {
 
   ensure(): void {
     for (const d of [this.root, this.notesDir, this.docsDir]) {
-      if (!fs.accessSync(d)) {
-        fs.mkdirSync(d, true);
+      try {
+        if (!fs.accessSync(d)) {
+          fs.mkdirSync(d, true);
+        }
+      } catch (e) {
+        Log.e(`创建目录 ${d} 失败 ${JSON.stringify(e)}`);
       }
     }
   }
@@ -104,17 +108,28 @@ export class Workspace {
     return m;
   }
 
-  write(meta: NoteMeta): void {
+  /** 写 meta.json；失败返回 false（调用方提示用户） */
+  write(meta: NoteMeta): boolean {
     const dir: string = this.noteDir(meta.id);
-    if (!fs.accessSync(dir)) {
-      fs.mkdirSync(dir, true);
-    }
-    const file: fs.File = fs.openSync(`${dir}/meta.json`,
-      fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
+    let file: fs.File | undefined = undefined;
     try {
+      if (!fs.accessSync(dir)) {
+        fs.mkdirSync(dir, true);
+      }
+      file = fs.openSync(`${dir}/meta.json`, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
       fs.writeSync(file.fd, JSON.stringify(meta, null, 2));
+      return true;
+    } catch (e) {
+      Log.e(`写 ${dir}/meta.json 失败 ${JSON.stringify(e)}`);
+      return false;
     } finally {
-      fs.closeSync(file);
+      if (file !== undefined) {
+        try {
+          fs.closeSync(file);
+        } catch (e) {
+          Log.w('closeSync 失败');
+        }
+      }
     }
   }
 
@@ -139,8 +154,12 @@ export class Workspace {
 
   remove(id: string): void {
     const dir: string = this.noteDir(id);
-    if (fs.accessSync(dir)) {
-      fs.rmdirSync(dir);
+    try {
+      if (fs.accessSync(dir)) {
+        fs.rmdirSync(dir);
+      }
+    } catch (e) {
+      Log.e(`删除 ${dir} 失败 ${JSON.stringify(e)}`);
     }
   }
 }

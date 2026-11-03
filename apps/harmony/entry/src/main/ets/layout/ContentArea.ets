@@ -6,7 +6,7 @@
 import { AppActions } from '../model/AppActions';
 import { AppModel, ViewMode } from '../model/AppModel';
 import { ButtonKind, ButtonSize, MButton } from '../design/Buttons';
-import { LucideIcon } from '../design/LucideIcon';
+import { MotuIcon } from '../design/MotuIcon';
 import { Colors, Radius } from '../design/Tokens';
 import { NoteKind, NoteMeta } from '../workspace/NoteMeta';
 import { SplitPane } from './SplitPane';
@@ -24,7 +24,7 @@ export struct ContentArea {
   @Builder
   emptyState() {
     Column({ space: 16 }) {
-      LucideIcon({ name: 'network', size: 56, color: Colors.textTertiary, strokeWidth: 1.2 })
+      MotuIcon({ name: 'network', iconSize: 56, color: Colors.textTertiary, strokeWidth: 1.2 })
       Text('打开或新建一篇笔记')
         .fontSize(20)
         .fontWeight(FontWeight.Medium)
@@ -37,14 +37,14 @@ export struct ContentArea {
           label: '新建',
           icon: 'plus',
           kind: ButtonKind.Primary,
-          size: ButtonSize.Large,
+          btnSize: ButtonSize.Large,
           onTap: () => this.actions?.startNew()
         })
         MButton({
           label: '导入 PDF',
           icon: 'book-open',
           kind: ButtonKind.Secondary,
-          size: ButtonSize.Large,
+          btnSize: ButtonSize.Large,
           onTap: () => this.actions?.importPdf()
         })
       }

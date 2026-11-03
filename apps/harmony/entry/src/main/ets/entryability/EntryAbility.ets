@@ -27,13 +27,17 @@ export default class EntryAbility extends UIAbility {
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     Log.i(`EntryAbility onCreate reason=${launchParam.launchReason}`);
     // 跟随系统深浅色（设计规范 6：深浅色"跟随系统 + 手动"，手动切换在设置页里调用 setColorMode）
-    this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
+    try {
+      this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
+    } catch (e) {
+      Log.w(`setColorMode 失败 ${(e as BusinessError).message}`);
+    }
     this.initStorage();
     this.handleWant(want);
     if (launchParam.launchReason === AbilityConstant.LaunchReason.CONTINUATION) {
       this.restoreFromContinuation(want);
       // 触发页面栈恢复：必须在 onCreate 内同步调用
-      this.context.restoreWindowStage(this.storage);
+      this.restoreWindowStage();
     }
   }
 
@@ -42,7 +46,15 @@ export default class EntryAbility extends UIAbility {
     this.handleWant(want);
     if (launchParam.launchReason === AbilityConstant.LaunchReason.CONTINUATION) {
       this.restoreFromContinuation(want);
+      this.restoreWindowStage();
+    }
+  }
+
+  private restoreWindowStage(): void {
+    try {
       this.context.restoreWindowStage(this.storage);
+    } catch (e) {
+      Log.e(`restoreWindowStage 失败 ${(e as BusinessError).message}`);
     }
   }
 

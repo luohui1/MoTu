@@ -7,7 +7,7 @@
  * 依据：
  *   LocalStorage 页面共享：https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/arkts-localstorage
  *     EntryAbility 用 windowStage.loadContent('pages/Index', storage) 传入窗口级 LocalStorage，
- *     这里用 LocalStorage.getShared() 取到同一实例（API 18 起推荐 UIContext.getSharedLocalStorage，API 12 仍用 getShared）。
+ *     页面 @Entry({ useSharedStorage: true })（API 12）绑定它，代码里用 UIContext.getSharedLocalStorage()（API 12）取同一实例。
  *   @Provide/@Consume：https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/arkts-provide-and-consume
  *   @Watch：https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/arkts-watch
  *   @Preview：https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/ide-previewer-arkts
@@ -25,9 +25,7 @@ import { ContinuationState } from '../system/Continuation';
 import { StoreKeys } from '../common/WantKeys';
 import { Colors } from '../design/Tokens';
 
-const storage: LocalStorage = LocalStorage.getShared();
-
-@Entry(storage)
+@Entry({ useSharedStorage: true })
 @Preview({ title: 'MatePad 横屏 · 平板主布局', deviceType: 'tablet' })
 @Component
 struct Index {
@@ -40,9 +38,10 @@ struct Index {
   private controller?: AppController;
 
   aboutToAppear(): void {
-    const ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
-    // Previewer 下 LocalStorage.getShared() 可能为空对象，传一个新的兜底
-    const st: LocalStorage = storage !== undefined ? storage : new LocalStorage();
+    const ctx: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    // Previewer 下没有 EntryAbility 传入的 LocalStorage，兜底新建一个
+    const shared: LocalStorage | undefined = this.getUIContext().getSharedLocalStorage();
+    const st: LocalStorage = shared !== undefined ? shared : new LocalStorage();
     this.controller = new AppController(this.model, this.getUIContext(), ctx, st);
     this.onSafeArea();
     this.controller.reloadNotes();

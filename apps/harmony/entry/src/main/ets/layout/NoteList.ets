@@ -8,7 +8,7 @@
 import { AppActions } from '../model/AppActions';
 import { AppModel } from '../model/AppModel';
 import { formatTime, NoteKind, NoteKinds, NoteMeta } from '../workspace/NoteMeta';
-import { LucideIcon } from '../design/LucideIcon';
+import { MotuIcon } from '../design/MotuIcon';
 import { Colors, Dims } from '../design/Tokens';
 
 @Component
@@ -77,9 +77,9 @@ export struct NoteList {
         ForEach(this.visible(), (n: NoteMeta) => {
           ListItem() {
             Row({ space: 10 }) {
-              LucideIcon({
+              MotuIcon({
                 name: NoteKinds.icon(n.kind),
-                size: 18,
+                iconSize: 18,
                 color: this.isActive(n) ? Colors.accent : Colors.textSecondary
               })
               Column({ space: 2 }) {
