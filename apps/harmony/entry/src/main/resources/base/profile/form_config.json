@@ -1,0 +1,28 @@
+{
+  "forms": [
+    {
+      "name": "review_today",
+      "displayName": "$string:review_card_title",
+      "description": "$string:ReviewFormAbility_desc",
+      "src": "./ets/widget/pages/ReviewCard.ets",
+      "uiSyntax": "arkts",
+      "window": {
+        "designWidth": 720,
+        "autoDesignWidth": true
+      },
+      "colorMode": "auto",
+      "isDefault": true,
+      "updateEnabled": true,
+      "scheduledUpdateTime": "07:00",
+      "updateDuration": 0,
+      "defaultDimension": "2*2",
+      "supportDimensions": [
+        "2*2",
+        "2*4"
+      ],
+      "formConfigAbility": "ability://EntryAbility",
+      "isDynamic": true,
+      "metadata": []
+    }
+  ]
+}

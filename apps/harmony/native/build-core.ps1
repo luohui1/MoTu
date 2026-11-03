@@ -1,6 +1,6 @@
 # 交叉编译 Rust 引擎并拷入 HAP 工程
 # 需 PowerShell 7（pwsh）：脚本为 UTF-8 无 BOM，Windows PowerShell 5.1 会按 ANSI 读取导致中文乱码
-# 用法（仓库根目录）：powershell -File apps\harmony\native\build-core.ps1 -Crate motu-ffi
+# 用法（仓库根目录）：pwsh -File apps\harmony\native\build-core.ps1 -Crate motu-ffi
 # 前提：已按 native/README.md 配好 rustup 目标、OHOS_NDK_HOME 与 .cargo/config.toml
 param(
   [string]$Crate = 'motu-ffi',

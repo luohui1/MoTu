@@ -1,0 +1,6 @@
+{
+  "name": "libmotu_native.so",
+  "types": "./Index.d.ts",
+  "version": "0.1.0",
+  "description": "墨图内容引擎 NAPI 桥（C++，静态链接 Rust 引擎或 C++ 桩）"
+}

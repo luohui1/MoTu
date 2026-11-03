@@ -1,0 +1,13 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "墨图：PDF 摘录、思维导图与笔记联动的学习工具" },
+    { "name": "EntryAbility_desc", "value": "墨图主窗口" },
+    { "name": "EntryAbility_label", "value": "墨图" },
+    { "name": "ReviewFormAbility_label", "value": "今日复习" },
+    { "name": "ReviewFormAbility_desc", "value": "显示今天待复习的卡片数" },
+    { "name": "reason_file_persist", "value": "用于记住你导入的 PDF，下次打开学习集时无需重新选择文件" },
+    { "name": "reason_distributed", "value": "用于在平板、电脑、手机之间接续正在阅读的学习集" },
+    { "name": "review_card_title", "value": "今日复习" },
+    { "name": "review_card_empty", "value": "今天没有待复习的卡片" }
+  ]
+}

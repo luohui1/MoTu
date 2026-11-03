@@ -89,7 +89,7 @@ cargo build --release --target aarch64-unknown-linux-ohos -p motu-ffi
 cargo rustc --release --target aarch64-unknown-linux-ohos -p motu-ffi -- --print native-static-libs
 cd ..
 # 拷到 HAP 工程（脚本做同样的事，并检查 C 头文件）
-powershell -File apps\harmony\native\build-core.ps1 -Crate motu-ffi
+pwsh -File apps\harmony\native\build-core.ps1 -Crate motu-ffi
 ```
 
 拷贝位置（已在 `.gitignore`，不进仓）：

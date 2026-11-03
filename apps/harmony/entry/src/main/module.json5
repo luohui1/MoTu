@@ -1,0 +1,114 @@
+// entry 模块配置
+// 依据：
+//   module.json5 字段：https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/module-configuration-file
+//   launchType specified + AbilityStage.onAcceptWant（多实例 / 多窗口）：
+//     https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/uiability-launch-type
+//   声明可打开的文件类型（linkFeature FileOpen）：
+//     https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/file-processing-apps-startup
+//   跨设备接续 continuable：https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/app-continuation
+//   服务卡片 extensionAbilities type form：https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/arkts-ui-widget-configuration
+{
+  "module": {
+    "name": "entry",
+    "type": "entry",
+    "description": "$string:module_desc",
+    // AbilityStage：onAcceptWant 决定 specified 模式下复用哪个窗口（每个学习集一个窗口）
+    "srcEntry": "./ets/abilitystage/MotuAbilityStage.ets",
+    "mainElement": "EntryAbility",
+    "deviceTypes": [
+      "phone",
+      "tablet",
+      "2in1"
+    ],
+    "deliveryWithInstall": true,
+    "installationFree": false,
+    "pages": "$profile:main_pages",
+    "abilities": [
+      {
+        "name": "EntryAbility",
+        "srcEntry": "./ets/entryability/EntryAbility.ets",
+        "description": "$string:EntryAbility_desc",
+        "icon": "$media:layered_image",
+        "label": "$string:EntryAbility_label",
+        "startWindowIcon": "$media:startIcon",
+        "startWindowBackground": "$color:start_window_background",
+        "exported": true,
+        // 多实例：同一学习集 / 笔记复用窗口，不同的开新窗口（鸿蒙电脑多窗口）
+        "launchType": "specified",
+        // 跨设备接续（平板 ↔ 鸿蒙电脑 ↔ 手机）
+        "continuable": true,
+        // 窗口可自由缩放、分屏、悬浮窗
+        "supportWindowMode": [
+          "fullscreen",
+          "split",
+          "floating"
+        ],
+        "minWindowWidth": 360,
+        "minWindowHeight": 480,
+        "skills": [
+          {
+            "entities": [
+              "entity.system.home"
+            ],
+            "actions": [
+              "action.system.home"
+            ]
+          },
+          {
+            // 文件管理器 / 浏览器下载 "用其他应用打开" PDF
+            "actions": [
+              "ohos.want.action.viewData"
+            ],
+            "uris": [
+              {
+                "scheme": "file",
+                "type": "com.adobe.pdf",
+                "linkFeature": "FileOpen"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "extensionAbilities": [
+      {
+        "name": "ReviewFormAbility",
+        "srcEntry": "./ets/entryformability/ReviewFormAbility.ets",
+        "label": "$string:ReviewFormAbility_label",
+        "description": "$string:ReviewFormAbility_desc",
+        "type": "form",
+        "metadata": [
+          {
+            "name": "ohos.extension.form",
+            "resource": "$profile:form_config"
+          }
+        ]
+      }
+    ],
+    "requestPermissions": [
+      {
+        // 外部 PDF 持久化授权（fileShare.persistPermission）。
+        // 未核实：部分设备类型调用会返回 801（不支持），代码里已回退为"拷贝进沙盒"。
+        "name": "ohos.permission.FILE_ACCESS_PERSIST",
+        "reason": "$string:reason_file_persist",
+        "usedScene": {
+          "abilities": [
+            "EntryAbility"
+          ],
+          "when": "inuse"
+        }
+      },
+      {
+        // 跨设备接续 / 分布式数据（API 11 及以前需要用户授权；API 12+ 接续本身不强制，保留以便后续分布式对象同步）
+        "name": "ohos.permission.DISTRIBUTED_DATASYNC",
+        "reason": "$string:reason_distributed",
+        "usedScene": {
+          "abilities": [
+            "EntryAbility"
+          ],
+          "when": "inuse"
+        }
+      }
+    ]
+  }
+}
