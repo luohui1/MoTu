@@ -17,7 +17,7 @@ project(motu_native CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-option(MOTU_ENABLE_EGL "编译 EGL/GLES3 渲染路径（PoC #1）" OFF)
+option(MOTU_ENABLE_EGL "编译 EGL/GLES3 上下文示例（PoC #1，render/egl_context）" ON)
 option(MOTU_SURFACE_RGBA "Surface 使用 RGBA_8888" OFF)
 set(MOTU_CORE_EXTRA_LIBS "" CACHE STRING "Rust 静态库额外依赖")
 
@@ -33,6 +33,8 @@ set(MOTU_SOURCES
   bridge/input_compat.cpp
   render/surface_renderer.cpp
   render/egl_context.cpp
+  view/gl_renderer.cpp
+  view/native_view.cpp
 )
 
 if(EXISTS ${MOTU_CORE_LIB})
@@ -49,11 +51,16 @@ target_include_directories(motu_native PRIVATE ${MOTU_ROOT})
 target_compile_definitions(motu_native PRIVATE MOTU_USE_RUST_CORE=${MOTU_USE_RUST_CORE})
 target_compile_options(motu_native PRIVATE -Wall -Wno-unused-parameter)
 
+# 视图：原生 XComponent 触摸（libace_ndk）、VSync、GLES3（GPU 渲染路径常开，失败时运行期回退 CPU 路径）
 target_link_libraries(motu_native PUBLIC
   libace_napi.z.so
+  libace_ndk.z.so
   libhilog_ndk.z.so
   libnative_window.so
+  libnative_vsync.so
   libnative_drawing.so
+  libEGL.so
+  libGLESv3.so
 )
 
 if(MOTU_USE_RUST_CORE)
@@ -68,7 +75,6 @@ endif()
 
 if(MOTU_ENABLE_EGL)
   target_compile_definitions(motu_native PRIVATE MOTU_ENABLE_EGL=1)
-  target_link_libraries(motu_native PUBLIC libEGL.so libGLESv3.so)
 endif()
 
 if(MOTU_SURFACE_RGBA)

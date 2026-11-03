@@ -23,6 +23,8 @@ public:
 
     /** surfaceId 为 XComponentController.getXComponentSurfaceId() 返回的十进制字符串 */
     bool attach(const std::string &surfaceId, uint32_t width, uint32_t height, float scale);
+    /** 直接用 XComponent 回调给的窗口（不归本类所有，detach 时不销毁） */
+    bool attachWindow(OHNativeWindow *window, uint32_t width, uint32_t height, float scale);
     void resize(uint32_t width, uint32_t height, float scale);
     void detach();
     bool attached() const { return window_ != nullptr; }
@@ -36,6 +38,7 @@ public:
 
 private:
     OHNativeWindow *window_ = nullptr;
+    bool ownsWindow_ = true;
     uint32_t width_ = 0;
     uint32_t height_ = 0;
     float scale_ = 1;

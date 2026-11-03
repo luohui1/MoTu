@@ -34,15 +34,23 @@ export const getStateJson: (handle: number) => string;
 /** 最近一次错误；无错误为空串 */
 export const lastError: (handle: number) => string;
 
-/** 绑定 XComponent 的 Surface（surfaceId 来自 XComponentController.getXComponentSurfaceId()） */
-export const attachSurface: (handle: number, surfaceId: string, widthPx: number, heightPx: number,
-  scale: number) => number;
+/**
+ * 把引擎接到 XComponent（XComponent({ id: viewId, type: SURFACE, libraryname: 'motu_native' })）。
+ * 之后触摸在 C 层处理、GPU 线程出帧、引擎调用在工作线程排队执行。scale = vp2px(1)。
+ */
+export const bindView: (handle: number, viewId: string, scale: number) => number;
 
-/** Surface 尺寸变化（物理像素） */
-export const resize: (handle: number, widthPx: number, heightPx: number, scale: number) => void;
+/** 解除视图绑定并释放回调（EngineView 销毁时） */
+export const unbindView: (viewId: string) => void;
 
-/** 解除 Surface 绑定（onSurfaceDestroyed 时调用） */
-export const detachSurface: (handle: number) => void;
+/** 原生层事件回调：{"event":"writing","on":bool} / {"event":"edit","node":id} / {"event":"state"} / {"event":"render","gpu":bool} */
+export const setViewListener: (viewId: string, cb: (json: string) => void) => number;
+
+/** 节点位置：{"id","title","rect":[x,y,w,h]}（vp，相对视图），找不到为空串 */
+export const nodeRect: (handle: number, nodeId: string) => string;
+
+/** 渲染统计：{"gpu","fps","frameAvgMs","frameMaxMs","inputLatencyAvgMs","inputLatencyMaxMs","uploadMaxMs","frames"} */
+export const renderStats: (viewId: string) => string;
 
 /** 立即重绘一帧（apply 系列调用后会自动重绘，一般不需要） */
 export const requestRender: (handle: number) => void;

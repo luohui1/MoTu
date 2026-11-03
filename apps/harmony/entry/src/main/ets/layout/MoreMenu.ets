@@ -36,6 +36,10 @@ export function moreMenu(model: AppModel, actions: AppActions | undefined) {
         const on: boolean = AppStorage.get<boolean>(GlassSwitch.KEY_BLUR) !== false;
         AppStorage.setOrCreate<boolean>(GlassSwitch.KEY_BLUR, !on);
       })
+    MenuItem({ content: model.showStats ? '隐藏帧率' : '显示帧率（实测）' })
+      .onClick(() => {
+        model.showStats = !model.showStats;
+      })
     MenuItem({ content: model.inkBackend === 'penkit' ? '手写：改回墨图引擎' : '手写：改用系统 Pen Kit（降级）' })
       .onClick(() => {
         model.inkBackend = model.inkBackend === 'penkit' ? 'engine' : 'penkit';

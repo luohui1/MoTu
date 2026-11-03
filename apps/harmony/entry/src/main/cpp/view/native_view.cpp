@@ -1,0 +1,792 @@
+// 见 native_view.h。
+// 依据（函数与结构体已对照 DevEco 6.0.1 SDK ace/xcomponent/native_interface_xcomponent.h 核对）：
+//   OH_NativeXComponent_RegisterCallback / GetTouchEvent / GetTouchPointToolType / GetTouchPointTiltX,Y /
+//   GetHistoricalPoints / GetXComponentSize：
+//     https://developer.huawei.com/consumer/cn/doc/harmonyos-references/capi-native-interface-xcomponent-h
+#include "view/native_view.h"
+
+#include <ace/xcomponent/native_interface_xcomponent.h>
+
+#include <cmath>
+#include <cstdio>
+
+#include "common/log.h"
+#include "common/mini_json.h"
+
+namespace motu {
+
+namespace {
+
+std::mutex g_viewsMu;
+std::map<std::string, std::shared_ptr<NativeView>> g_views;
+std::map<OH_NativeXComponent *, std::string> g_componentIds;
+
+std::shared_ptr<NativeView> viewOf(OH_NativeXComponent *component)
+{
+    std::lock_guard<std::mutex> lk(g_viewsMu);
+    auto it = g_componentIds.find(component);
+    if (it == g_componentIds.end()) {
+        return nullptr;
+    }
+    auto v = g_views.find(it->second);
+    return v == g_views.end() ? nullptr : v->second;
+}
+
+void cbCreated(OH_NativeXComponent *c, void *w)
+{
+    if (auto v = viewOf(c)) {
+        v->onSurfaceCreated(c, w);
+    }
+}
+void cbChanged(OH_NativeXComponent *c, void *w)
+{
+    if (auto v = viewOf(c)) {
+        v->onSurfaceChanged(c, w);
+    }
+}
+void cbDestroyed(OH_NativeXComponent *c, void *)
+{
+    if (auto v = viewOf(c)) {
+        v->onSurfaceDestroyed();
+    }
+}
+void cbTouch(OH_NativeXComponent *c, void *w)
+{
+    if (auto v = viewOf(c)) {
+        v->onTouch(c, w);
+    }
+}
+
+OH_NativeXComponent_Callback g_callback = {cbCreated, cbChanged, cbDestroyed, cbTouch};
+
+void hexToPremul(const std::string &hex, float alpha, float out[4])
+{
+    unsigned r = 0x2C, g = 0x2F, b = 0x36;
+    if (hex.size() == 7 && hex[0] == '#') {
+        std::sscanf(hex.c_str() + 1, "%02x%02x%02x", &r, &g, &b);
+    }
+    out[0] = r / 255.0f * alpha;
+    out[1] = g / 255.0f * alpha;
+    out[2] = b / 255.0f * alpha;
+    out[3] = alpha;
+}
+
+}  // namespace
+
+// ---------------- 注册表 ----------------
+
+NativeView::NativeView(const std::string &id) : id_(id) {}
+
+NativeView::~NativeView()
+{
+    unbind();
+}
+
+std::shared_ptr<NativeView> NativeView::get(const std::string &id, bool create)
+{
+    std::lock_guard<std::mutex> lk(g_viewsMu);
+    auto it = g_views.find(id);
+    if (it != g_views.end()) {
+        return it->second;
+    }
+    if (!create) {
+        return nullptr;
+    }
+    auto v = std::make_shared<NativeView>(id);
+    g_views[id] = v;
+    return v;
+}
+
+void NativeView::remove(const std::string &id)
+{
+    std::shared_ptr<NativeView> v;
+    {
+        std::lock_guard<std::mutex> lk(g_viewsMu);
+        auto it = g_views.find(id);
+        if (it == g_views.end()) {
+            return;
+        }
+        v = it->second;
+        g_views.erase(it);
+    }
+    v->unbind();
+}
+
+void NativeView::registerComponent(const std::string &id, OH_NativeXComponent *component)
+{
+    {
+        std::lock_guard<std::mutex> lk(g_viewsMu);
+        g_componentIds[component] = id;
+        if (g_views.find(id) == g_views.end()) {
+            g_views[id] = std::make_shared<NativeView>(id);
+        }
+    }
+    OH_NativeXComponent_RegisterCallback(component, &g_callback);
+    LOGI("XComponent %{public}s 已注册原生回调", id.c_str());
+}
+
+// ---------------- 绑定引擎 ----------------
+
+void NativeView::bind(std::shared_ptr<EngineInstance> engine, float scale)
+{
+    engine_ = std::move(engine);
+    scale_ = scale > 0 ? scale : 1;
+    {
+        std::lock_guard<std::mutex> lk(jobMu_);
+        stopWorker_ = false;
+    }
+    if (!worker_.joinable()) {
+        worker_ = std::thread([this]() { workerLoop(); });
+    }
+    if (window_ != nullptr) {
+        startRendering();
+    }
+}
+
+void NativeView::unbind()
+{
+    stopRendering();
+    {
+        std::lock_guard<std::mutex> lk(jobMu_);
+        stopWorker_ = true;
+    }
+    jobCv_.notify_all();
+    if (worker_.joinable()) {
+        worker_.join();
+    }
+    jobs_.clear();
+    engine_.reset();
+    std::lock_guard<std::mutex> lk(emitMu_);
+    emit_ = nullptr;
+}
+
+void NativeView::setEmitter(Emit emit)
+{
+    std::lock_guard<std::mutex> lk(emitMu_);
+    emit_ = std::move(emit);
+}
+
+void NativeView::emit(const std::string &json)
+{
+    std::lock_guard<std::mutex> lk(emitMu_);
+    if (emit_) {
+        emit_(json);
+    }
+}
+
+RenderStats NativeView::stats()
+{
+    if (gpu_) {
+        return gl_.stats();
+    }
+    RenderStats s;
+    s.gpu = false;
+    return s;
+}
+
+// ---------------- Surface ----------------
+
+void NativeView::onSurfaceCreated(OH_NativeXComponent *component, void *window)
+{
+    component_ = component;
+    window_ = static_cast<OHNativeWindow *>(window);
+    OH_NativeXComponent_GetXComponentSize(component, window, &widthPx_, &heightPx_);
+    LOGI("Surface 创建 %{public}s %{public}llux%{public}llu", id_.c_str(), static_cast<unsigned long long>(widthPx_),
+         static_cast<unsigned long long>(heightPx_));
+    if (engine_) {
+        startRendering();
+    }
+}
+
+void NativeView::onSurfaceChanged(OH_NativeXComponent *component, void *window)
+{
+    uint64_t w = 0, h = 0;
+    OH_NativeXComponent_GetXComponentSize(component, window, &w, &h);
+    if (w == widthPx_ && h == heightPx_) {
+        return;
+    }
+    widthPx_ = w;
+    heightPx_ = h;
+    if (gpu_) {
+        gl_.resize(static_cast<int>(w), static_cast<int>(h));
+    } else if (cpu_.attached()) {
+        cpu_.resize(static_cast<uint32_t>(w), static_cast<uint32_t>(h), scale_);
+    }
+    enqueue({}, true, 0);
+}
+
+void NativeView::onSurfaceDestroyed()
+{
+    stopRendering();
+    window_ = nullptr;
+    component_ = nullptr;
+}
+
+void NativeView::startRendering()
+{
+    if (window_ == nullptr || widthPx_ == 0 || heightPx_ == 0) {
+        return;
+    }
+    gpu_ = gl_.start(window_, static_cast<int>(widthPx_), static_cast<int>(heightPx_));
+    if (!gpu_) {
+        LOGW("GPU 路径不可用，回退 CPU 位图路径");
+        cpu_.attachWindow(window_, static_cast<uint32_t>(widthPx_), static_cast<uint32_t>(heightPx_), scale_);
+    }
+    enqueue({}, true, 0);
+    emit(std::string("{\"event\":\"render\",\"gpu\":") + (gpu_ ? "true" : "false") + "}");
+}
+
+void NativeView::stopRendering()
+{
+    // 先让工作线程停手再拆渲染器（工作线程会调 gl_.setContent / cpu_.present）
+    {
+        std::unique_lock<std::mutex> lk(jobMu_);
+        jobCv_.wait(lk, [this]() { return !busy_; });
+        jobs_.clear();
+    }
+    gl_.stop();
+    cpu_.detach();
+    gpu_ = false;
+}
+
+// ---------------- 工作线程：串行调用引擎 + 合并重绘 ----------------
+
+void NativeView::enqueue(std::vector<std::string> &&cmds, bool render, uint64_t seq)
+{
+    {
+        std::lock_guard<std::mutex> lk(jobMu_);
+        Job j;
+        j.cmds = std::move(cmds);
+        j.render = render;
+        j.seq = seq;
+        jobs_.push_back(std::move(j));
+    }
+    jobCv_.notify_all();
+}
+
+void NativeView::workerLoop()
+{
+    while (true) {
+        std::deque<Job> batch;
+        {
+            std::unique_lock<std::mutex> lk(jobMu_);
+            jobCv_.wait(lk, [this]() { return stopWorker_ || !jobs_.empty(); });
+            if (stopWorker_) {
+                break;
+            }
+            batch.swap(jobs_);
+            busy_ = true;
+        }
+        bool render = false;
+        uint64_t seq = 0;
+        auto engine = engine_;
+        if (engine) {
+            std::lock_guard<std::mutex> lk(engine->mu);
+            for (const auto &j : batch) {
+                for (const auto &c : j.cmds) {
+                    engine->apply(c);
+                }
+                render = render || j.render;
+                seq = std::max(seq, j.seq);
+            }
+            if (seq == 0) {
+                std::lock_guard<std::mutex> vlk(vpMu_);
+                seq = nextSeq_ - 1;  // 没带序号的批次：视为包含之前全部已提交操作
+            }
+            if (render) {
+                renderContentLocked(seq);
+            }
+        }
+        {
+            std::lock_guard<std::mutex> lk(jobMu_);
+            busy_ = false;
+        }
+        jobCv_.notify_all();
+        if (render) {
+            emit("{\"event\":\"state\"}");
+        }
+    }
+}
+
+void NativeView::readStateLocked()
+{
+    Json st;
+    if (!parseJson(engine_->state(), st)) {
+        return;
+    }
+    Viewport vp;
+    vp.scale = scale_;
+    if (const Json *v = st.get("viewport")) {
+        vp.zoom = static_cast<float>(v->num("zoom", 1));
+        vp.panX = static_cast<float>(v->num("pan_x", 0));
+        vp.panY = static_cast<float>(v->num("pan_y", 0));
+    }
+    std::vector<NodeBox> boxes;
+    if (const Json *nodes = st.get("nodes")) {
+        for (const auto &n : nodes->arr) {
+            const Json *r = n.get("rect");
+            if (r == nullptr || r->arr.size() < 4) {
+                continue;
+            }
+            NodeBox b;
+            b.id = n.str("id");
+            // rect 是视图逻辑坐标，换成内容坐标缓存
+            b.x = (static_cast<float>(r->arr[0].n) - vp.panX) / vp.zoom;
+            b.y = (static_cast<float>(r->arr[1].n) - vp.panY) / vp.zoom;
+            b.w = static_cast<float>(r->arr[2].n) / vp.zoom;
+            b.h = static_cast<float>(r->arr[3].n) / vp.zoom;
+            boxes.push_back(b);
+        }
+    }
+    std::lock_guard<std::mutex> lk(vpMu_);
+    baseVp_ = vp;
+    engineZoom_ = vp.zoom;
+    nodeBoxes_.swap(boxes);
+}
+
+void NativeView::renderContentLocked(uint64_t seq)
+{
+    const uint32_t w = static_cast<uint32_t>(widthPx_), h = static_cast<uint32_t>(heightPx_);
+    if (w == 0 || h == 0) {
+        return;
+    }
+    if (!gpu_) {
+        if (cpu_.attached()) {
+            cpu_.present(engine_->engine);
+        }
+        readStateLocked();
+        return;
+    }
+    frame_.resize(static_cast<size_t>(w) * h * 4);
+    if (motu_engine_render_rgba(engine_->engine, w, h, scale_, frame_.data(), frame_.size()) != 0) {
+        return;
+    }
+    readStateLocked();
+    Viewport vp;
+    {
+        std::lock_guard<std::mutex> lk(vpMu_);
+        vp = baseVp_;
+        baseSeq_ = seq;
+        while (!vpOps_.empty() && vpOps_.front().seq <= seq) {
+            vpOps_.pop_front();
+        }
+    }
+    // 背景色取左上角像素（BGRA）
+    gl_.setClearColor(frame_[2] / 255.0f, frame_[1] / 255.0f, frame_[0] / 255.0f);
+    std::vector<uint8_t> copy(frame_);
+    gl_.setContent(std::move(copy), static_cast<int>(w), static_cast<int>(h), vp, seq);
+    refreshPrediction();
+}
+
+void NativeView::refreshPrediction()
+{
+    Viewport vp;
+    {
+        std::lock_guard<std::mutex> lk(vpMu_);
+        vp = baseVp_;
+        for (const auto &op : vpOps_) {
+            if (op.seq <= baseSeq_) {
+                continue;
+            }
+            if (op.zoom) {
+                vp.zoomAt(op.a, op.b, op.c);
+            } else {
+                vp.panBy(op.a, op.b);
+            }
+        }
+        if (pinching_) {
+            vp.zoomAt(pinchCx_, pinchCy_, pinchScale_);
+        }
+        vp.panBy(gestureDx_, gestureDy_);
+        liveVp_ = vp;
+    }
+    if (gpu_) {
+        gl_.setView(vp);
+    }
+}
+
+std::string NativeView::hitNodeCached(float x, float y)
+{
+    std::lock_guard<std::mutex> lk(vpMu_);
+    float wx = 0, wy = 0;
+    liveVp_.toContent(x * scale_, y * scale_, wx, wy);
+    for (const auto &b : nodeBoxes_) {
+        if (wx >= b.x && wx <= b.x + b.w && wy >= b.y && wy <= b.y + b.h) {
+            return b.id;
+        }
+    }
+    return "";
+}
+
+// ---------------- ArkTS 下发的命令 ----------------
+
+void NativeView::interceptTool(const std::string &json)
+{
+    Json j;
+    if (!parseJson(json, j)) {
+        return;
+    }
+    const std::string cmd = j.str("cmd");
+    if (cmd == "set_tool") {
+        tool_.tool = j.str("tool", "pen");
+    } else if (cmd == "set_brush") {
+        tool_.brush = j.str("brush", "pen");
+        tool_.colorHex = j.str("color", tool_.colorHex);
+        tool_.width = static_cast<float>(j.num("width", tool_.width));
+        tool_.tool = "pen";
+    }
+}
+
+std::string NativeView::applySync(const std::string &json)
+{
+    Json j;
+    const bool parsed = parseJson(json, j) && j.isObject();
+    const std::string cmd = parsed ? j.str("cmd") : "";
+    if (cmd == "gesture") {
+        // 捏合：GPU 先变换，手势结束再交引擎
+        const std::string phase = j.str("phase");
+        const float cx = static_cast<float>(j.num("cx")), cy = static_cast<float>(j.num("cy"));
+        if (j.str("kind") == "undo3") {
+            enqueue({"{\"cmd\":\"undo\"}"}, true, 0);
+            return "{\"ok\":true}";
+        }
+        if (phase == "begin") {
+            pinching_ = true;
+            pinchScale_ = 1;
+            pinchCx_ = cx;
+            pinchCy_ = cy;
+            gestureDx_ = gestureDy_ = 0;
+            mode_ = Mode::None;
+        } else if (phase == "update" && pinching_) {
+            pinchScale_ = static_cast<float>(j.num("scale", 1));
+            gestureDx_ = cx - pinchCx_;
+            gestureDy_ = cy - pinchCy_;
+            refreshPrediction();
+        } else if ((phase == "end" || phase == "cancel") && pinching_) {
+            const uint64_t zseq = nextSeq_++;
+            const uint64_t pseq = nextSeq_++;
+            char z[160], p[128];
+            std::snprintf(z, sizeof(z), "{\"cmd\":\"zoom_at\",\"x\":%.3f,\"y\":%.3f,\"factor\":%.5f}", pinchCx_, pinchCy_,
+                          pinchScale_);
+            std::snprintf(p, sizeof(p), "{\"cmd\":\"pan_by\",\"dx\":%.3f,\"dy\":%.3f}", gestureDx_, gestureDy_);
+            {
+                std::lock_guard<std::mutex> lk(vpMu_);
+                vpOps_.push_back({zseq, true, pinchCx_, pinchCy_, pinchScale_});
+                vpOps_.push_back({pseq, false, gestureDx_, gestureDy_, 0});
+            }
+            pinching_ = false;
+            pinchScale_ = 1;
+            gestureDx_ = gestureDy_ = 0;
+            refreshPrediction();
+            enqueue({z, p}, true, pseq);
+        }
+        return "{\"ok\":true}";
+    }
+    interceptTool(json);
+    // 等排队的命令做完，保证与笔迹 / 平移的先后顺序
+    {
+        std::unique_lock<std::mutex> lk(jobMu_);
+        jobCv_.wait(lk, [this]() { return jobs_.empty() && !busy_; });
+    }
+    std::string result;
+    {
+        std::lock_guard<std::mutex> lk(engine_->mu);
+        result = engine_->apply(json);
+        readStateLocked();
+        std::lock_guard<std::mutex> vlk(vpMu_);
+        baseSeq_ = nextSeq_ - 1;
+        vpOps_.clear();
+    }
+    refreshPrediction();
+    enqueue({}, true, 0);
+    return result;
+}
+
+std::string NativeView::nodeRect(const std::string &nodeId)
+{
+    {
+        std::unique_lock<std::mutex> lk(jobMu_);
+        jobCv_.wait(lk, [this]() { return jobs_.empty() && !busy_; });
+    }
+    Json st;
+    {
+        std::lock_guard<std::mutex> lk(engine_->mu);
+        if (!parseJson(engine_->state(), st)) {
+            return "";
+        }
+    }
+    if (const Json *nodes = st.get("nodes")) {
+        for (const auto &n : nodes->arr) {
+            const Json *r = n.get("rect");
+            if (n.str("id") == nodeId && r != nullptr && r->arr.size() >= 4) {
+                char buf[160];
+                std::snprintf(buf, sizeof(buf), "{\"id\":%s,\"title\":%s,\"rect\":[%.1f,%.1f,%.1f,%.1f]}",
+                              jsonQuote(nodeId).c_str(), jsonQuote(n.str("title")).c_str(), r->arr[0].n, r->arr[1].n,
+                              r->arr[2].n, r->arr[3].n);
+                return buf;
+            }
+        }
+    }
+    return "";
+}
+
+// ---------------- 触摸（C 层，UI 线程） ----------------
+
+float NativeView::strokeRadius(float p) const
+{
+    const float w = tool_.width;
+    if (tool_.brush == "ballpoint") {
+        return w / 2;
+    }
+    if (tool_.brush == "pencil") {
+        return w * (0.7f + 0.5f * p) / 2;
+    }
+    if (tool_.brush == "highlighter") {
+        return std::max(w, 10.0f) / 2;
+    }
+    return w * (0.45f + 1.1f * p) / 2;  // 钢笔：压感变宽（与引擎 / 桩同一公式）
+}
+
+std::string NativeView::pointerJson(const char *phase, int id, const char *tool, float x, float y, float pressure,
+                                    float tiltX, float tiltY, double tMs, const std::string &coalesced)
+{
+    char buf[320];
+    std::snprintf(buf, sizeof(buf),
+                  "{\"cmd\":\"pointer\",\"phase\":\"%s\",\"id\":%d,\"tool\":\"%s\",\"x\":%.2f,\"y\":%.2f,"
+                  "\"pressure\":%.3f,\"tilt_x\":%.1f,\"tilt_y\":%.1f,\"t_ms\":%.3f,\"buttons\":1,\"mods\":0",
+                  phase, id, tool, x, y, pressure, tiltX, tiltY, tMs);
+    std::string s = buf;
+    if (!coalesced.empty()) {
+        s += ",\"coalesced\":[" + coalesced + "]";
+    }
+    return s + "}";
+}
+
+void NativeView::onTouch(OH_NativeXComponent *component, void *window)
+{
+    if (!engine_) {
+        return;
+    }
+    OH_NativeXComponent_TouchEvent ev{};
+    if (OH_NativeXComponent_GetTouchEvent(component, window, &ev) != 0) {
+        return;
+    }
+    uint32_t index = 0;
+    for (uint32_t i = 0; i < ev.numPoints && i < OH_MAX_TOUCH_POINTS_NUMBER; ++i) {
+        if (ev.touchPoints[i].id == ev.id) {
+            index = i;
+            break;
+        }
+    }
+    OH_NativeXComponent_TouchPointToolType toolType = OH_NATIVEXCOMPONENT_TOOL_TYPE_UNKNOWN;
+    OH_NativeXComponent_GetTouchPointToolType(component, index, &toolType);
+    float tiltX = 0, tiltY = 0;
+    OH_NativeXComponent_GetTouchPointTiltX(component, index, &tiltX);
+    OH_NativeXComponent_GetTouchPointTiltY(component, index, &tiltY);
+    const int64_t recvNs = nowNs();
+    const float x = ev.x / scale_, y = ev.y / scale_;  // 协议用逻辑像素
+    const float pressure = std::min(1.0f, std::max(0.0f, ev.force));
+    const double tMs = static_cast<double>(ev.timeStamp) / 1e6;
+    const bool pen = toolType == OH_NATIVEXCOMPONENT_TOOL_TYPE_PEN || toolType == OH_NATIVEXCOMPONENT_TOOL_TYPE_PENCIL ||
+                     toolType == OH_NATIVEXCOMPONENT_TOOL_TYPE_BRUSH || toolType == OH_NATIVEXCOMPONENT_TOOL_TYPE_AIRBRUSH;
+    const bool rubber = toolType == OH_NATIVEXCOMPONENT_TOOL_TYPE_RUBBER;
+    const bool mouse = toolType == OH_NATIVEXCOMPONENT_TOOL_TYPE_MOUSE;
+    const bool finger = !pen && !rubber && !mouse;
+
+    // 历史点（两次回调之间被合并的中间点）
+    std::vector<OH_NativeXComponent_HistoricalPoint> history;
+    {
+        int32_t n = 0;
+        OH_NativeXComponent_HistoricalPoint *pts = nullptr;
+        if (ev.type == OH_NATIVEXCOMPONENT_MOVE &&
+            OH_NativeXComponent_GetHistoricalPoints(component, window, &n, &pts) == 0 && pts != nullptr) {
+            for (int32_t i = 0; i < n; ++i) {
+                if (pts[i].id == ev.id) {
+                    history.push_back(pts[i]);
+                }
+            }
+        }
+    }
+
+    // ---- 笔 / 笔尾橡皮 / 鼠标 ----
+    if (pen || rubber || mouse) {
+        const char *toolName = rubber ? "eraser" : (mouse ? "mouse" : "pen");
+        if (ev.type == OH_NATIVEXCOMPONENT_DOWN) {
+            activeId_ = ev.id;
+            penDown_ = true;
+            downX_ = lastX_ = x;
+            downY_ = lastY_ = y;
+            emit("{\"event\":\"writing\",\"on\":true}");
+            if (!rubber && tool_.tool == "pen" && gpu_) {
+                mode_ = Mode::Ink;
+                live_ = InkStroke();
+                const bool hl = tool_.brush == "highlighter";
+                hexToPremul(tool_.colorHex, hl ? 0.35f : 1.0f, live_.color);
+                live_.translucent = hl;
+                InkPoint p;
+                {
+                    std::lock_guard<std::mutex> lk(vpMu_);
+                    liveVp_.toContent(ev.x, ev.y, p.x, p.y);
+                }
+                p.r = strokeRadius(pressure);
+                live_.pts.push_back(p);
+                strokeCmds_.clear();
+                strokeCmds_.push_back(pointerJson("down", ev.id, toolName, x, y, pressure, tiltX, tiltY, tMs, ""));
+                gl_.setLiveStroke(live_, recvNs);
+            } else {
+                mode_ = Mode::Forward;
+                enqueue({pointerJson("down", ev.id, toolName, x, y, pressure, tiltX, tiltY, tMs, "")}, true, 0);
+            }
+            return;
+        }
+        if (ev.id != activeId_) {
+            return;
+        }
+        if (ev.type == OH_NATIVEXCOMPONENT_MOVE) {
+            std::string co;
+            if (mode_ == Mode::Ink) {
+                std::lock_guard<std::mutex> lk(vpMu_);
+                for (const auto &h : history) {
+                    InkPoint p;
+                    liveVp_.toContent(h.x, h.y, p.x, p.y);
+                    p.r = strokeRadius(h.force);
+                    live_.pts.push_back(p);
+                }
+                InkPoint p;
+                liveVp_.toContent(ev.x, ev.y, p.x, p.y);
+                p.r = strokeRadius(pressure);
+                live_.pts.push_back(p);
+            }
+            for (const auto &h : history) {
+                char b[128];
+                std::snprintf(b, sizeof(b), "%s{\"x\":%.2f,\"y\":%.2f,\"pressure\":%.3f,\"t_ms\":%.3f}",
+                              co.empty() ? "" : ",", h.x / scale_, h.y / scale_, h.force, h.timeStamp / 1e6);
+                co += b;
+            }
+            const std::string cmd = pointerJson("move", ev.id, toolName, x, y, pressure, tiltX, tiltY, tMs, co);
+            if (mode_ == Mode::Ink) {
+                strokeCmds_.push_back(cmd);
+                gl_.setLiveStroke(live_, recvNs);
+            } else {
+                enqueue({cmd}, true, 0);
+            }
+            lastX_ = x;
+            lastY_ = y;
+            return;
+        }
+        // UP / CANCEL
+        const char *phase = ev.type == OH_NATIVEXCOMPONENT_CANCEL ? "cancel" : "up";
+        const std::string cmd = pointerJson(phase, ev.id, toolName, x, y, pressure, tiltX, tiltY, tMs, "");
+        if (mode_ == Mode::Ink) {
+            strokeCmds_.push_back(cmd);
+            const uint64_t seq = nextSeq_++;
+            live_.seq = seq;
+            InkStroke done = live_;
+            gl_.addPendingStroke(std::move(done));
+            gl_.clearLiveStroke();
+            enqueue(std::move(strokeCmds_), true, seq);
+            strokeCmds_.clear();
+        } else {
+            enqueue({cmd}, true, 0);
+        }
+        mode_ = Mode::None;
+        activeId_ = -1;
+        penDown_ = false;
+        emit("{\"event\":\"writing\",\"on\":false}");
+        return;
+    }
+
+    // ---- 手指：平移 / 点选 / 拖节点（笔在写时丢弃，过渡期掌压拒绝） ----
+    if (!finger || penDown_) {
+        return;
+    }
+    if (ev.numPoints >= 2 || pinching_) {
+        // 多指交给 ArkTS 的捏合手势；正在进行的单指平移先提交
+        if (mode_ == Mode::Pan && (gestureDx_ != 0 || gestureDy_ != 0)) {
+            const uint64_t seq = nextSeq_++;
+            char p[128];
+            std::snprintf(p, sizeof(p), "{\"cmd\":\"pan_by\",\"dx\":%.3f,\"dy\":%.3f}", gestureDx_, gestureDy_);
+            {
+                std::lock_guard<std::mutex> lk(vpMu_);
+                vpOps_.push_back({seq, false, gestureDx_, gestureDy_, 0});
+            }
+            gestureDx_ = gestureDy_ = 0;
+            enqueue({p}, true, seq);
+        } else if (mode_ == Mode::Forward) {
+            enqueue({pointerJson("cancel", activeId_, "finger", x, y, 0.5f, 0, 0, tMs, "")}, true, 0);
+        }
+        mode_ = Mode::None;
+        activeId_ = -1;
+        refreshPrediction();
+        return;
+    }
+    if (ev.type == OH_NATIVEXCOMPONENT_DOWN) {
+        activeId_ = ev.id;
+        downX_ = lastX_ = x;
+        downY_ = lastY_ = y;
+        const std::string hit = hitNodeCached(x, y);
+        if (!hit.empty()) {
+            mode_ = Mode::Forward;  // 按在节点上：交给引擎（选中 / 拖动换父节点）
+            enqueue({pointerJson("down", ev.id, "finger", x, y, 0.5f, 0, 0, tMs, "")}, true, 0);
+        } else {
+            mode_ = Mode::Tap;
+        }
+        return;
+    }
+    if (ev.id != activeId_) {
+        return;
+    }
+    if (ev.type == OH_NATIVEXCOMPONENT_MOVE) {
+        if (mode_ == Mode::Tap && std::hypot(x - downX_, y - downY_) > 6) {
+            mode_ = Mode::Pan;
+        }
+        if (mode_ == Mode::Pan) {
+            gestureDx_ += x - lastX_;
+            gestureDy_ += y - lastY_;
+            refreshPrediction();
+        } else if (mode_ == Mode::Forward) {
+            enqueue({pointerJson("move", ev.id, "finger", x, y, 0.5f, 0, 0, tMs, "")}, true, 0);
+        }
+        lastX_ = x;
+        lastY_ = y;
+        return;
+    }
+    // UP / CANCEL
+    if (mode_ == Mode::Pan) {
+        const uint64_t seq = nextSeq_++;
+        char p[128];
+        std::snprintf(p, sizeof(p), "{\"cmd\":\"pan_by\",\"dx\":%.3f,\"dy\":%.3f}", gestureDx_, gestureDy_);
+        {
+            std::lock_guard<std::mutex> lk(vpMu_);
+            vpOps_.push_back({seq, false, gestureDx_, gestureDy_, 0});
+        }
+        gestureDx_ = gestureDy_ = 0;
+        refreshPrediction();
+        enqueue({p}, true, seq);
+    } else if (mode_ == Mode::Forward || mode_ == Mode::Tap) {
+        const bool cancel = ev.type == OH_NATIVEXCOMPONENT_CANCEL;
+        std::vector<std::string> cmds;
+        if (mode_ == Mode::Tap) {
+            cmds.push_back(pointerJson("down", ev.id, "finger", downX_, downY_, 0.5f, 0, 0, tMs, ""));
+        }
+        cmds.push_back(pointerJson(cancel ? "cancel" : "up", ev.id, "finger", x, y, 0.5f, 0, 0, tMs, ""));
+        enqueue(std::move(cmds), true, 0);
+        // 双击节点 → 请求外壳弹出标题编辑框
+        if (!cancel && std::hypot(x - downX_, y - downY_) < 8) {
+            const int64_t now = nowNs();
+            const std::string hit = hitNodeCached(x, y);
+            if (!hit.empty() && now - lastTapNs_ < 350000000LL && std::hypot(x - lastTapX_, y - lastTapY_) < 24) {
+                emit("{\"event\":\"edit\",\"node\":" + jsonQuote(hit) + "}");
+                lastTapNs_ = 0;
+            } else {
+                lastTapNs_ = now;
+                lastTapX_ = x;
+                lastTapY_ = y;
+            }
+        }
+    }
+    mode_ = Mode::None;
+    activeId_ = -1;
+}
+
+}  // namespace motu

@@ -40,7 +40,20 @@ bool SurfaceRenderer::attach(const std::string &surfaceId, uint32_t width, uint3
         LOGE("CreateNativeWindowFromSurfaceId 失败 %{public}d", ret);
         return false;
     }
+    if (!attachWindow(win, width, height, scale)) {
+        return false;
+    }
+    ownsWindow_ = true;  // 由 surfaceId 创建的窗口归本类所有
+    return true;
+}
+
+bool SurfaceRenderer::attachWindow(OHNativeWindow *win, uint32_t width, uint32_t height, float scale)
+{
+    if (win == nullptr) {
+        return false;
+    }
     window_ = win;
+    ownsWindow_ = false;
 #if MOTU_SURFACE_RGBA
     OH_NativeWindow_NativeWindowHandleOpt(window_, SET_FORMAT, NATIVEBUFFER_PIXEL_FMT_RGBA_8888);
 #else
@@ -49,7 +62,7 @@ bool SurfaceRenderer::attach(const std::string &surfaceId, uint32_t width, uint3
     const uint64_t usage = NATIVEBUFFER_USAGE_CPU_READ | NATIVEBUFFER_USAGE_CPU_WRITE | NATIVEBUFFER_USAGE_MEM_DMA;
     OH_NativeWindow_NativeWindowHandleOpt(window_, SET_USAGE, usage);
     resize(width, height, scale);
-    LOGI("Surface 已绑定 %{public}s %{public}ux%{public}u scale=%{public}.2f", surfaceId.c_str(), width, height, scale);
+    LOGI("CPU 路径绑定窗口 %{public}ux%{public}u scale=%{public}.2f", width, height, scale);
     return true;
 }
 
@@ -68,7 +81,9 @@ void SurfaceRenderer::resize(uint32_t width, uint32_t height, float scale)
 void SurfaceRenderer::detach()
 {
     if (window_ != nullptr) {
-        OH_NativeWindow_DestroyNativeWindow(window_);
+        if (ownsWindow_) {
+            OH_NativeWindow_DestroyNativeWindow(window_);
+        }
         window_ = nullptr;
         LOGI("Surface 已解绑");
     }

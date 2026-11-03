@@ -1,0 +1,149 @@
+// NativeView：一个 XComponent（libraryname = motu_native）对应一个实例。
+//   - 输入在 C 层收：OH_NativeXComponent_RegisterCallback 的 DispatchTouchEvent → GetTouchEvent / 工具类型 / 倾斜 / 历史点，
+//     不再每个点经过 ArkTS 与 JSON；
+//   - 笔迹：落笔中由 GlRenderer 直接画（GPU），抬笔后整笔打包成协议命令交给工作线程写入引擎；
+//   - 平移 / 缩放：GPU 先变换旧内容纹理，手势结束才让引擎重绘；
+//   - 引擎调用全部在工作线程串行执行（排队 + 合并重绘），UI 线程从不等 CPU 栅格化。
+// GPU 不可用时回退到 CPU 位图路径（SurfaceRenderer），输入照常走 C 层。
+#ifndef MOTU_NATIVE_VIEW_H
+#define MOTU_NATIVE_VIEW_H
+
+#include <algorithm>
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "bridge/engine_instance.h"
+#include "render/surface_renderer.h"
+#include "view/gl_renderer.h"
+#include "view/viewport.h"
+
+struct OH_NativeXComponent;
+
+namespace motu {
+
+/** 当前工具（从 set_tool / set_brush 命令里截获） */
+struct ToolState {
+    std::string tool = "pen";   // pen | eraser | lasso | select | hand
+    std::string brush = "pen";  // pen | ballpoint | pencil | highlighter
+    float color[4] = {0.172f, 0.184f, 0.212f, 1};
+    std::string colorHex = "#2C2F36";
+    float width = 2.2f;
+};
+
+class NativeView {
+public:
+    using Emit = std::function<void(const std::string &json)>;
+
+    explicit NativeView(const std::string &id);
+    ~NativeView();
+
+    // —— 注册表 ——
+    static std::shared_ptr<NativeView> get(const std::string &id, bool create);
+    static void remove(const std::string &id);
+    static void registerComponent(const std::string &id, OH_NativeXComponent *component);
+
+    // —— ArkTS 侧（NAPI）——
+    void bind(std::shared_ptr<EngineInstance> engine, float scale);
+    void unbind();
+    bool bound() const { return engine_ != nullptr; }
+    void setEmitter(Emit emit);
+    /** ArkTS 下发的命令：先等工作线程把排队命令做完，保证顺序，再同步执行并返回结果 */
+    std::string applySync(const std::string &json);
+    /** 节点矩形（逻辑像素，JSON "[x,y,w,h]"，找不到为空串） */
+    std::string nodeRect(const std::string &nodeId);
+    RenderStats stats();
+
+    // —— XComponent 回调（UI 线程）——
+    void onSurfaceCreated(OH_NativeXComponent *component, void *window);
+    void onSurfaceChanged(OH_NativeXComponent *component, void *window);
+    void onSurfaceDestroyed();
+    void onTouch(OH_NativeXComponent *component, void *window);
+
+private:
+    struct Job {
+        std::vector<std::string> cmds;
+        uint64_t seq = 0;
+        bool render = true;
+    };
+
+    void startRendering();
+    void stopRendering();
+    void enqueue(std::vector<std::string> &&cmds, bool render, uint64_t seq);
+    void workerLoop();
+    void renderContentLocked(uint64_t seq);  // 持 engine_->mu
+    void refreshPrediction();
+    void interceptTool(const std::string &json);
+    float strokeRadius(float pressure) const;
+    std::string pointerJson(const char *phase, int id, const char *tool, float x, float y, float pressure, float tiltX,
+                            float tiltY, double tMs, const std::string &coalesced);
+    void emit(const std::string &json);
+    void readStateLocked();
+    std::string hitNodeCached(float x, float y);
+
+    std::string id_;
+    OH_NativeXComponent *component_ = nullptr;
+    OHNativeWindow *window_ = nullptr;
+    uint64_t widthPx_ = 0, heightPx_ = 0;
+    float scale_ = 1;
+    std::shared_ptr<EngineInstance> engine_;
+    GlRenderer gl_;
+    SurfaceRenderer cpu_;
+    bool gpu_ = false;
+    Emit emit_;
+    std::mutex emitMu_;
+
+    // —— 视口预测 ——
+    std::mutex vpMu_;
+    Viewport baseVp_;      // 引擎最近一次报告的视口
+    uint64_t baseSeq_ = 0; // 它包含到哪个提交序号
+    struct VpOp {
+        uint64_t seq;
+        bool zoom;
+        float a, b, c;  // pan: dx, dy；zoom: x, y, factor（逻辑像素）
+    };
+    std::deque<VpOp> vpOps_;
+    Viewport liveVp_;      // = baseVp_ + vpOps_ + 当前手势
+    float gestureDx_ = 0, gestureDy_ = 0;            // 单指平移（逻辑像素）
+    float pinchScale_ = 1, pinchCx_ = 0, pinchCy_ = 0;
+    bool pinching_ = false;
+    uint64_t nextSeq_ = 1;
+
+    // —— 输入状态（UI 线程）——
+    enum class Mode { None, Ink, Forward, Pan, Tap };
+    Mode mode_ = Mode::None;
+    int activeId_ = -1;
+    bool penDown_ = false;
+    float downX_ = 0, downY_ = 0, lastX_ = 0, lastY_ = 0;  // 逻辑像素
+    InkStroke live_;
+    std::vector<std::string> strokeCmds_;
+    int64_t lastTapNs_ = 0;
+    float lastTapX_ = 0, lastTapY_ = 0;
+    ToolState tool_;
+    float engineZoom_ = 1;
+    struct NodeBox {
+        std::string id;
+        float x, y, w, h;  // 内容坐标
+    };
+    std::vector<NodeBox> nodeBoxes_;  // 最近一次引擎状态里的节点框（命中测试缓存，持 vpMu_）
+
+    // —— 工作线程 ——
+    std::thread worker_;
+    std::mutex jobMu_;
+    std::condition_variable jobCv_;
+    std::deque<Job> jobs_;
+    bool busy_ = false;
+    bool stopWorker_ = false;
+    std::vector<uint8_t> frame_;
+};
+
+}  // namespace motu
+
+#endif  // MOTU_NATIVE_VIEW_H

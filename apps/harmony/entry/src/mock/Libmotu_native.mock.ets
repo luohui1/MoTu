@@ -12,11 +12,12 @@ const NativeMock: Record<string, Object> = {
   'hitTest': (handle: number, x: number, y: number): string => '',
   'getStateJson': (handle: number): string => '{}',
   'lastError': (handle: number): string => 'preview',
-  'attachSurface': (handle: number, surfaceId: string, w: number, h: number, scale: number): number => -3,
-  'resize': (handle: number, w: number, h: number, scale: number): void => {
+  'bindView': (handle: number, viewId: string, scale: number): number => -3,
+  'unbindView': (viewId: string): void => {
   },
-  'detachSurface': (handle: number): void => {
-  },
+  'setViewListener': (viewId: string, cb: (json: string) => void): number => -3,
+  'nodeRect': (handle: number, nodeId: string): string => '',
+  'renderStats': (viewId: string): string => '{}',
   'requestRender': (handle: number): void => {
   },
   'listTemplates': (handle: number): string => '[]',

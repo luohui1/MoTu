@@ -1,29 +1,25 @@
 /*
- * EngineView：内容区（导图 / 富文本 / 手写 / 画布）。外壳只"摆放 + 转发"：
- *   XComponent（SURFACE）→ surfaceId → NAPI attachSurface → C++ 取 OHNativeWindow，CPU 路径把引擎整帧贴上去；
- *   onTouch / 键盘 / 双指 / 滚轮 → 命令协议 JSON（native/命令协议.md，与 Windows 端同一份）→ NAPI applyCommands。
+ * EngineView：内容区（导图 / 手写 / 富文本 / 画布）。外壳只"摆放 + 转发语义事件"：
+ *   - XComponent（SURFACE，libraryname = motu_native）由 C++ 接管：触摸 / 笔在 C 层收点，GPU 线程按 VSync 出帧，
+ *     引擎调用在工作线程串行执行（见 cpp/view/native_view.cpp、gl_renderer.cpp）；
+ *   - ArkTS 只处理键盘、捏合 / 三指手势、UDMF 拖入，以及原生层回调的事件（书写中、请求编辑节点标题）。
  * 依据：
- *   XComponent（API 12 XComponentController.onSurfaceCreated / onSurfaceChanged / onSurfaceDestroyed）：
+ *   XComponent（API 12 构造 {id, type, libraryname}）：
  *     https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-basic-components-xcomponent
- *   触摸事件 TouchEvent / getHistoricalPoints（API 10）/ sourceTool / pressure / tiltX / tiltY：
- *     https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-universal-events-touch
  *   捏合 PinchGesture：https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-basic-gestures-pinchgesture
- *   鼠标滚轮 onAxisEvent（API 17+，未在最低 API 12 上使用，见 TODO）
- * 已对照 DevEco 6.0.1 SDK 声明文件核对：BaseEvent.pressure/tiltX/tiltY/sourceTool、HistoricalPoint{touchObject,size,force,timestamp}、
- *   SourceTool{Unknown,Finger,Pen,MOUSE,TOUCHPAD,JOYSTICK}、SurfaceRect{surfaceWidth,surfaceHeight}。
- * 未核实：BaseEvent.pressure 的取值范围（文档未写，按 >1 时 ÷65535 归一化，与 HistoricalPoint.force 对齐）。
  */
 import nativeEngine from 'libmotu_native.so';
 import { AppActions } from '../model/AppActions';
 import { AppModel } from '../model/AppModel';
 import { NoteKind } from '../workspace/NoteMeta';
-import { Colors } from '../design/Tokens';
+import { Colors, Motion, Radius } from '../design/Tokens';
 import { Log } from '../common/Log';
 import { EngineSink } from './EngineSink';
 import { EngineCommands, MOD_ALT, MOD_CTRL, MOD_META, MOD_SHIFT } from './EngineCommands';
-import { InkInput } from './InkInput';
 import { hasModifier } from '../layout/Shortcuts';
 import { DropHandler, DropItem, DropKind } from '../system/DropHandler';
+
+let viewSeq: number = 0;
 
 /** EngineSink 实现（ArkTS 不允许用对象字面量实现带方法的接口） */
 class NativeSink implements EngineSink {
@@ -46,26 +42,31 @@ class NativeSink implements EngineSink {
   }
 }
 
-/** XComponentController 子类：把 Surface 生命周期转给 EngineView */
-class EngineSurfaceController extends XComponentController {
-  onCreated: (surfaceId: string) => void = (surfaceId: string) => {
-  };
-  onChanged: (surfaceId: string, rect: SurfaceRect) => void = (surfaceId: string, rect: SurfaceRect) => {
-  };
-  onDestroyed: (surfaceId: string) => void = (surfaceId: string) => {
-  };
+class ViewEvent {
+  event: string = '';
+  on: boolean = false;
+  node: string = '';
+  gpu: boolean = false;
+}
 
-  onSurfaceCreated(surfaceId: string): void {
-    this.onCreated(surfaceId);
-  }
+class NodeRectInfo {
+  id: string = '';
+  title: string = '';
+  rect: number[] = [];
+}
 
-  onSurfaceChanged(surfaceId: string, rect: SurfaceRect): void {
-    this.onChanged(surfaceId, rect);
-  }
+class AddResult {
+  ok: boolean = false;
+  node: string = '';
+}
 
-  onSurfaceDestroyed(surfaceId: string): void {
-    this.onDestroyed(surfaceId);
-  }
+class RenderStatsInfo {
+  gpu: boolean = false;
+  fps: number = 0;
+  frameAvgMs: number = 0;
+  frameMaxMs: number = 0;
+  inputLatencyAvgMs: number = 0;
+  inputLatencyMaxMs: number = 0;
 }
 
 @Component
@@ -75,63 +76,41 @@ export struct EngineView {
   @Prop title: string = '';
   @Consume('app') model: AppModel;
   actions?: AppActions;
-  @State private engineInfo: string = '';
+  @State private preview: boolean = false;
+  @State private gpu: boolean = true;
+  // 节点标题编辑框（浮在节点位置上，用系统输入法）
+  @State private editing: boolean = false;
+  @State private editNode: string = '';
+  @State private editText: string = '';
+  @State private editX: number = 0;
+  @State private editY: number = 0;
+  @State private editW: number = 160;
+  @State private editH: number = 36;
+  @State private statsText: string = '';
   private handle: number = 0;
-  private surfaceId: string = '';
-  private widthPx: number = 0;
-  private heightPx: number = 0;
-  private xc: EngineSurfaceController = new EngineSurfaceController();
-  private ink: InkInput = new InkInput();
-  private sink: EngineSink | undefined = undefined;
-  private attached: boolean = false;
+  private viewId: string = '';
+  private statsTimer: number = -1;
 
   aboutToAppear(): void {
-    this.xc.onCreated = (id: string) => {
-      this.surfaceId = id;
-    };
-    this.xc.onChanged = (id: string, rect: SurfaceRect) => {
-      this.surfaceId = id;
-      this.widthPx = rect.surfaceWidth;
-      this.heightPx = rect.surfaceHeight;
-      if (this.handle === 0) {
-        return;
-      }
-      const scale: number = this.pxScale();
-      if (nativeEngine.attachSurface === undefined) {
-        return;
-      }
-      // onSurfaceChanged 在创建时也会触发一次：首次绑定，之后只改尺寸
-      if (!this.attached) {
-        this.attached = nativeEngine.attachSurface(this.handle, id, rect.surfaceWidth, rect.surfaceHeight, scale) === 0;
-      } else {
-        nativeEngine.resize(this.handle, rect.surfaceWidth, rect.surfaceHeight, scale);
-      }
-    };
-    this.xc.onDestroyed = () => {
-      if (this.handle !== 0) {
-        nativeEngine.detachSurface(this.handle);
-      }
-      this.attached = false;
-    };
+    viewSeq++;
+    this.viewId = `motu-view-${viewSeq}`;
     this.openEngine();
+    this.statsTimer = setInterval(() => this.pollStats(), 1000);
   }
 
   aboutToDisappear(): void {
+    clearInterval(this.statsTimer);
     this.closeEngine();
-  }
-
-  onNoteChanged(): void {
-    // 同一个 EngineView 切到另一篇笔记：换引擎实例，Surface 复用
-    this.closeEngine();
-    this.openEngine();
-    if (this.surfaceId.length > 0 && this.widthPx > 0 && this.handle !== 0) {
-      this.attached = nativeEngine.attachSurface(this.handle, this.surfaceId, this.widthPx, this.heightPx,
-        this.pxScale()) === 0;
+    if (nativeEngine !== undefined && nativeEngine.unbindView !== undefined) {
+      nativeEngine.unbindView(this.viewId);
     }
   }
 
-  private pxScale(): number {
-    return this.getUIContext().vp2px(1);
+  onNoteChanged(): void {
+    // 同一个 EngineView 切到另一篇笔记：换引擎实例，XComponent / GPU 渲染线程复用
+    this.editing = false;
+    this.closeEngine();
+    this.openEngine();
   }
 
   private openEngine(): void {
@@ -139,23 +118,21 @@ export struct EngineView {
       return;
     }
     if (nativeEngine === undefined || nativeEngine.engineNew === undefined) {
-      Log.w('libmotu_native.so 不可用（Previewer？），显示占位');
-      this.engineInfo = 'preview';
+      this.preview = true;
       return;
     }
     this.handle = nativeEngine.engineNew(this.actions.assetsRoot());
     if (this.handle === 0) {
       Log.w('engineNew 返回 0（Previewer mock 或引擎创建失败），显示占位');
-      this.engineInfo = 'preview';
+      this.preview = true;
       return;
     }
     nativeEngine.openNote(this.handle, this.actions.notePath(this.noteId));
     this.actions.initNewNote(this.noteId, this.handle);
-    this.engineInfo = nativeEngine.backendInfo();
-    const sink: EngineSink = new NativeSink(this.handle);
-    this.sink = sink;
-    this.actions.registerEngine(this.noteId, sink);
-    Log.i(`EngineView 打开 ${this.noteId} ${this.engineInfo}`);
+    nativeEngine.bindView(this.handle, this.viewId, this.getUIContext().vp2px(1));
+    nativeEngine.setViewListener(this.viewId, (json: string) => this.onViewEvent(json));
+    this.actions.registerEngine(this.noteId, new NativeSink(this.handle));
+    Log.i(`EngineView 打开 ${this.noteId} ${nativeEngine.backendInfo()}`);
   }
 
   private closeEngine(): void {
@@ -165,24 +142,78 @@ export struct EngineView {
     this.actions?.registerEngine(this.noteId, undefined);
     nativeEngine.engineFree(this.handle);
     this.handle = 0;
-    this.attached = false;
-    this.sink = undefined;
   }
 
-  private send(cmds: string[]): void {
-    if (this.handle !== 0 && cmds.length > 0) {
-      nativeEngine.applyCommands(this.handle, cmds);
+  // ---------------- 原生层事件 ----------------
+
+  private onViewEvent(json: string): void {
+    let ev: ViewEvent;
+    try {
+      ev = JSON.parse(json) as ViewEvent;
+    } catch (e) {
+      return;
+    }
+    if (ev.event === 'writing') {
+      this.actions?.setWriting(ev.on);
+    } else if (ev.event === 'edit') {
+      this.beginEdit(ev.node);
+    } else if (ev.event === 'render') {
+      this.gpu = ev.gpu;
     }
   }
 
-  // ---------------- 触摸 / 笔 ----------------
-
-  private onTouchEvent(event: TouchEvent): void {
-    const cmds: string[] = this.ink.translate(event);
-    if (this.ink.penDown !== this.model.writing) {
-      this.actions?.setWriting(this.ink.penDown);
+  private pollStats(): void {
+    if (!this.model.showStats || this.preview) {
+      this.statsText = '';
+      return;
     }
-    this.send(cmds);
+    try {
+      const s: RenderStatsInfo = JSON.parse(nativeEngine.renderStats(this.viewId)) as RenderStatsInfo;
+      this.statsText = `${s.gpu ? 'GPU' : 'CPU'} ${s.fps.toFixed(0)} fps · 帧 ${s.frameAvgMs.toFixed(1)}/` +
+        `${s.frameMaxMs.toFixed(1)} ms · 落笔→上屏 ${s.inputLatencyAvgMs.toFixed(1)}/${s.inputLatencyMaxMs.toFixed(1)} ms`;
+    } catch (e) {
+      this.statsText = '';
+    }
+  }
+
+  // ---------------- 节点标题编辑 ----------------
+
+  private beginEdit(nodeId: string): void {
+    if (this.handle === 0 || nodeId.length === 0) {
+      return;
+    }
+    const raw: string = nativeEngine.nodeRect(this.handle, nodeId);
+    if (raw.length === 0) {
+      return;
+    }
+    try {
+      const r: NodeRectInfo = JSON.parse(raw) as NodeRectInfo;
+      if (r.rect.length < 4) {
+        return;
+      }
+      this.editNode = r.id;
+      this.editText = r.title;
+      this.editX = r.rect[0];
+      this.editY = r.rect[1];
+      this.editW = Math.max(r.rect[2] + 24, 160);
+      this.editH = Math.max(r.rect[3], 36);
+      this.getUIContext().animateTo({ duration: Motion.fastMs, curve: Motion.fast() }, () => {
+        this.editing = true;
+      });
+    } catch (e) {
+      Log.w(`nodeRect 解析失败 ${raw}`);
+    }
+  }
+
+  private commitEdit(): void {
+    if (!this.editing) {
+      return;
+    }
+    const title: string = this.editText.trim();
+    if (title.length > 0) {
+      nativeEngine.applyCommand(this.handle, EngineCommands.setTitle(this.editNode, title));
+    }
+    this.editing = false;
   }
 
   // ---------------- 键盘 ----------------
@@ -205,6 +236,9 @@ export struct EngineView {
   }
 
   private onKey(e: KeyEvent): boolean {
+    if (this.editing || this.handle === 0) {
+      return false;
+    }
     const mods: number = this.mods(e);
     if ((mods & MOD_CTRL) !== 0) {
       return false;  // Ctrl 组合键交给外壳（Shortcuts.ets）
@@ -213,82 +247,149 @@ export struct EngineView {
     if (key.length === 0) {
       return false;
     }
-    this.send([EngineCommands.key(e.type === KeyType.Down ? 'down' : 'up', key, '', mods, false)]);
+    if (key === 'F2' && e.type === KeyType.Down) {
+      this.editSelection();
+      return true;
+    }
+    const result: string = nativeEngine.applyCommand(this.handle,
+      EngineCommands.key(e.type === KeyType.Down ? 'down' : 'up', key, '', mods, false));
+    // Tab / Enter 新建节点后直接进入标题编辑
+    if (e.type === KeyType.Down && (key === 'Tab' || key === 'Enter')) {
+      try {
+        const r: AddResult = JSON.parse(result) as AddResult;
+        if (r.ok && r.node !== undefined && r.node.length > 0) {
+          this.beginEdit(r.node);
+        }
+      } catch (err) {
+        Log.w(`解析 ${result} 失败`);
+      }
+    }
     return true;
+  }
+
+  private editSelection(): void {
+    try {
+      const st: Record<string, Object> = JSON.parse(nativeEngine.getStateJson(this.handle)) as Record<string, Object>;
+      const sel: Object | undefined = st['selection'];
+      if (sel !== undefined && sel !== null) {
+        this.beginEdit(sel.toString());
+      }
+    } catch (e) {
+      Log.w('读取选中节点失败');
+    }
   }
 
   // ---------------- 跨应用拖入（UDMF） ----------------
 
   private onDropData(event: DragEvent): void {
     const items: DropItem[] = DropHandler.read(event);
-    const cmds: string[] = [];
+    let added: number = 0;
     let images: number = 0;
     for (const it of items) {
       if (it.kind === DropKind.Text && it.text.trim().length > 0) {
-        cmds.push(EngineCommands.addChild('$selection', DropHandler.titleOf(it.text)));
+        nativeEngine.applyCommand(this.handle, EngineCommands.addChild('$selection', DropHandler.titleOf(it.text)));
+        added++;
       } else if (it.kind === DropKind.Image) {
         images++;
       }
     }
-    this.send(cmds);
     if (images > 0) {
       this.actions?.showToast('拖入图片：下一版接入（图片节点）');
     }
-    event.setResult(cmds.length > 0 ? DragResult.DRAG_SUCCESSFUL : DragResult.DRAG_FAILED);
+    event.setResult(added > 0 ? DragResult.DRAG_SUCCESSFUL : DragResult.DRAG_FAILED);
+  }
+
+  @Builder
+  placeholder() {
+    Column() {
+      Text(`内容引擎视图 · ${this.title}`)
+        .fontSize(14)
+        .fontColor(Colors.textTertiary)
+      Text('Previewer 不加载 NAPI 模块，真机 / 模拟器上由引擎绘制')
+        .fontSize(12)
+        .fontColor(Colors.textTertiary)
+        .margin({ top: 6 })
+    }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(Colors.bgMap)
+    .backgroundImage($r('app.media.map_dot_tile'), ImageRepeat.XY)
+    .backgroundImageSize({ width: 24, height: 24 })
   }
 
   build() {
-    Stack() {
-      if (this.engineInfo === 'preview') {
-        Column() {
-          Text(`内容引擎视图 · ${this.title}`)
-            .fontSize(14)
-            .fontColor(Colors.textTertiary)
-          Text('Previewer 不加载 NAPI 模块，真机 / 模拟器上由引擎绘制')
-            .fontSize(12)
-            .fontColor(Colors.textTertiary)
-            .margin({ top: 6 })
-        }
-        .width('100%')
-        .height('100%')
-        .justifyContent(FlexAlign.Center)
-        .backgroundColor(Colors.bgMap)
-        .backgroundImage($r('app.media.map_dot_tile'), ImageRepeat.XY)
-        .backgroundImageSize({ width: 24, height: 24 })
+    Stack({ alignContent: Alignment.TopStart }) {
+      if (this.preview) {
+        this.placeholder()
       } else {
-        XComponent({ type: XComponentType.SURFACE, controller: this.xc })
+        XComponent({ id: this.viewId, type: XComponentType.SURFACE, libraryname: 'motu_native' })
           .width('100%')
           .height('100%')
           .focusable(true)
-          .onTouch((event: TouchEvent) => this.onTouchEvent(event))
-          .allowDrop(DropHandler.accepted())
-          .onDrop((event: DragEvent) => this.onDropData(event))
+          .defaultFocus(true)
           .onKeyEvent((e: KeyEvent) => {
             if (this.onKey(e)) {
               e.stopPropagation();
             }
           })
+          .allowDrop(DropHandler.accepted())
+          .onDrop((event: DragEvent) => this.onDropData(event))
           .gesture(GestureGroup(GestureMode.Parallel,
             PinchGesture({ fingers: 2 })
               .onActionStart((g: GestureEvent) => {
-                this.ink.suspendFingers(true);
-                this.send([EngineCommands.gesture('pinch', 'begin', g.pinchCenterX, g.pinchCenterY, 1, 0, 0)]);
+                nativeEngine.applyCommand(this.handle,
+                  EngineCommands.gesture('pinch', 'begin', g.pinchCenterX, g.pinchCenterY, 1, 0, 0));
               })
               .onActionUpdate((g: GestureEvent) => {
-                this.send([EngineCommands.gesture('pinch', 'update', g.pinchCenterX, g.pinchCenterY, g.scale, 0, 0)]);
+                nativeEngine.applyCommand(this.handle,
+                  EngineCommands.gesture('pinch', 'update', g.pinchCenterX, g.pinchCenterY, g.scale, 0, 0));
               })
               .onActionEnd(() => {
-                this.ink.suspendFingers(false);
-                this.send([EngineCommands.gesture('pinch', 'end', 0, 0, 1, 0, 0)]);
+                nativeEngine.applyCommand(this.handle, EngineCommands.gesture('pinch', 'end', 0, 0, 1, 0, 0));
               })
               .onActionCancel(() => {
-                this.ink.suspendFingers(false);
+                nativeEngine.applyCommand(this.handle, EngineCommands.gesture('pinch', 'cancel', 0, 0, 1, 0, 0));
               }),
             // 三指点按撤销（设计规范 6）
             TapGesture({ fingers: 3 }).onAction(() => {
-              this.send([EngineCommands.gesture('undo3', 'end', 0, 0, 1, 0, 0)]);
+              nativeEngine.applyCommand(this.handle, EngineCommands.gesture('undo3', 'end', 0, 0, 1, 0, 0));
             })
           ))
+      }
+
+      if (this.editing) {
+        TextInput({ text: this.editText })
+          .position({ x: this.editX - 4, y: this.editY })
+          .width(this.editW)
+          .height(this.editH)
+          .fontSize(15)
+          .fontColor(Colors.textPrimary)
+          .caretColor(Colors.accent)
+          .backgroundColor(Colors.bgContent)
+          .borderRadius(Radius.md)
+          .border({ width: 2, color: Colors.accent, radius: Radius.md })
+          .shadow({ radius: 8, color: Colors.shadowPop, offsetX: 0, offsetY: 4 })
+          .defaultFocus(true)
+          .enterKeyType(EnterKeyType.Done)
+          .onChange((v: string) => {
+            this.editText = v;
+          })
+          .onSubmit(() => this.commitEdit())
+          .onBlur(() => this.commitEdit())
+          .transition(TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.96, y: 0.96 }))
+            .animation({ duration: Motion.fastMs, curve: Curve.EaseOut }))
+      }
+
+      if (this.statsText.length > 0) {
+        Text(this.statsText)
+          .fontSize(11)
+          .fontColor(Colors.textSecondary)
+          .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+          .borderRadius(Radius.pill)
+          .backgroundColor(Colors.glassFillStrong)
+          .position({ x: 12, y: 12 })
+          .hitTestBehavior(HitTestMode.Transparent)
       }
     }
     .width('100%')

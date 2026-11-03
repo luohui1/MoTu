@@ -1303,11 +1303,22 @@ char *motu_engine_get_state_json(MotuEngine *e)
                      ",\"writing\":" + (e->drag == MotuEngine::Drag::Ink ? "true" : "false") + ",\"viewport\":{\"pan_x\":" +
                      std::to_string(e->panX) + ",\"pan_y\":" + std::to_string(e->panY) + ",\"zoom\":" + std::to_string(e->zoom) +
                      "},\"stroke_count\":" + std::to_string(e->m.strokes.size()) + ",\"nodes\":[";
+    layout(e);
     for (size_t i = 0; i < e->m.nodes.size(); ++i) {
         const Node &n = e->m.nodes[i];
         o += (i ? "," : "");
         o += "{\"id\":" + jsonQuote(n.id) + ",\"parent\":" + (n.parent.empty() ? "null" : jsonQuote(n.parent)) +
-             ",\"title\":" + jsonQuote(n.title) + ",\"collapsed\":" + (n.collapsed ? "true" : "false") + "}";
+             ",\"title\":" + jsonQuote(n.title) + ",\"collapsed\":" + (n.collapsed ? "true" : "false");
+        auto it = e->boxes.find(n.id);
+        if (it != e->boxes.end()) {
+            // 视图逻辑坐标（提议字段：外壳据此放标题编辑框、做命中缓存）
+            const Box &b = it->second;
+            char buf[128];
+            snprintf(buf, sizeof(buf), ",\"rect\":[%.1f,%.1f,%.1f,%.1f]", b.x * e->zoom + e->panX, b.y * e->zoom + e->panY,
+                     b.w * e->zoom, b.h * e->zoom);
+            o += buf;
+        }
+        o += "}";
     }
     return dupStr(o + "]}");
 }

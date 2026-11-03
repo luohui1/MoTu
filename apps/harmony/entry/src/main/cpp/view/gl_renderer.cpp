@@ -1,0 +1,580 @@
+// 见 gl_renderer.h。
+// 依据（函数名已对照 DevEco 6.0.1 SDK 头文件核对）：
+//   EGL / GLES3：https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/opengles
+//   OH_NativeVSync_Create / RequestFrame：https://developer.huawei.com/consumer/cn/doc/harmonyos-references/capi-native-vsync-h
+#include "view/gl_renderer.h"
+
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <GLES3/gl3.h>
+#include <native_vsync/native_vsync.h>
+#include <native_window/external_window.h>
+
+#include <cmath>
+#include <cstring>
+#include <ctime>
+
+#include "common/log.h"
+
+namespace motu {
+
+int64_t nowNs()
+{
+    timespec ts{};
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return static_cast<int64_t>(ts.tv_sec) * 1000000000LL + ts.tv_nsec;
+}
+
+namespace {
+
+const char *kTexVs = R"(#version 300 es
+layout(location = 0) in vec2 aPos;
+uniform vec4 uRect;      // x, y, w, h（屏幕像素）
+uniform vec2 uViewport;  // 屏幕尺寸
+out vec2 vUv;
+void main() {
+    vec2 p = uRect.xy + aPos * uRect.zw;
+    vUv = aPos;
+    vec2 ndc = p / uViewport * 2.0 - 1.0;
+    gl_Position = vec4(ndc.x, -ndc.y, 0.0, 1.0);
+})";
+
+// 引擎输出是预乘 BGRA 字节，按 RGBA 上传后在着色器里交换通道
+const char *kTexFs = R"(#version 300 es
+precision mediump float;
+uniform sampler2D uTex;
+in vec2 vUv;
+out vec4 oColor;
+void main() { oColor = texture(uTex, vUv).bgra; })";
+
+// 胶囊线段：每段 6 个顶点，片元里求到线段的距离（半径沿段线性插值）
+const char *kInkVs = R"(#version 300 es
+layout(location = 0) in vec2 aCorner;
+layout(location = 1) in vec4 aSeg;   // p0.xy, p1.xy（内容坐标）
+layout(location = 2) in vec2 aRad;   // r0, r1（内容坐标）
+uniform vec3 uXform;                 // a, bx, by：屏幕 = 内容 * a + b
+uniform vec2 uViewport;
+out vec2 vPos;
+flat out vec4 vSeg;
+flat out vec2 vRad;
+void main() {
+    vec2 p0 = aSeg.xy * uXform.x + uXform.yz;
+    vec2 p1 = aSeg.zw * uXform.x + uXform.yz;
+    vec2 r = aRad * uXform.x;
+    float R = max(r.x, r.y) + 1.5;
+    vec2 d = p1 - p0;
+    float len = length(d);
+    vec2 dir = len > 1e-4 ? d / len : vec2(1.0, 0.0);
+    vec2 nrm = vec2(-dir.y, dir.x);
+    vec2 base = aCorner.x < 0.0 ? p0 - dir * R : p1 + dir * R;
+    vec2 pos = base + nrm * R * aCorner.y;
+    vPos = pos;
+    vSeg = vec4(p0, p1);
+    vRad = r;
+    vec2 ndc = pos / uViewport * 2.0 - 1.0;
+    gl_Position = vec4(ndc.x, -ndc.y, 0.0, 1.0);
+})";
+
+const char *kInkFs = R"(#version 300 es
+precision highp float;
+uniform vec4 uColor;   // 预乘
+in vec2 vPos;
+flat in vec4 vSeg;
+flat in vec2 vRad;
+out vec4 oColor;
+void main() {
+    vec2 pa = vPos - vSeg.xy;
+    vec2 ba = vSeg.zw - vSeg.xy;
+    float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+    float d = length(pa - ba * h) - mix(vRad.x, vRad.y, h);
+    float a = clamp(0.5 - d, 0.0, 1.0);
+    if (a <= 0.0) discard;
+    oColor = uColor * a;
+})";
+
+GLuint compile(GLenum type, const char *src)
+{
+    GLuint s = glCreateShader(type);
+    glShaderSource(s, 1, &src, nullptr);
+    glCompileShader(s);
+    GLint ok = 0;
+    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+        char log[512] = {0};
+        glGetShaderInfoLog(s, sizeof(log), nullptr, log);
+        LOGE("着色器编译失败：%{public}s", log);
+    }
+    return s;
+}
+
+GLuint link(const char *vs, const char *fs)
+{
+    GLuint p = glCreateProgram();
+    GLuint v = compile(GL_VERTEX_SHADER, vs);
+    GLuint f = compile(GL_FRAGMENT_SHADER, fs);
+    glAttachShader(p, v);
+    glAttachShader(p, f);
+    glLinkProgram(p);
+    glDeleteShader(v);
+    glDeleteShader(f);
+    GLint ok = 0;
+    glGetProgramiv(p, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char log[512] = {0};
+        glGetProgramInfoLog(p, sizeof(log), nullptr, log);
+        LOGE("着色器链接失败：%{public}s", log);
+    }
+    return p;
+}
+
+}  // namespace
+
+GlRenderer::~GlRenderer() { stop(); }
+
+bool GlRenderer::start(OHNativeWindow *window, int width, int height)
+{
+    stop();
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        width_ = width;
+        height_ = height;
+        stop_ = false;
+        dirty_ = true;
+    }
+    startDone_ = false;
+    running_ = true;
+    thread_ = std::thread([this, window]() { loop(window); });
+    std::unique_lock<std::mutex> lk(startMu_);
+    startCv_.wait(lk, [this]() { return startDone_; });
+    if (!glOk_) {
+        lk.unlock();
+        stop();
+        return false;
+    }
+    return true;
+}
+
+void GlRenderer::stop()
+{
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        stop_ = true;
+    }
+    cv_.notify_all();
+    {
+        std::lock_guard<std::mutex> lk(vsMu_);
+        vsFired_ = true;
+    }
+    vsCv_.notify_all();
+    if (thread_.joinable()) {
+        thread_.join();
+    }
+    running_ = false;
+}
+
+void GlRenderer::resize(int width, int height)
+{
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        width_ = width;
+        height_ = height;
+        sizeChanged_ = true;
+        dirty_ = true;
+    }
+    cv_.notify_all();
+}
+
+void GlRenderer::setContent(std::vector<uint8_t> &&pixels, int w, int h, const Viewport &vp, uint64_t includedSeq)
+{
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        contentPixels_.swap(pixels);
+        contentW_ = w;
+        contentH_ = h;
+        contentVp_ = vp;
+        contentNew_ = true;
+        hasContent_ = true;
+        includedSeq_ = includedSeq;
+        while (!pending_.empty() && pending_.front().seq <= includedSeq) {
+            pending_.pop_front();
+        }
+        dirty_ = true;
+    }
+    cv_.notify_all();
+}
+
+void GlRenderer::setView(const Viewport &vp)
+{
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        view_ = vp;
+        dirty_ = true;
+    }
+    cv_.notify_all();
+}
+
+void GlRenderer::setLiveStroke(const InkStroke &s, int64_t inputNs)
+{
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        live_ = s;
+        liveOn_ = true;
+        lastInputNs_ = inputNs;
+        dirty_ = true;
+    }
+    cv_.notify_all();
+}
+
+void GlRenderer::clearLiveStroke()
+{
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        liveOn_ = false;
+        live_.pts.clear();
+        dirty_ = true;
+    }
+    cv_.notify_all();
+}
+
+void GlRenderer::addPendingStroke(InkStroke &&s)
+{
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (s.seq > includedSeq_) {
+            pending_.push_back(std::move(s));
+        }
+        dirty_ = true;
+    }
+    cv_.notify_all();
+}
+
+void GlRenderer::setClearColor(float r, float g, float b)
+{
+    std::lock_guard<std::mutex> lk(mu_);
+    clear_[0] = r;
+    clear_[1] = g;
+    clear_[2] = b;
+}
+
+void GlRenderer::requestFrame()
+{
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        dirty_ = true;
+    }
+    cv_.notify_all();
+}
+
+RenderStats GlRenderer::stats()
+{
+    std::lock_guard<std::mutex> lk(statMu_);
+    RenderStats s = stats_;
+    s.gpu = glOk_;
+    return s;
+}
+
+void GlRenderer::onVsync(long long, void *data)
+{
+    auto *self = static_cast<GlRenderer *>(data);
+    {
+        std::lock_guard<std::mutex> lk(self->vsMu_);
+        self->vsFired_ = true;
+    }
+    self->vsCv_.notify_all();
+}
+
+void GlRenderer::waitVsync()
+{
+    if (vsync_ == nullptr) {
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lk(vsMu_);
+        vsFired_ = false;
+    }
+    if (OH_NativeVSync_RequestFrame(static_cast<OH_NativeVSync *>(vsync_), &GlRenderer::onVsync, this) != 0) {
+        return;
+    }
+    std::unique_lock<std::mutex> lk(vsMu_);
+    vsCv_.wait_for(lk, std::chrono::milliseconds(50), [this]() { return vsFired_; });
+}
+
+bool GlRenderer::initGl(OHNativeWindow *window)
+{
+    EGLDisplay display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    if (display == EGL_NO_DISPLAY || !eglInitialize(display, nullptr, nullptr)) {
+        LOGE("eglInitialize 失败 0x%{public}x", eglGetError());
+        return false;
+    }
+    const EGLint cfgAttr[] = {EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8,
+                              EGL_ALPHA_SIZE, 8, EGL_STENCIL_SIZE, 8, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_NONE};
+    EGLConfig config = nullptr;
+    EGLint num = 0;
+    if (!eglChooseConfig(display, cfgAttr, &config, 1, &num) || num == 0) {
+        LOGE("eglChooseConfig 失败 0x%{public}x", eglGetError());
+        return false;
+    }
+    EGLSurface surface = eglCreateWindowSurface(display, config, reinterpret_cast<EGLNativeWindowType>(window), nullptr);
+    if (surface == EGL_NO_SURFACE) {
+        LOGE("eglCreateWindowSurface 失败 0x%{public}x", eglGetError());
+        return false;
+    }
+    const EGLint ctxAttr[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+    EGLContext context = eglCreateContext(display, config, EGL_NO_CONTEXT, ctxAttr);
+    if (context == EGL_NO_CONTEXT || !eglMakeCurrent(display, surface, surface, context)) {
+        LOGE("eglCreateContext / MakeCurrent 失败 0x%{public}x", eglGetError());
+        eglDestroySurface(display, surface);
+        return false;
+    }
+    eglSwapInterval(display, 0);  // 帧节奏由 OH_NativeVSync 控制，交换不再额外等待
+    display_ = display;
+    surface_ = surface;
+    context_ = context;
+
+    texProg_ = link(kTexVs, kTexFs);
+    inkProg_ = link(kInkVs, kInkFs);
+    glGenVertexArrays(1, &vao_);
+    glBindVertexArray(vao_);
+    const float quad[] = {0, 0, 1, 0, 0, 1, 1, 1};
+    glGenBuffers(1, &quadVbo_);
+    glBindBuffer(GL_ARRAY_BUFFER, quadVbo_);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STATIC_DRAW);
+    glGenBuffers(1, &inkVbo_);
+    glGenTextures(1, &tex_);
+    glBindTexture(GL_TEXTURE_2D, tex_);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    vsync_ = OH_NativeVSync_Create("motu_ink", 8);
+    LOGI("GPU 渲染路径就绪（GLES3，%{public}s）", reinterpret_cast<const char *>(glGetString(GL_RENDERER)));
+    return true;
+}
+
+void GlRenderer::destroyGl()
+{
+    if (vsync_ != nullptr) {
+        OH_NativeVSync_Destroy(static_cast<OH_NativeVSync *>(vsync_));
+        vsync_ = nullptr;
+    }
+    if (display_ == nullptr) {
+        return;
+    }
+    EGLDisplay display = static_cast<EGLDisplay>(display_);
+    glDeleteTextures(1, &tex_);
+    glDeleteBuffers(1, &quadVbo_);
+    glDeleteBuffers(1, &inkVbo_);
+    glDeleteVertexArrays(1, &vao_);
+    glDeleteProgram(texProg_);
+    glDeleteProgram(inkProg_);
+    eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    eglDestroySurface(display, static_cast<EGLSurface>(surface_));
+    eglDestroyContext(display, static_cast<EGLContext>(context_));
+    display_ = surface_ = context_ = nullptr;
+    texW_ = texH_ = 0;
+}
+
+void GlRenderer::loop(OHNativeWindow *window)
+{
+    glOk_ = initGl(window);
+    {
+        std::lock_guard<std::mutex> lk(startMu_);
+        startDone_ = true;
+    }
+    startCv_.notify_all();
+    if (!glOk_) {
+        destroyGl();
+        return;
+    }
+    statWindowStart_ = nowNs();
+    while (true) {
+        {
+            std::unique_lock<std::mutex> lk(mu_);
+            cv_.wait(lk, [this]() { return dirty_ || stop_; });
+            if (stop_) {
+                break;
+            }
+        }
+        waitVsync();
+        drawFrame();
+    }
+    destroyGl();
+}
+
+void GlRenderer::drawStroke(const InkStroke &s, int stencilRef)
+{
+    if (s.pts.empty()) {
+        return;
+    }
+    inkVerts_.clear();
+    static const float corners[6][2] = {{-1, -1}, {1, -1}, {-1, 1}, {-1, 1}, {1, -1}, {1, 1}};
+    auto pushSeg = [&](const InkPoint &a, const InkPoint &b) {
+        for (const auto &c : corners) {
+            inkVerts_.insert(inkVerts_.end(), {c[0], c[1], a.x, a.y, b.x, b.y, a.r, b.r});
+        }
+    };
+    if (s.pts.size() == 1) {
+        pushSeg(s.pts[0], s.pts[0]);
+    }
+    for (size_t i = 1; i < s.pts.size(); ++i) {
+        pushSeg(s.pts[i - 1], s.pts[i]);
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, inkVbo_);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(inkVerts_.size() * sizeof(float)), inkVerts_.data(),
+                 GL_STREAM_DRAW);
+    const GLsizei stride = 8 * sizeof(float);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void *>(0));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void *>(2 * sizeof(float)));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<void *>(6 * sizeof(float)));
+    glUniform4fv(glGetUniformLocation(inkProg_, "uColor"), 1, s.color);
+    if (s.translucent) {
+        // 同一笔的像素只画一次，避免相邻胶囊重叠处颜色变深
+        glEnable(GL_STENCIL_TEST);
+        glStencilFunc(GL_NOTEQUAL, stencilRef, 0xFF);
+        glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+    }
+    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(inkVerts_.size() / 8));
+    if (s.translucent) {
+        glDisable(GL_STENCIL_TEST);
+    }
+    glDisableVertexAttribArray(1);
+    glDisableVertexAttribArray(2);
+}
+
+void GlRenderer::drawFrame()
+{
+    const int64_t t0 = nowNs();
+    // 取场景快照（拷贝笔迹，避免长时间持锁）
+    std::vector<uint8_t> upload;
+    int upW = 0, upH = 0, w = 0, h = 0;
+    Viewport view, cvp;
+    bool hasContent = false, liveOn = false, sizeChanged = false;
+    InkStroke live;
+    std::deque<InkStroke> pending;
+    int64_t inputNs = 0;
+    float clr[3];
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        dirty_ = false;
+        w = width_;
+        h = height_;
+        sizeChanged = sizeChanged_;
+        sizeChanged_ = false;
+        if (contentNew_) {
+            upload.swap(contentPixels_);
+            upW = contentW_;
+            upH = contentH_;
+            contentNew_ = false;
+        }
+        cvp = contentVp_;
+        view = view_;
+        hasContent = hasContent_;
+        liveOn = liveOn_;
+        if (liveOn) {
+            live = live_;
+        }
+        pending = pending_;
+        inputNs = lastInputNs_;
+        lastInputNs_ = 0;
+        std::memcpy(clr, clear_, sizeof(clr));
+    }
+    (void)sizeChanged;
+    if (!upload.empty()) {
+        const int64_t u0 = nowNs();
+        glBindTexture(GL_TEXTURE_2D, tex_);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        if (upW != texW_ || upH != texH_) {
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, upW, upH, 0, GL_RGBA, GL_UNSIGNED_BYTE, upload.data());
+            texW_ = upW;
+            texH_ = upH;
+        } else {
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, upW, upH, GL_RGBA, GL_UNSIGNED_BYTE, upload.data());
+        }
+        const double ms = (nowNs() - u0) / 1e6;
+        std::lock_guard<std::mutex> lk(statMu_);
+        statUploadMax_ = std::max(statUploadMax_, ms);
+    }
+
+    glViewport(0, 0, w, h);
+    glClearColor(clr[0], clr[1], clr[2], 1);
+    glClearStencil(0);
+    glClear(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);  // 预乘
+    glBindVertexArray(vao_);
+
+    // 1. 内容层：纹理像素 p 来自 cvp，显示到 view：p' = k * p + off
+    if (hasContent && texW_ > 0) {
+        const float k = view.a() / cvp.a();
+        const float offX = view.bx() - k * cvp.bx();
+        const float offY = view.by() - k * cvp.by();
+        glUseProgram(texProg_);
+        glUniform4f(glGetUniformLocation(texProg_, "uRect"), offX, offY, texW_ * k, texH_ * k);
+        glUniform2f(glGetUniformLocation(texProg_, "uViewport"), static_cast<float>(w), static_cast<float>(h));
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, tex_);
+        glUniform1i(glGetUniformLocation(texProg_, "uTex"), 0);
+        glBindBuffer(GL_ARRAY_BUFFER, quadVbo_);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr);
+        glDisable(GL_BLEND);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glEnable(GL_BLEND);
+    }
+
+    // 2/3. 待提交笔迹 + 当前笔迹
+    glUseProgram(inkProg_);
+    glUniform3f(glGetUniformLocation(inkProg_, "uXform"), view.a(), view.bx(), view.by());
+    glUniform2f(glGetUniformLocation(inkProg_, "uViewport"), static_cast<float>(w), static_cast<float>(h));
+    int ref = 1;
+    for (const auto &s : pending) {
+        drawStroke(s, ref);
+        ref = ref % 250 + 1;
+    }
+    if (liveOn) {
+        drawStroke(live, ref);
+    }
+    eglSwapBuffers(static_cast<EGLDisplay>(display_), static_cast<EGLSurface>(surface_));
+
+    // 统计
+    const int64_t t1 = nowNs();
+    std::lock_guard<std::mutex> lk(statMu_);
+    const double frameMs = (t1 - t0) / 1e6;
+    if (statFrames_ == 0) {
+        statWindowStart_ = t0;  // 空闲后的第一帧重新起算，fps 只统计连续出帧的时段
+    }
+    ++statFrames_;
+    statFrameSum_ += frameMs;
+    statFrameMax_ = std::max(statFrameMax_, frameMs);
+    if (inputNs > 0) {
+        const double lat = (t1 - inputNs) / 1e6;
+        statLatSum_ += lat;
+        statLatMax_ = std::max(statLatMax_, lat);
+        ++statLatCount_;
+    }
+    ++stats_.frames;
+    const double windowS = (t1 - statWindowStart_) / 1e9;
+    if (windowS >= 1.0) {
+        stats_.fps = static_cast<float>(statFrames_ / windowS);
+        stats_.frameAvgMs = static_cast<float>(statFrameSum_ / std::max<uint64_t>(1, statFrames_));
+        stats_.frameMaxMs = static_cast<float>(statFrameMax_);
+        stats_.inputLatencyAvgMs = statLatCount_ ? static_cast<float>(statLatSum_ / statLatCount_) : 0;
+        stats_.inputLatencyMaxMs = static_cast<float>(statLatMax_);
+        stats_.uploadMaxMs = static_cast<float>(statUploadMax_);
+        if (statLatCount_ > 0) {
+            LOGI("[帧统计] fps=%{public}.1f 帧耗时 均%{public}.2f/峰%{public}.2fms 输入→上屏 均%{public}.2f/峰%{public}.2fms "
+                 "纹理上传峰%{public}.2fms",
+                 stats_.fps, stats_.frameAvgMs, stats_.frameMaxMs, stats_.inputLatencyAvgMs, stats_.inputLatencyMaxMs,
+                 stats_.uploadMaxMs);
+        }
+        statWindowStart_ = t1;
+        statFrames_ = 0;
+        statFrameSum_ = statFrameMax_ = statLatSum_ = statLatMax_ = statUploadMax_ = 0;
+        statLatCount_ = 0;
+    }
+}
+
+}  // namespace motu
