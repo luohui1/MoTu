@@ -52,19 +52,19 @@ export class PenSpec {
 }
 
 /*
- * 校准依据（Pen Kit 实验页，全宽新画布，屏幕 2.5 px/vp）：
- *   圆珠笔 笔宽 4、压力 0.6 → 11.5 px（4.6 vp）→ 每档 1.15 vp（圆珠笔不随压力变）；
- *   钢笔 笔宽 4、压力 0.15 / 0.6 / 1.0 → 10 / 22.7 / 30 px；引擎钢笔宽度 = 基础 ×(0.45 + 1.1 × 压力)，
- *     压力 0.6 时基础 8.2 vp、1.0 时 7.7 vp → 每档约 2.0 vp；
- *   铅笔 / 马克笔 / 荧光笔：暂按圆珠笔比例（每档 1.15 vp），待补测。
+ * 校准依据（Pen Kit 实验页，全宽新画布，屏幕 2.5 px/vp，注入水平直线、压力 0.6，量线宽）：
+ *   圆珠笔 笔宽 4 → 8 px（3.2 vp）→ 每档 0.8 vp（引擎圆珠笔等宽）；
+ *   钢笔 笔宽 4 → 6 px（横竖一样）；引擎钢笔宽度 = 基础 ×(0.45 + 1.1 × 压力)，压力 0.6 时 ×1.11 → 基础 2.16 vp → 每档 0.54 vp；
+ *   铅笔 笔宽 8 → 10 px；引擎铅笔 = 基础 ×(0.7 + 0.5 × 压力) = 基础 ×1.0 → 4 vp → 每档 0.5 vp；
+ *   马克笔 笔宽 32 → 60 px（24 vp）→ 每档 0.75 vp；荧光笔 笔宽 32 → 85 px（34 vp）→ 每档 1.06 vp。
  * 引擎荧光笔另有最小宽度 10 vp 与 0.35 透明度（stub_engine.cpp drawStroke）。
  */
 const SPECS: PenSpec[] = [
-  new PenSpec(BrushKind.Ballpoint, '圆珠笔', PenGroup.Writing, 1, 10, 4, false, 1, 2, 1.15),
-  new PenSpec(BrushKind.Fountain, '钢笔', PenGroup.Writing, 1, 10, 4, true, 1, 1, 2.0),
-  new PenSpec(BrushKind.Pencil, '铅笔', PenGroup.Pencil, 1, 16, 8, true, 1, 3, 1.15),
-  new PenSpec(BrushKind.Marker, '马克笔', PenGroup.Highlight, 4, 48, 32, false, 0.8, 4, 1.15),
-  new PenSpec(BrushKind.Highlighter, '荧光笔', PenGroup.Highlight, 4, 48, 32, false, 1, 5, 1.15)
+  new PenSpec(BrushKind.Ballpoint, '圆珠笔', PenGroup.Writing, 1, 10, 4, false, 1, 2, 0.8),
+  new PenSpec(BrushKind.Fountain, '钢笔', PenGroup.Writing, 1, 10, 4, true, 1, 1, 0.54),
+  new PenSpec(BrushKind.Pencil, '铅笔', PenGroup.Pencil, 1, 16, 8, true, 1, 3, 0.5),
+  new PenSpec(BrushKind.Marker, '马克笔', PenGroup.Highlight, 4, 48, 32, false, 0.8, 4, 0.75),
+  new PenSpec(BrushKind.Highlighter, '荧光笔', PenGroup.Highlight, 4, 48, 32, false, 1, 5, 1.06)
 ];
 
 export function penSpec(kind: BrushKind): PenSpec {

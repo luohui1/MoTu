@@ -242,6 +242,7 @@ export struct InkToolbar {
       })
         .width('100%')
         .trackThickness(16)
+        .blockSize({ width: 22, height: 22 })
         .trackColor(new LinearGradient([
           { color: `#1A${(this.slot(tool)?.color ?? '#000000').substring(1)}`, offset: 0 },
           { color: this.slot(tool)?.color ?? '#000000', offset: 1 }
@@ -352,18 +353,19 @@ export struct InkToolbar {
         this.roundIcon($r('sys.symbol.redo'), () => this.actions?.redo())
         Divider().vertical(true).height(24).color(Colors.lineSubtle)
         // 常用粗细（当前笔所在组的三档）
-        ForEach(quickLevels(this.spec(this.currentPen()).group), (lv: number) => {
+        ForEach(quickLevels(this.spec(this.currentPen()).group), (lv: number, i: number) => {
           Button({ type: ButtonType.Circle, stateEffect: true }) {
+            // 圆点大小按档位顺序（细 / 中 / 粗），不按真实宽度：书写笔几档的真实宽度差太小，看不出区别
             Circle()
-              .width(Math.min(22, 4 + lv * 0.45))
-              .height(Math.min(22, 4 + lv * 0.45))
+              .width(6 + i * 5)
+              .height(6 + i * 5)
               .fill(this.level(this.currentPen()) === lv ? Colors.accent : Colors.textPrimary)
           }
           .width(40)
           .height(40)
           .backgroundColor(this.level(this.currentPen()) === lv ? Colors.accentSoft : '#F2F3F5')
           .onClick(() => this.actions?.setSlotWidth(this.currentPen(), levelToWidth(lv, this.spec(this.currentPen()))))
-        }, (lv: number) => `${lv}`)
+        }, (lv: number, i: number) => `${i}-${lv}`)
         Divider().vertical(true).height(24).color(Colors.lineSubtle)
         // 当前色 + 最近色
         ForEach(this.colorRow(this.currentPen()).slice(0, 5), (c: string, i: number) => {

@@ -6,14 +6,18 @@
 #   -Start entry：墨图主界面（-Page 传 motu.debugPage，如 ink-test）；不传 = 不切换（目标页面要自己保证在最上面）。
 #   -Tap x,y：拉起后、注入前先用手指点一下（导图页先点底栏“笔”）。
 # 用法：pwsh apps/harmony/tools/stroke-compare.ps1 -Tag 1103-penkit -Start penlab -Side 320 [-X 700 -Y 900 -W 1400 -H 100 -Speed 300 -Pressure 0.6 -MidMs 9000]
+# 真笔模式：-Manual（不注入；倒数 3 秒后请用真笔在 -X/-Y/-W/-H 框住的区域里慢慢写一笔横向的线，-Burst 张连拍期间写完抬笔），
+#   例：pwsh apps/harmony/tools/stroke-compare.ps1 -Tag 1103-real-ink -Manual -Burst 14 -X 700 -Y 900 -W 1400 -H 150
 # 结果：apps/harmony/screenshots/<Tag>-mid.jpeg、<Tag>-after.jpeg、<Tag>-compare.png（上：书写中，下：抬笔后）、<Tag>-width.txt
 param(
     [string]$Device = '192.168.0.11:35311',
     [Parameter(Mandatory = $true)][string]$Tag,
     [int]$X = 700, [int]$Y = 900, [int]$W = 1400, [int]$H = 100,
-    [int]$Speed = 300, [double]$Pressure = 0.6, [int]$MidMs = 9000, [int]$Periods = 3,
+    [int]$Speed = 300, [double]$Pressure = 0.6, [int]$MidMs = 9000, [double]$Periods = 3,
     # 书写中连拍张数（设备端循环 snapshot_display，约 0.2 秒一张）；0 = 只在 MidMs 拍一张
     [int]$Burst = 0,
+    # 真笔模式：不注入，人用真笔写
+    [switch]$Manual,
     [string]$Start = '', [string]$Page = '', [string]$Tap = '', [double]$Side = 0, [double]$Side2 = -1, [double]$Top = 0, [double]$WidthRatio = -1, [double]$HeightRatio = -1,
     [string]$Bundle = 'com.motu.notes'
 )
@@ -42,10 +46,16 @@ if ($Start) { $targs += " -s motu_start $Start -s motu_side $Side -s motu_side2 
 if ($Page) { $targs += " -s motu_page $Page" }
 if ($Tap) { $targs += " -s motu_tap $Tap" }
 Shell 'hilog -r' | Out-Null
-$job = Start-Job -ScriptBlock { param($h, $d, $b, $a)
-    & $h -t $d shell "aa test -b $b -m entry_test -s unittest OpenHarmonyTestRunner -s class PenInject#wave $a -s timeout 120000"
-} -ArgumentList $hdc, $Device, $Bundle, $targs
-Start-Sleep -Milliseconds $MidMs
+$job = $null
+if ($Manual) {
+    if ($Burst -le 0) { $Burst = 14 }
+    foreach ($n in 3, 2, 1) { Write-Host "真笔模式：$n 秒后开始连拍，请在框内慢慢写一笔横线，连拍结束前抬笔"; Start-Sleep 1 }
+} else {
+    $job = Start-Job -ScriptBlock { param($h, $d, $b, $a)
+        & $h -t $d shell "aa test -b $b -m entry_test -s unittest OpenHarmonyTestRunner -s class PenInject#wave $a -s timeout 120000"
+    } -ArgumentList $hdc, $Device, $Bundle, $targs
+    Start-Sleep -Milliseconds $MidMs
+}
 $mids = @()
 if ($Burst -gt 0) {
     $loop = (1..$Burst | ForEach-Object { "snapshot_display -f /data/local/tmp/sc-b$_.jpeg >/dev/null" }) -join '; '
@@ -59,15 +69,18 @@ if ($Burst -gt 0) {
     $mids += Snap 'mid'
 }
 # 抬笔后：等日志出现 MOTU_STROKE_DONE 再过 1.5 秒截图（测试结束后应用进程会被收掉，不能等到 aa test 返回）
-$deadline = (Get-Date).AddSeconds(90)
+$deadline = (Get-Date).AddSeconds($(if ($Manual) { 0 } else { 90 }))
 while ((Get-Date) -lt $deadline) {
     if ((Shell 'hilog -x' | Select-String -SimpleMatch 'MOTU_STROKE_DONE')) { break }
     Start-Sleep -Milliseconds 400
 }
 Start-Sleep -Milliseconds 1500
 $after = Snap 'after'
-$log = Receive-Job -Job $job -Wait
-Remove-Job $job
+$log = @()
+if ($job) {
+    $log = Receive-Job -Job $job -Wait
+    Remove-Job $job
+}
 ($log | Select-String -Pattern 'OHOS_REPORT_STATUS: (stream|test)|Tests run|OHOS_REPORT_RESULT' | Select-Object -Last 4) | ForEach-Object { Write-Host "  $_" }
 $m = 40
 $py = Join-Path $PSScriptRoot 'stroke-measure.py'
