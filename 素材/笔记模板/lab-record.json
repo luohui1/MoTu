@@ -1,0 +1,183 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "lab-record",
+ "name": "实验记录",
+ "category": "科研",
+ "description": "目的、材料、步骤、数据、分析、结论，符合实验记录规范。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "实验",
+  "科研",
+  "记录"
+ ],
+ "paper": "grid-5mm",
+ "icon": "flask-conical",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "实验记录 · {{ask:实验名称|}}"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "现场记录，不事后补；数据先记原始值再计算。错误不涂改，划线更正并注明。例:温度 25.0 ℃，pH 7.4，样品编号 A-03。",
+   "removable": true
+  },
+  {
+   "type": "table",
+   "header": [
+    "日期",
+    "实验者",
+    "地点",
+    "编号"
+   ],
+   "rows": [
+    [
+     "{{date}}",
+     "",
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "目的"
+  },
+  {
+   "type": "paragraph",
+   "text": "",
+   "placeholder": "一句话"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "原理 / 假设"
+  },
+  {
+   "type": "paragraph",
+   "text": ""
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "材料与仪器"
+  },
+  {
+   "type": "table",
+   "header": [
+    "名称",
+    "规格 / 批号",
+    "用量"
+   ],
+   "rows": [
+    [
+     "",
+     "",
+     ""
+    ],
+    [
+     "",
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "步骤"
+  },
+  {
+   "type": "list",
+   "style": "ordered",
+   "items": [
+    {
+     "text": ""
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "原始数据"
+  },
+  {
+   "type": "table",
+   "header": [
+    "序号",
+    "条件",
+    "测量值",
+    "单位",
+    "备注"
+   ],
+   "rows": [
+    [
+     "1",
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "2",
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "3",
+     "",
+     "",
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "ink",
+   "height": 200,
+   "hint": "手绘现象或草图"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "数据分析"
+  },
+  {
+   "type": "math",
+   "latex": "",
+   "display": true,
+   "placeholder": "例:\\bar{x}=\\frac1n\\sum x_i"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "结论与异常"
+  },
+  {
+   "type": "paragraph",
+   "text": ""
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "下一步"
+  },
+  {
+   "type": "todo",
+   "items": [
+    {
+     "text": "",
+     "checked": false
+    }
+   ]
+  }
+ ]
+}

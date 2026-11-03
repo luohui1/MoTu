@@ -1,0 +1,97 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "pharmacology-card",
+ "name": "药理药物卡",
+ "category": "医学",
+ "description": "药物分类、机制、适应证、不良反应、禁忌。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "药理",
+  "医学",
+  "药物"
+ ],
+ "paper": "blank",
+ "icon": "pill",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "{{ask:药物名称|}}"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "同类药放同一张对比。不良反应按「最常见 / 最严重」排序。例:阿司匹林：抑制 COX → 抗血小板；不良反应=胃肠道出血。",
+   "removable": true
+  },
+  {
+   "type": "table",
+   "header": [
+    "字段",
+    "内容"
+   ],
+   "rows": [
+    [
+     "分类",
+     ""
+    ],
+    [
+     "作用机制",
+     ""
+    ],
+    [
+     "适应证",
+     ""
+    ],
+    [
+     "不良反应",
+     ""
+    ],
+    [
+     "禁忌",
+     ""
+    ],
+    [
+     "相互作用",
+     ""
+    ],
+    [
+     "考点 / 口诀",
+     ""
+    ]
+   ],
+   "colWidths": [
+    0.25,
+    0.75
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "同类药对比"
+  },
+  {
+   "type": "table",
+   "header": [
+    "药物",
+    "特点",
+    "区别"
+   ],
+   "rows": [
+    [
+     "",
+     "",
+     ""
+    ],
+    [
+     "",
+     "",
+     ""
+    ]
+   ]
+  }
+ ]
+}

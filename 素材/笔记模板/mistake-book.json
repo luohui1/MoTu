@@ -1,0 +1,131 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "mistake-book",
+ "name": "错题本",
+ "category": "考试",
+ "description": "题目、错因、正解、知识点、变式，适合数学/专业课复盘。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "错题",
+  "考研",
+  "复盘"
+ ],
+ "paper": "grid-5mm",
+ "icon": "circle-question-mark",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "错题 · {{ask:科目|}} · {{date}}"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "原题抄/拍照放进来；错因分类（概念/计算/审题/时间）；正解用自己的步骤重写；最后写「下次遇到这类题先……」。例:错因=审题，没看到「不等式严格」。",
+   "removable": true
+  },
+  {
+   "type": "table",
+   "header": [
+    "来源",
+    "题号",
+    "难度",
+    "错因类型"
+   ],
+   "rows": [
+    [
+     "真题 / 模拟 / 练习",
+     "",
+     "★☆☆",
+     "概念 / 计算 / 审题 / 时间"
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "原题"
+  },
+  {
+   "type": "paragraph",
+   "text": "",
+   "placeholder": "粘贴题目文字或插入图片"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "我的解答（错在哪）"
+  },
+  {
+   "type": "ink",
+   "height": 160,
+   "hint": "手写你当时的解法，用红笔圈出出错一步"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "正确解法"
+  },
+  {
+   "type": "paragraph",
+   "text": "",
+   "placeholder": "步骤化写清楚"
+  },
+  {
+   "type": "math",
+   "latex": "",
+   "display": true,
+   "placeholder": "例:\\int_0^1 x^2\\,dx = \\frac13"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "涉及知识点"
+  },
+  {
+   "type": "list",
+   "style": "bullet",
+   "items": [
+    {
+     "text": ""
+    }
+   ],
+   "placeholder": "例:定积分基本公式"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "下次遇到这类题先……"
+  },
+  {
+   "type": "paragraph",
+   "text": "",
+   "placeholder": "一句行动口诀"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "变式练习"
+  },
+  {
+   "type": "todo",
+   "items": [
+    {
+     "text": "同类题 1 已做",
+     "checked": false
+    },
+    {
+     "text": "同类题 2 已做",
+     "checked": false
+    },
+    {
+     "text": "一周后重做",
+     "checked": false
+    }
+   ]
+  }
+ ]
+}

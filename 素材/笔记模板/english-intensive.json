@@ -1,0 +1,133 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "english-intensive",
+ "name": "英语精读",
+ "category": "语言",
+ "description": "长难句分析、生词、翻译、写作可用表达。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "英语",
+  "考研英语",
+  "精读"
+ ],
+ "paper": "english-4line",
+ "icon": "languages",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "精读 · {{ask:文章标题|}}"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "每段挑 1–2 个长难句：先找主干，再拆修饰，最后翻译；生词记语境义。例:句子 “The economy, which had been growing steadily, slowed down.” 主干=The economy slowed down；which 从句修饰 economy。",
+   "removable": true
+  },
+  {
+   "type": "paragraph",
+   "text": "来源：　　　词数：　　　阅读用时：",
+   "placeholder": "例:2021 考研英语一 Text 2"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "原文段落"
+  },
+  {
+   "type": "quote",
+   "text": "",
+   "cite": "第 段"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "长难句分析"
+  },
+  {
+   "type": "table",
+   "header": [
+    "原句",
+    "主干",
+    "修饰成分",
+    "翻译"
+   ],
+   "rows": [
+    [
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "",
+     "",
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "生词与短语"
+  },
+  {
+   "type": "table",
+   "header": [
+    "词",
+    "语境义",
+    "例句",
+    "词根/记忆"
+   ],
+   "rows": [
+    [
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "",
+     "",
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "可借鉴的写作表达"
+  },
+  {
+   "type": "list",
+   "style": "bullet",
+   "items": [
+    {
+     "text": ""
+    }
+   ],
+   "placeholder": "例:be conducive to …"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "段落大意"
+  },
+  {
+   "type": "paragraph",
+   "text": "",
+   "placeholder": "一句话"
+  }
+ ]
+}

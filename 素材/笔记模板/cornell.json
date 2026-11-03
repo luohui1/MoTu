@@ -1,0 +1,93 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "cornell",
+ "name": "康奈尔笔记",
+ "category": "学习方法",
+ "description": "左侧提示栏 + 右侧笔记栏 + 底部总结，适合课堂与听课整理。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "课堂",
+  "总结",
+  "经典"
+ ],
+ "paper": "cornell",
+ "icon": "columns-2",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "{{ask:课程/主题|未命名}}"
+  },
+  {
+   "type": "paragraph",
+   "text": "日期：{{date}}　章节：",
+   "placeholder": "例:第 3 章 货币政策"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "听课时只在右栏记笔记；课后在左栏写关键词和问题；最后在底栏用自己的话总结 3 句。例:关键词=「乘数效应」，问题=「为何准备金率↓乘数↑？」",
+   "removable": true
+  },
+  {
+   "type": "table",
+   "header": [
+    "提示栏（关键词 / 问题）",
+    "笔记栏"
+   ],
+   "rows": [
+    [
+     "",
+     ""
+    ],
+    [
+     "",
+     ""
+    ],
+    [
+     "",
+     ""
+    ],
+    [
+     "",
+     ""
+    ]
+   ],
+   "colWidths": [
+    0.3,
+    0.7
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "总结（用自己的话 3 句以内）"
+  },
+  {
+   "type": "paragraph",
+   "text": "",
+   "placeholder": "例:本节讲了……关键是……与上一节的联系是……"
+  },
+  {
+   "type": "heading",
+   "level": 3,
+   "text": "复习记录"
+  },
+  {
+   "type": "todo",
+   "items": [
+    {
+     "text": "隔天复盖右栏，只看左栏提示自测",
+     "checked": false
+    },
+    {
+     "text": "一周后再自测一次",
+     "checked": false
+    }
+   ]
+  }
+ ]
+}

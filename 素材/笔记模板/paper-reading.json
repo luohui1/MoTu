@@ -1,0 +1,172 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "paper-reading",
+ "name": "论文精读",
+ "category": "科研",
+ "description": "背景、方法、结果、局限、我的问题五段式精读。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "论文",
+  "文献",
+  "研究生"
+ ],
+ "paper": "ruled-7mm",
+ "icon": "file-text",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "{{ask:论文标题|}}"
+  },
+  {
+   "type": "table",
+   "header": [
+    "项目",
+    "内容"
+   ],
+   "rows": [
+    [
+     "作者 / 单位",
+     ""
+    ],
+    [
+     "发表于 / 年份",
+     ""
+    ],
+    [
+     "DOI / 链接",
+     ""
+    ],
+    [
+     "阅读日期",
+     "{{date}}"
+    ],
+    [
+     "标签",
+     ""
+    ]
+   ],
+   "colWidths": [
+    0.25,
+    0.75
+   ]
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "先读摘要和图表，再读引言与结论，最后精读方法。每节用 2–4 句自己的话回答；「我的问题」是下次组会可以提的。例:局限=「样本仅来自单一医院」。",
+   "removable": true
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "一句话总结"
+  },
+  {
+   "type": "paragraph",
+   "text": "",
+   "placeholder": "这篇论文用______方法解决了______问题，发现______"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "1 · 背景与研究问题"
+  },
+  {
+   "type": "paragraph",
+   "text": "",
+   "placeholder": "例:现有方法在小样本下过拟合严重，作者想……"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "2 · 方法"
+  },
+  {
+   "type": "paragraph",
+   "text": "",
+   "placeholder": "关键设计、数据来源、模型/实验设置"
+  },
+  {
+   "type": "canvas",
+   "height": 260,
+   "hint": "画出方法流程图，一框一步"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "3 · 结果"
+  },
+  {
+   "type": "table",
+   "header": [
+    "指标 / 对比",
+    "本文",
+    "基线",
+    "提升"
+   ],
+   "rows": [
+    [
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "",
+     "",
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "4 · 局限"
+  },
+  {
+   "type": "list",
+   "style": "bullet",
+   "items": [
+    {
+     "text": ""
+    }
+   ],
+   "placeholder": "作者自述的局限 + 我发现的局限"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "5 · 我的问题 / 可借鉴之处"
+  },
+  {
+   "type": "list",
+   "style": "bullet",
+   "items": [
+    {
+     "text": ""
+    }
+   ],
+   "placeholder": "例:能否把该方法迁移到我的数据集？"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "相关文献"
+  },
+  {
+   "type": "list",
+   "style": "bullet",
+   "items": [
+    {
+     "text": ""
+    }
+   ],
+   "placeholder": "值得追读的参考文献"
+  }
+ ]
+}

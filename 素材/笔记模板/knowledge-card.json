@@ -1,0 +1,94 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "knowledge-card",
+ "name": "知识卡片",
+ "category": "知识管理",
+ "description": "概念 / 定义 / 例子 / 反例，用于闪卡复习。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "概念",
+  "闪卡",
+  "卡片"
+ ],
+ "paper": "blank",
+ "icon": "layers",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "{{ask:概念|}}"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "正面写概念，背面按四栏填。反例最关键：说明「什么不是它」。例:概念=「机会成本」；反例=「已付的沉没成本不算机会成本」。",
+   "removable": true
+  },
+  {
+   "type": "callout",
+   "kind": "key",
+   "title": "定义（用自己的话）",
+   "text": "",
+   "children": [
+    {
+     "type": "paragraph",
+     "text": "",
+     "placeholder": "一句话"
+    }
+   ]
+  },
+  {
+   "type": "callout",
+   "kind": "example",
+   "title": "例子",
+   "text": "",
+   "children": [
+    {
+     "type": "paragraph",
+     "text": "",
+     "placeholder": "生活中的例子"
+    }
+   ]
+  },
+  {
+   "type": "callout",
+   "kind": "warning",
+   "title": "反例 / 易混",
+   "text": "",
+   "children": [
+    {
+     "type": "paragraph",
+     "text": "",
+     "placeholder": "什么不是它？与哪个概念易混？"
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 3,
+   "text": "相关概念"
+  },
+  {
+   "type": "list",
+   "style": "bullet",
+   "items": [
+    {
+     "text": ""
+    }
+   ],
+   "placeholder": "例:沉没成本、边际成本"
+  },
+  {
+   "type": "heading",
+   "level": 3,
+   "text": "出处 / 复习日期"
+  },
+  {
+   "type": "paragraph",
+   "text": "{{date}}"
+  }
+ ]
+}

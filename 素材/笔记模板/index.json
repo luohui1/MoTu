@@ -1,0 +1,486 @@
+{
+ "schema": "motu.note-template-index/1",
+ "templates": [
+  {
+   "id": "cornell",
+   "name": "康奈尔笔记",
+   "category": "学习方法",
+   "description": "左侧提示栏 + 右侧笔记栏 + 底部总结，适合课堂与听课整理。",
+   "paper": "cornell",
+   "icon": "columns-2",
+   "tags": [
+    "课堂",
+    "总结",
+    "经典"
+   ],
+   "file": "cornell.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "feynman",
+   "name": "费曼学习法",
+   "category": "学习方法",
+   "description": "用简单语言向「外行」讲解概念，暴露理解漏洞再回炉。",
+   "paper": "ruled-8mm",
+   "icon": "lightbulb",
+   "tags": [
+    "费曼",
+    "理解",
+    "概念"
+   ],
+   "file": "feynman.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "reading-note",
+   "name": "读书笔记",
+   "category": "阅读",
+   "description": "书籍信息、章节要点、摘录与行动清单。",
+   "paper": "ruled-8mm",
+   "icon": "book-open",
+   "tags": [
+    "读书",
+    "书评"
+   ],
+   "file": "reading-note.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "paper-reading",
+   "name": "论文精读",
+   "category": "科研",
+   "description": "背景、方法、结果、局限、我的问题五段式精读。",
+   "paper": "ruled-7mm",
+   "icon": "file-text",
+   "tags": [
+    "论文",
+    "文献",
+    "研究生"
+   ],
+   "file": "paper-reading.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "literature-card",
+   "name": "文献卡片",
+   "category": "科研",
+   "description": "一张卡片一篇文献，便于做综述矩阵与引用。",
+   "paper": "blank",
+   "icon": "bookmark",
+   "tags": [
+    "文献",
+    "综述",
+    "引用"
+   ],
+   "file": "literature-card.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "mistake-book",
+   "name": "错题本",
+   "category": "考试",
+   "description": "题目、错因、正解、知识点、变式，适合数学/专业课复盘。",
+   "paper": "grid-5mm",
+   "icon": "circle-question-mark",
+   "tags": [
+    "错题",
+    "考研",
+    "复盘"
+   ],
+   "file": "mistake-book.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "law-note",
+   "name": "法条笔记",
+   "category": "法考/公考",
+   "description": "条文 / 要件 / 效果 / 例外 / 真题，按法条整理。",
+   "paper": "ruled-8mm",
+   "icon": "scale",
+   "tags": [
+    "法考",
+    "民法",
+    "法条"
+   ],
+   "file": "law-note.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "medical-case",
+   "name": "医学病例笔记",
+   "category": "医学",
+   "description": "SOAP 结构：主诉、病史、检查、诊断与鉴别、处理、思考。",
+   "paper": "ruled-7mm",
+   "icon": "heart-pulse",
+   "tags": [
+    "医学",
+    "病例",
+    "临床"
+   ],
+   "file": "medical-case.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "accounting-journal",
+   "name": "会计分录练习",
+   "category": "财会/CPA",
+   "description": "业务描述 → 分录 → 对错与要点，附 T 型账户空间。",
+   "paper": "grid-5mm",
+   "icon": "calculator",
+   "tags": [
+    "会计",
+    "CPA",
+    "分录"
+   ],
+   "file": "accounting-journal.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "english-intensive",
+   "name": "英语精读",
+   "category": "语言",
+   "description": "长难句分析、生词、翻译、写作可用表达。",
+   "paper": "english-4line",
+   "icon": "languages",
+   "tags": [
+    "英语",
+    "考研英语",
+    "精读"
+   ],
+   "file": "english-intensive.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "class-notes",
+   "name": "课堂笔记",
+   "category": "学习方法",
+   "description": "课程、日期、要点、板书、疑问、作业。",
+   "paper": "ruled-8mm",
+   "icon": "graduation-cap",
+   "tags": [
+    "课堂",
+    "课程",
+    "笔记"
+   ],
+   "file": "class-notes.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "weekly-review",
+   "name": "周复盘",
+   "category": "计划与复盘",
+   "description": "回顾目标、数据、做得好/不好、下周三件事。",
+   "paper": "ruled-8mm",
+   "icon": "calendar-days",
+   "tags": [
+    "周复盘",
+    "复盘",
+    "计划"
+   ],
+   "file": "weekly-review.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "daily-plan",
+   "name": "每日计划",
+   "category": "计划与复盘",
+   "description": "时间块 + 三件要事 + 待办 + 晚间复盘。",
+   "paper": "ruled-8mm",
+   "icon": "calendar",
+   "tags": [
+    "每日",
+    "计划",
+    "时间块"
+   ],
+   "file": "daily-plan.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "monthly-goal",
+   "name": "月度目标与习惯",
+   "category": "计划与复盘",
+   "description": "月度目标拆解 + 习惯追踪表。",
+   "paper": "grid-5mm",
+   "icon": "target",
+   "tags": [
+    "月度",
+    "习惯",
+    "目标"
+   ],
+   "file": "monthly-goal.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "review-log",
+   "name": "错因复盘与间隔复习",
+   "category": "计划与复盘",
+   "description": "按遗忘曲线（1/3/7/15/30 天）追踪复习。",
+   "paper": "ruled-8mm",
+   "icon": "repeat",
+   "tags": [
+    "间隔复习",
+    "遗忘曲线",
+    "复习"
+   ],
+   "file": "review-log.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "lab-record",
+   "name": "实验记录",
+   "category": "科研",
+   "description": "目的、材料、步骤、数据、分析、结论，符合实验记录规范。",
+   "paper": "grid-5mm",
+   "icon": "flask-conical",
+   "tags": [
+    "实验",
+    "科研",
+    "记录"
+   ],
+   "file": "lab-record.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "meeting-minutes",
+   "name": "会议纪要",
+   "category": "工作",
+   "description": "议题、结论、待办（负责人 + 截止日）。",
+   "paper": "blank",
+   "icon": "users",
+   "tags": [
+    "会议",
+    "纪要",
+    "待办"
+   ],
+   "file": "meeting-minutes.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "project-plan",
+   "name": "项目计划",
+   "category": "工作",
+   "description": "目标、范围、里程碑、风险与分工。",
+   "paper": "blank",
+   "icon": "kanban",
+   "tags": [
+    "项目",
+    "计划",
+    "里程碑"
+   ],
+   "file": "project-plan.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "knowledge-card",
+   "name": "知识卡片",
+   "category": "知识管理",
+   "description": "概念 / 定义 / 例子 / 反例，用于闪卡复习。",
+   "paper": "blank",
+   "icon": "layers",
+   "tags": [
+    "概念",
+    "闪卡",
+    "卡片"
+   ],
+   "file": "knowledge-card.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "formula-derivation",
+   "name": "公式推导",
+   "category": "理科",
+   "description": "条件、公式、逐步推导、适用范围、应用示例。",
+   "paper": "grid-5mm",
+   "icon": "sigma",
+   "tags": [
+    "公式",
+    "数学",
+    "推导"
+   ],
+   "file": "formula-derivation.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "math-problem",
+   "name": "数学解题笔记",
+   "category": "理科",
+   "description": "题意、思路、解答、关键技巧。",
+   "paper": "grid-5mm",
+   "icon": "pi",
+   "tags": [
+    "数学",
+    "解题",
+    "考研数学"
+   ],
+   "file": "math-problem.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "vocabulary",
+   "name": "单词本",
+   "category": "语言",
+   "description": "单词、音标、释义、例句、记忆，按页成表。",
+   "paper": "ruled-7mm",
+   "icon": "type",
+   "tags": [
+    "单词",
+    "英语",
+    "背诵"
+   ],
+   "file": "vocabulary.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "mnemonic",
+   "name": "口诀记忆",
+   "category": "知识管理",
+   "description": "把要点压缩为口诀 / 谐音 / 画面。",
+   "paper": "blank",
+   "icon": "brain",
+   "tags": [
+    "口诀",
+    "记忆",
+    "背诵"
+   ],
+   "file": "mnemonic.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "exam-countdown",
+   "name": "考前复习清单",
+   "category": "考试",
+   "description": "倒计时、科目进度、薄弱点与每日安排。",
+   "paper": "ruled-8mm",
+   "icon": "timer",
+   "tags": [
+    "考研",
+    "考公",
+    "复习",
+    "倒计时"
+   ],
+   "file": "exam-countdown.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "essay-outline",
+   "name": "申论 / 作文提纲",
+   "category": "法考/公考",
+   "description": "审题、立意、分论点、素材积累。",
+   "paper": "ruled-8mm",
+   "icon": "pen-line",
+   "tags": [
+    "申论",
+    "公考",
+    "作文"
+   ],
+   "file": "essay-outline.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "case-analysis",
+   "name": "案例分析（法考主观题）",
+   "category": "法考/公考",
+   "description": "事实 → 争点 → 规范 → 涵摄 → 结论。",
+   "paper": "ruled-8mm",
+   "icon": "gavel",
+   "tags": [
+    "法考",
+    "案例",
+    "主观题"
+   ],
+   "file": "case-analysis.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "pharmacology-card",
+   "name": "药理药物卡",
+   "category": "医学",
+   "description": "药物分类、机制、适应证、不良反应、禁忌。",
+   "paper": "blank",
+   "icon": "pill",
+   "tags": [
+    "药理",
+    "医学",
+    "药物"
+   ],
+   "file": "pharmacology-card.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "anatomy-note",
+   "name": "解剖 / 图谱笔记",
+   "category": "医学",
+   "description": "结构图 + 标注 + 功能 + 临床联系，适合手写。",
+   "paper": "dots-5mm",
+   "icon": "activity",
+   "tags": [
+    "解剖",
+    "医学",
+    "图谱",
+    "手写"
+   ],
+   "file": "anatomy-note.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "thesis-matrix",
+   "name": "文献综述矩阵",
+   "category": "科研",
+   "description": "把多篇文献放在同一张表中对比，写综述前使用。",
+   "paper": "blank",
+   "icon": "table",
+   "tags": [
+    "综述",
+    "文献",
+    "论文写作"
+   ],
+   "file": "thesis-matrix.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  },
+  {
+   "id": "reading-list",
+   "name": "阅读清单",
+   "category": "阅读",
+   "description": "待读 / 在读 / 已读，附优先级与计划。",
+   "paper": "blank",
+   "icon": "library",
+   "tags": [
+    "书单",
+    "阅读",
+    "清单"
+   ],
+   "file": "reading-list.json",
+   "source": "原创整理",
+   "license": "CC0-1.0"
+  }
+ ]
+}

@@ -1,0 +1,87 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "reading-list",
+ "name": "阅读清单",
+ "category": "阅读",
+ "description": "待读 / 在读 / 已读，附优先级与计划。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "书单",
+  "阅读",
+  "清单"
+ ],
+ "paper": "blank",
+ "icon": "library",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "阅读清单 {{date}}"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "每本书一行，在读不超过 3 本。例:《认知心理学》｜在读｜P1｜计划本月读完。",
+   "removable": true
+  },
+  {
+   "type": "table",
+   "header": [
+    "书名",
+    "作者",
+    "状态",
+    "优先级",
+    "计划完成"
+   ],
+   "rows": [
+    [
+     "",
+     "",
+     "待读",
+     "P2",
+     ""
+    ],
+    [
+     "",
+     "",
+     "待读",
+     "P2",
+     ""
+    ],
+    [
+     "",
+     "",
+     "待读",
+     "P2",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "本月读完"
+  },
+  {
+   "type": "todo",
+   "items": [
+    {
+     "text": "",
+     "checked": false
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "想读理由 / 来源"
+  },
+  {
+   "type": "paragraph",
+   "text": ""
+  }
+ ]
+}

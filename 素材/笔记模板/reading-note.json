@@ -1,0 +1,151 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "reading-note",
+ "name": "读书笔记",
+ "category": "阅读",
+ "description": "书籍信息、章节要点、摘录与行动清单。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "读书",
+  "书评"
+ ],
+ "paper": "ruled-8mm",
+ "icon": "book-open",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "《{{ask:书名|}}》读书笔记"
+  },
+  {
+   "type": "table",
+   "header": [
+    "项目",
+    "内容"
+   ],
+   "rows": [
+    [
+     "作者",
+     ""
+    ],
+    [
+     "出版信息",
+     ""
+    ],
+    [
+     "开始 / 结束阅读",
+     "{{date}} → "
+    ],
+    [
+     "一句话评价",
+     ""
+    ],
+    [
+     "评分",
+     "☆☆☆☆☆"
+    ]
+   ],
+   "colWidths": [
+    0.25,
+    0.75
+   ]
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "边读边在「章节要点」里记 1–3 条；金句放到「摘录」并写页码；读完回答「核心问题」和「行动」。例:第 2 章要点=「复利的关键是时间而非收益率」。",
+   "removable": true
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "这本书在回答什么问题？"
+  },
+  {
+   "type": "paragraph",
+   "text": "",
+   "placeholder": "例:普通人如何建立长期投资习惯？"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "章节要点"
+  },
+  {
+   "type": "table",
+   "header": [
+    "章节",
+    "要点",
+    "页码"
+   ],
+   "rows": [
+    [
+     "",
+     "",
+     ""
+    ],
+    [
+     "",
+     "",
+     ""
+    ],
+    [
+     "",
+     "",
+     ""
+    ]
+   ],
+   "colWidths": [
+    0.2,
+    0.65,
+    0.15
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "摘录"
+  },
+  {
+   "type": "quote",
+   "text": "",
+   "cite": "第 页"
+  },
+  {
+   "type": "quote",
+   "text": "",
+   "cite": "第 页"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "我的思考 / 不同意之处"
+  },
+  {
+   "type": "paragraph",
+   "text": "",
+   "placeholder": "例:作者忽略了……"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "行动清单"
+  },
+  {
+   "type": "todo",
+   "items": [
+    {
+     "text": "",
+     "checked": false
+    },
+    {
+     "text": "",
+     "checked": false
+    }
+   ]
+  }
+ ]
+}

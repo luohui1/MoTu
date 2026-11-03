@@ -1,0 +1,106 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "vocabulary",
+ "name": "单词本",
+ "category": "语言",
+ "description": "单词、音标、释义、例句、记忆，按页成表。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "单词",
+  "英语",
+  "背诵"
+ ],
+ "paper": "ruled-7mm",
+ "icon": "type",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "单词本 · {{date}}"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "每天 20 个新词 + 复习前一天。例句尽量自己造或摘自真题。例:abate /əˈbeɪt/ v. 减弱 ｜ The storm abated by noon. ｜ a- + bate(降低)",
+   "removable": true
+  },
+  {
+   "type": "table",
+   "header": [
+    "单词",
+    "音标",
+    "词性·释义",
+    "例句",
+    "词根 / 记忆"
+   ],
+   "rows": [
+    [
+     "",
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "",
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "",
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "",
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "",
+     "",
+     "",
+     "",
+     ""
+    ]
+   ],
+   "colWidths": [
+    0.15,
+    0.15,
+    0.2,
+    0.3,
+    0.2
+   ]
+  },
+  {
+   "type": "callout",
+   "kind": "question",
+   "title": "自测",
+   "text": "遮住释义，能说出几个？",
+   "children": [
+    {
+     "type": "todo",
+     "items": [
+      {
+       "text": "全部",
+       "checked": false
+      },
+      {
+       "text": "部分，标记不熟的",
+       "checked": false
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

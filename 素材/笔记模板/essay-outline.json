@@ -1,0 +1,130 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "essay-outline",
+ "name": "申论 / 作文提纲",
+ "category": "法考/公考",
+ "description": "审题、立意、分论点、素材积累。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "申论",
+  "公考",
+  "作文"
+ ],
+ "paper": "ruled-8mm",
+ "icon": "pen-line",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "申论提纲 · {{ask:主题|}}"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "先审题，写出核心立意与分论点，再配素材。每个分论点至少一个事实 + 一个政策依据。例:主题=基层治理 → 分论点=「数字赋能」「多元共治」「制度保障」。",
+   "removable": true
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "题干要点"
+  },
+  {
+   "type": "paragraph",
+   "text": "",
+   "placeholder": "划出关键词与限定条件"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "核心立意（一句话）"
+  },
+  {
+   "type": "paragraph",
+   "text": ""
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "提纲"
+  },
+  {
+   "type": "list",
+   "style": "ordered",
+   "items": [
+    {
+     "text": "分论点 1：",
+     "children": [
+      {
+       "text": "论据 / 事实"
+      },
+      {
+       "text": "政策依据"
+      }
+     ]
+    },
+    {
+     "text": "分论点 2："
+    },
+    {
+     "text": "分论点 3："
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "可用素材 / 金句"
+  },
+  {
+   "type": "table",
+   "header": [
+    "类型",
+    "内容",
+    "出处"
+   ],
+   "rows": [
+    [
+     "数据",
+     "",
+     ""
+    ],
+    [
+     "政策",
+     "",
+     ""
+    ],
+    [
+     "案例",
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "成文自检"
+  },
+  {
+   "type": "todo",
+   "items": [
+    {
+     "text": "审题无偏差",
+     "checked": false
+    },
+    {
+     "text": "层次清晰",
+     "checked": false
+    },
+    {
+     "text": "字数符合",
+     "checked": false
+    }
+   ]
+  }
+ ]
+}

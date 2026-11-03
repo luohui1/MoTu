@@ -1,0 +1,79 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "anatomy-note",
+ "name": "解剖 / 图谱笔记",
+ "category": "医学",
+ "description": "结构图 + 标注 + 功能 + 临床联系，适合手写。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "解剖",
+  "医学",
+  "图谱",
+  "手写"
+ ],
+ "paper": "dots-5mm",
+ "icon": "activity",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "{{ask:结构名称|}}"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "先在手写区绘图并标注，再填表。临床联系写一句。例:股动脉：位于腹股沟韧带中点深面；临床=穿刺点。",
+   "removable": true
+  },
+  {
+   "type": "ink",
+   "height": 320,
+   "hint": "手绘结构图，用不同颜色标注"
+  },
+  {
+   "type": "table",
+   "header": [
+    "结构",
+    "位置",
+    "功能",
+    "神经 / 血供"
+   ],
+   "rows": [
+    [
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "",
+     "",
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "临床联系"
+  },
+  {
+   "type": "paragraph",
+   "text": "",
+   "placeholder": "例:损伤后表现为……"
+  },
+  {
+   "type": "heading",
+   "level": 3,
+   "text": "记忆法"
+  },
+  {
+   "type": "paragraph",
+   "text": ""
+  }
+ ]
+}

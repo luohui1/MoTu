@@ -1,0 +1,119 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "case-analysis",
+ "name": "案例分析（法考主观题）",
+ "category": "法考/公考",
+ "description": "事实 → 争点 → 规范 → 涵摄 → 结论。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "法考",
+  "案例",
+  "主观题"
+ ],
+ "paper": "ruled-8mm",
+ "icon": "gavel",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "案例分析 · {{ask:案由|}}"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "按「请求权基础」或三阶层思路写：先梳理事实时间线，再找争点，再引法条涵摄，最后下结论。例:争点=「甲的行为是否构成无权代理」。",
+   "removable": true
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "案情与时间线"
+  },
+  {
+   "type": "table",
+   "header": [
+    "时间",
+    "事实"
+   ],
+   "rows": [
+    [
+     "",
+     ""
+    ],
+    [
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "争点"
+  },
+  {
+   "type": "list",
+   "style": "ordered",
+   "items": [
+    {
+     "text": ""
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "适用规范"
+  },
+  {
+   "type": "table",
+   "header": [
+    "争点",
+    "法条",
+    "要件"
+   ],
+   "rows": [
+    [
+     "",
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "涵摄（要件逐项对照事实）"
+  },
+  {
+   "type": "paragraph",
+   "text": ""
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "结论"
+  },
+  {
+   "type": "paragraph",
+   "text": ""
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "易错点 / 得分点"
+  },
+  {
+   "type": "list",
+   "style": "bullet",
+   "items": [
+    {
+     "text": ""
+    }
+   ]
+  }
+ ]
+}

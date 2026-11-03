@@ -1,0 +1,89 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "review-log",
+ "name": "错因复盘与间隔复习",
+ "category": "计划与复盘",
+ "description": "按遗忘曲线（1/3/7/15/30 天）追踪复习。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "间隔复习",
+  "遗忘曲线",
+  "复习"
+ ],
+ "paper": "ruled-8mm",
+ "icon": "repeat",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "复习记录 · {{ask:科目|}}"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "学完一个知识点就登记，到了复习日打 ✓。复习时先回忆再看笔记。例:「边际效用」学于 11/02 → 11/03、11/05、11/09、11/17、12/02 复习。",
+   "removable": true
+  },
+  {
+   "type": "table",
+   "header": [
+    "知识点",
+    "学习日",
+    "D+1",
+    "D+3",
+    "D+7",
+    "D+15",
+    "D+30",
+    "掌握度"
+   ],
+   "rows": [
+    [
+     "",
+     "{{date}}",
+     "□",
+     "□",
+     "□",
+     "□",
+     "□",
+     "★☆☆"
+    ],
+    [
+     "",
+     "{{date}}",
+     "□",
+     "□",
+     "□",
+     "□",
+     "□",
+     "★☆☆"
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "本周易忘清单"
+  },
+  {
+   "type": "list",
+   "style": "bullet",
+   "items": [
+    {
+     "text": ""
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "复习策略调整"
+  },
+  {
+   "type": "paragraph",
+   "text": ""
+  }
+ ]
+}

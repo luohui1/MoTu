@@ -1,0 +1,135 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "monthly-goal",
+ "name": "月度目标与习惯",
+ "category": "计划与复盘",
+ "description": "月度目标拆解 + 习惯追踪表。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "月度",
+  "习惯",
+  "目标"
+ ],
+ "paper": "grid-5mm",
+ "icon": "target",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "{{date}} 月度目标"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "目标用「动词 + 数量 + 截止日期」写。习惯追踪每天打 ✓。例:背完 300 个核心词汇，截止月底。",
+   "removable": true
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "本月 3 个目标"
+  },
+  {
+   "type": "todo",
+   "items": [
+    {
+     "text": "目标 1：",
+     "checked": false
+    },
+    {
+     "text": "目标 2：",
+     "checked": false
+    },
+    {
+     "text": "目标 3：",
+     "checked": false
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "拆解到周"
+  },
+  {
+   "type": "table",
+   "header": [
+    "周",
+    "里程碑",
+    "完成"
+   ],
+   "rows": [
+    [
+     "第 1 周",
+     "",
+     ""
+    ],
+    [
+     "第 2 周",
+     "",
+     ""
+    ],
+    [
+     "第 3 周",
+     "",
+     ""
+    ],
+    [
+     "第 4 周",
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "习惯追踪（每天打 ✓）"
+  },
+  {
+   "type": "table",
+   "header": [
+    "习惯",
+    "1–7",
+    "8–14",
+    "15–21",
+    "22–31"
+   ],
+   "rows": [
+    [
+     "早起",
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "刷题",
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "运动",
+     "",
+     "",
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "月末复盘"
+  },
+  {
+   "type": "paragraph",
+   "text": ""
+  }
+ ]
+}

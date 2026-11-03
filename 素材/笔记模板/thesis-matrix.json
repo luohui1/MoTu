@@ -1,0 +1,109 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "thesis-matrix",
+ "name": "文献综述矩阵",
+ "category": "科研",
+ "description": "把多篇文献放在同一张表中对比，写综述前使用。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "综述",
+  "文献",
+  "论文写作"
+ ],
+ "paper": "blank",
+ "icon": "table",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "综述矩阵 · {{ask:主题|}}"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "每篇文献一行。先填表，再按列写综述段落。例:列=方法、样本、主要发现、局限。",
+   "removable": true
+  },
+  {
+   "type": "table",
+   "header": [
+    "文献",
+    "年份",
+    "方法",
+    "样本 / 数据",
+    "主要发现",
+    "局限",
+    "与我的关系"
+   ],
+   "rows": [
+    [
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     ""
+    ],
+    [
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "共同点"
+  },
+  {
+   "type": "list",
+   "style": "bullet",
+   "items": [
+    {
+     "text": ""
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "分歧点"
+  },
+  {
+   "type": "list",
+   "style": "bullet",
+   "items": [
+    {
+     "text": ""
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "研究空白（我的切入点）"
+  },
+  {
+   "type": "paragraph",
+   "text": ""
+  }
+ ]
+}

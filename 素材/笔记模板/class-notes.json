@@ -1,0 +1,113 @@
+{
+ "schema": "motu.note-template/1",
+ "id": "class-notes",
+ "name": "课堂笔记",
+ "category": "学习方法",
+ "description": "课程、日期、要点、板书、疑问、作业。",
+ "source": "原创整理",
+ "license": "CC0-1.0",
+ "tags": [
+  "课堂",
+  "课程",
+  "笔记"
+ ],
+ "paper": "ruled-8mm",
+ "icon": "graduation-cap",
+ "title": "{{title}}",
+ "blocks": [
+  {
+   "type": "heading",
+   "level": 1,
+   "text": "{{ask:课程|}} · {{date}} {{weekday}}"
+  },
+  {
+   "type": "callout",
+   "kind": "tip",
+   "title": "怎么用",
+   "text": "上课只记结构：标题 + 要点 + 例子；不明白的先打「？」课后补。例:要点=「三权分立：立法/行政/司法」。",
+   "removable": true
+  },
+  {
+   "type": "table",
+   "header": [
+    "教师",
+    "章节",
+    "页码范围"
+   ],
+   "rows": [
+    [
+     "",
+     "",
+     ""
+    ]
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "本节目标"
+  },
+  {
+   "type": "list",
+   "style": "bullet",
+   "items": [
+    {
+     "text": ""
+    }
+   ]
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "笔记"
+  },
+  {
+   "type": "paragraph",
+   "text": "",
+   "placeholder": "要点 / 公式 / 例子"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "板书 / 图示"
+  },
+  {
+   "type": "canvas",
+   "height": 240,
+   "hint": "画出板书图或结构图"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "没听懂（课后补）"
+  },
+  {
+   "type": "list",
+   "style": "bullet",
+   "items": [
+    {
+     "text": ""
+    }
+   ],
+   "placeholder": "例:为什么……？"
+  },
+  {
+   "type": "heading",
+   "level": 2,
+   "text": "作业与截止"
+  },
+  {
+   "type": "todo",
+   "items": [
+    {
+     "text": "",
+     "checked": false
+    },
+    {
+     "text": "",
+     "checked": false
+    }
+   ]
+  }
+ ]
+}
