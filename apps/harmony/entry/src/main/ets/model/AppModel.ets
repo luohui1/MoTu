@@ -90,8 +90,6 @@ export class AppModel {
   // —— 面板 ——
   /** 平板左侧栏（L1 玻璃，从左缘滑出覆盖） */
   sidebarOpen: boolean = false;
-  /** 导图笔记左侧的 Pen Kit 手写栏（打开导图时自动收起，顶栏按钮展开） */
-  inkPaneOpen: boolean = false;
   /** PC 列表栏 */
   listColumnOpen: boolean = true;
   phoneTab: PhoneTab = PhoneTab.Maps;
@@ -123,6 +121,8 @@ export class AppModel {
   penColor: string = '#2C2F36';
   /** 内容区左下角显示帧率 / 落笔延迟（⋯ 菜单开关，实测用） */
   showStats: boolean = false;
+  /** 手指也能书写（默认关：手指平移 / 缩放 / 点选） */
+  fingerInk: boolean = false;
   /** 手写笔记的书写后端：'penkit'（默认，系统 Pen Kit 手写套件）| 'engine'（自研 C 层 + GPU 路径，仅保留作备选，见 手写方案.md） */
   inkBackend: string = 'penkit';
 

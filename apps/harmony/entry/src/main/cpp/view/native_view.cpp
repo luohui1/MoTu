@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <dlfcn.h>
 #include <cstdio>
 #include <cstring>
 
@@ -373,6 +374,7 @@ void NativeView::renderContentLocked(uint64_t seq)
     }
     const int64_t t1 = nowNs();
     readStateLocked();
+    const int64_t t2 = nowNs();
     Viewport vp;
     {
         std::lock_guard<std::mutex> lk(vpMu_);
@@ -423,14 +425,26 @@ void NativeView::renderContentLocked(uint64_t seq)
             dh = y1 - y0 + 1;
         }
     }
-    prevFrame_ = frame_;
+    const int64_t t3 = nowNs();
+    // 三块缓冲轮换，不再每次分配 / 拷两份整帧：
+    //   prevFrame_ ← 本帧（下次比较用），frame_ ← 上一帧的旧内存（下次渲染目标），
+    //   交给 GPU 的那份从 spare_ 拷一次；setContent 用 swap 交接，旧的 incoming 缓冲换回 spare_ 复用
+    std::swap(prevFrame_, frame_);
     prevVp_ = vp;
     // 背景色取左上角像素（BGRA）
-    gl_.setClearColor(frame_[2] / 255.0f, frame_[1] / 255.0f, frame_[0] / 255.0f);
-    std::vector<uint8_t> copy(frame_);
-    gl_.setContent(std::move(copy), static_cast<int>(w), static_cast<int>(h), vp, seq, dx, dy, dw, dh);
-    LOGI("[引擎重画] 绘制 %{public}.1f ms，含比较 / 拷贝共 %{public}.1f ms，脏区 %{public}dx%{public}d",
-         (t1 - t0) / 1e6, (nowNs() - t0) / 1e6, dw, dh);
+    gl_.setClearColor(prevFrame_[2] / 255.0f, prevFrame_[1] / 255.0f, prevFrame_[0] / 255.0f);
+    // 没有变化也照拷一份：渲染线程可能正在分批上传，交给它的缓冲必须是完整一帧
+    const bool fresh = spare_.size() != prevFrame_.size();
+    spare_.resize(prevFrame_.size());
+    const int64_t t3a = nowNs();
+    std::memcpy(spare_.data(), prevFrame_.data(), prevFrame_.size());
+    const int64_t t3b = nowNs();
+    gl_.setContent(std::move(spare_), static_cast<int>(w), static_cast<int>(h), vp, seq, dx, dy, dw, dh);
+    const int64_t t4 = nowNs();
+    LOGI("[引擎重画] 绘制 %{public}.1f / 状态 %{public}.1f / 比较 %{public}.1f / 申请%{public}s %{public}.1f / 拷贝 %{public}.1f / "
+         "交接 %{public}.1f ms，脏区 %{public}dx%{public}d",
+         (t1 - t0) / 1e6, (t2 - t1) / 1e6, (t3 - t2) / 1e6, fresh ? "(新)" : "", (t3a - t3) / 1e6, (t3b - t3a) / 1e6,
+         (t4 - t3b) / 1e6, dw, dh);
     refreshPrediction();
 }
 
@@ -485,6 +499,8 @@ void NativeView::interceptTool(const std::string &json)
     const std::string cmd = j.str("cmd");
     if (cmd == "set_tool") {
         tool_.tool = j.str("tool", "pen");
+    } else if (cmd == "set_finger_ink") {
+        tool_.fingerInk = j.boolean("on", false);
     } else if (cmd == "set_brush") {
         tool_.brush = j.str("brush", "pen");
         tool_.colorHex = j.str("color", tool_.colorHex);
@@ -539,6 +555,9 @@ std::string NativeView::applySync(const std::string &json)
         return "{\"ok\":true}";
     }
     interceptTool(json);
+    if (cmd == "set_finger_ink") {
+        return "{\"ok\":true}";  // 只影响 C 层输入判定，不进引擎
+    }
     // 等排队的命令做完，保证与笔迹 / 平移的先后顺序
     {
         std::unique_lock<std::mutex> lk(jobMu_);
@@ -618,6 +637,29 @@ std::string NativeView::pointerJson(const char *phase, int id, const char *tool,
     return s + "}";
 }
 
+namespace {
+// Pen Kit 报点预测 C 接口（hms/native/sysroot/usr/include/handwrite/native_handwrite_api.h，6.0.0(20) 起，
+// 库 libhandwrite_ndk.z.so）。工程最低兼容 API 12，所以运行时 dlopen：系统没有这个库就不做预测。
+// 结构体与头文件里的 HandWrite_HistoricalPoint 逐字段一致。
+// 依据：https://developer.huawei.com/consumer/cn/doc/doccenter-references/api/pen-handwrite-c
+using PredictFn = int32_t (*)(const NativeView::PredictPoint *, int32_t, float *, float *);
+
+PredictFn predictFn()
+{
+    static PredictFn fn = []() -> PredictFn {
+        void *lib = dlopen("libhandwrite_ndk.z.so", RTLD_NOW | RTLD_LOCAL);
+        if (lib == nullptr) {
+            LOGW("Pen Kit 报点预测不可用（没有 libhandwrite_ndk.z.so）");
+            return nullptr;
+        }
+        auto f = reinterpret_cast<PredictFn>(dlsym(lib, "HMS_HandWrite_GetPredictPoint"));
+        LOGI("Pen Kit 报点预测 %{public}s", f != nullptr ? "已接入" : "缺少 HMS_HandWrite_GetPredictPoint");
+        return f;
+    }();
+    return fn;
+}
+}  // namespace
+
 bool NativeView::inMinimap(float x, float y)
 {
     std::lock_guard<std::mutex> lk(vpMu_);
@@ -648,13 +690,24 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
     OH_NativeXComponent_GetTouchPointTiltY(component, index, &tiltY);
     const int64_t recvNs = nowNs();
     const float x = ev.x / scale_, y = ev.y / scale_;  // 协议用逻辑像素
-    const float pressure = std::min(1.0f, std::max(0.0f, ev.force));
+    float pressure = std::min(1.0f, std::max(0.0f, ev.force));
     const double tMs = static_cast<double>(ev.timeStamp) / 1e6;
-    const bool pen = toolType == OH_NATIVEXCOMPONENT_TOOL_TYPE_PEN || toolType == OH_NATIVEXCOMPONENT_TOOL_TYPE_PENCIL ||
-                     toolType == OH_NATIVEXCOMPONENT_TOOL_TYPE_BRUSH || toolType == OH_NATIVEXCOMPONENT_TOOL_TYPE_AIRBRUSH;
+    const bool stylus = toolType == OH_NATIVEXCOMPONENT_TOOL_TYPE_PEN || toolType == OH_NATIVEXCOMPONENT_TOOL_TYPE_PENCIL ||
+                        toolType == OH_NATIVEXCOMPONENT_TOOL_TYPE_BRUSH || toolType == OH_NATIVEXCOMPONENT_TOOL_TYPE_AIRBRUSH;
     const bool rubber = toolType == OH_NATIVEXCOMPONENT_TOOL_TYPE_RUBBER;
     const bool mouse = toolType == OH_NATIVEXCOMPONENT_TOOL_TYPE_MOUSE;
+    // 手指书写开着时，单指按笔处理（多指仍是捏合 / 撤销手势）
+    const bool fingerAsPen = tool_.fingerInk && !stylus && !rubber && !mouse && ev.numPoints <= 1 && !pinching_ &&
+                             (mode_ == Mode::None || mode_ == Mode::Ink || activeId_ == ev.id);
+    if (fingerAsPen && pressure <= 0) {
+        pressure = 0.5f;  // 手指没有压力，按中等压力
+    }
+    const bool pen = stylus || fingerAsPen;
     const bool finger = !pen && !rubber && !mouse;
+    if (ev.type == OH_NATIVEXCOMPONENT_DOWN) {
+        LOGI("[输入] 落下 工具类型=%{public}d 压力=%{public}.2f 当前工具=%{public}s", static_cast<int>(toolType), pressure,
+             tool_.tool.c_str());
+    }
 
     // 历史点（两次回调之间被合并的中间点）
     std::vector<OH_NativeXComponent_HistoricalPoint> history;
@@ -696,6 +749,8 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
                 }
                 p.r = strokeRadius(pressure);
                 live_.pts.push_back(p);
+                predictHist_.clear();
+                predictHist_.push_back({ev.x, ev.y, ev.timeStamp, pressure});
                 strokeCmds_.clear();
                 strokeCmds_.push_back(pointerJson("down", ev.id, toolName, x, y, pressure, tiltX, tiltY, tMs, ""));
                 gl_.setLiveStroke(live_, recvNs);
@@ -722,6 +777,14 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
                 liveVp_.toContent(ev.x, ev.y, p.x, p.y);
                 p.r = strokeRadius(pressure);
                 live_.pts.push_back(p);
+                for (const auto &h : history) {
+                    predictHist_.push_back({h.x, h.y, h.timeStamp, h.force});
+                }
+                predictHist_.push_back({ev.x, ev.y, ev.timeStamp, pressure});
+                if (predictHist_.size() > kPredictHistory) {
+                    predictHist_.erase(predictHist_.begin(),
+                                       predictHist_.begin() + static_cast<long>(predictHist_.size() - kPredictHistory));
+                }
             }
             for (const auto &h : history) {
                 char b[128];
@@ -732,7 +795,24 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
             const std::string cmd = pointerJson("move", ev.id, toolName, x, y, pressure, tiltX, tiltY, tMs, co);
             if (mode_ == Mode::Ink) {
                 strokeCmds_.push_back(cmd);
-                gl_.setLiveStroke(live_, recvNs);
+                // 预测点只接在显示用的副本末端，不写进笔迹；下一次报点到来就被真实点替换
+                PredictFn predict = predictFn();
+                float px = 0, py = 0;
+                if (predict != nullptr && predictHist_.size() >= 3 &&
+                    predict(predictHist_.data(), static_cast<int32_t>(predictHist_.size()), &px, &py) == 0 &&
+                    std::hypot(px - ev.x, py - ev.y) < 80 * scale_) {
+                    InkStroke shown = live_;
+                    InkPoint tip;
+                    {
+                        std::lock_guard<std::mutex> lk(vpMu_);
+                        liveVp_.toContent(px, py, tip.x, tip.y);
+                    }
+                    tip.r = live_.pts.back().r;
+                    shown.pts.push_back(tip);
+                    gl_.setLiveStroke(shown, recvNs);
+                } else {
+                    gl_.setLiveStroke(live_, recvNs);
+                }
             } else {
                 enqueue({cmd}, true, 0);
             }
@@ -778,6 +858,7 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
             }
             gestureDx_ = gestureDy_ = 0;
             enqueue({p}, true, seq);
+            emit("{\"event\":\"pan\",\"on\":false}");
         } else if (mode_ == Mode::Forward) {
             enqueue({pointerJson("cancel", activeId_, "finger", x, y, 0.5f, 0, 0, tMs, "")}, true, 0);
         }
@@ -805,6 +886,7 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
     if (ev.type == OH_NATIVEXCOMPONENT_MOVE) {
         if (mode_ == Mode::Tap && std::hypot(x - downX_, y - downY_) > 6) {
             mode_ = Mode::Pan;
+            emit("{\"event\":\"pan\",\"on\":true}");  // 外壳据此收起节点气泡
         }
         if (mode_ == Mode::Pan) {
             gestureDx_ += x - lastX_;
@@ -829,6 +911,7 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
         gestureDx_ = gestureDy_ = 0;
         refreshPrediction();
         enqueue({p}, true, seq);
+        emit("{\"event\":\"pan\",\"on\":false}");
     } else if (mode_ == Mode::Forward || mode_ == Mode::Tap) {
         const bool cancel = ev.type == OH_NATIVEXCOMPONENT_CANCEL;
         std::vector<std::string> cmds;

@@ -36,6 +36,8 @@ export function moreMenu(model: AppModel, actions: AppActions | undefined) {
         const on: boolean = AppStorage.get<boolean>(GlassSwitch.KEY_BLUR) !== false;
         AppStorage.setOrCreate<boolean>(GlassSwitch.KEY_BLUR, !on);
       })
+    MenuItem({ content: model.fingerInk ? '手指书写：关' : '手指书写：开' })
+      .onClick(() => actions?.setFingerInk(!model.fingerInk))
     MenuItem({ content: model.showStats ? '隐藏帧率' : '显示帧率（实测）' })
       .onClick(() => {
         model.showStats = !model.showStats;

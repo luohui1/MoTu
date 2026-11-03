@@ -54,6 +54,8 @@ struct Model {
     std::vector<Stroke> strokes;
     std::string selection;
     int nextId = 1;
+    /** 导图在画布上的位置（中心主题左缘中点，内容坐标）：导图是画布上的一个元素，拖中心主题整体移动 */
+    float originX = 0, originY = 0;
 };
 
 struct Box {
@@ -132,13 +134,14 @@ struct MotuEngine {
     std::string viewMode = "map";
     std::string paper = "blank";
     // 指针状态
-    enum class Drag { None, Ink, Pan, Erase, Tap, NodeCandidate, NodeDrag, Lasso, MoveSel, Mini } drag = Drag::None;
+    enum class Drag { None, Ink, Pan, Erase, Tap, NodeCandidate, NodeDrag, MoveMap, Lasso, MoveSel, Mini } drag = Drag::None;
     Stroke cur;
     std::string dragNode, dropTarget;
     float dragVX = 0, dragVY = 0;          // 拖节点时指针位置（视图逻辑坐标）
     std::vector<Pt> lasso;                 // 套索路径（内容坐标）
     std::vector<size_t> selStrokes;        // 套索选中的笔迹下标
     bool focusMode = false;                // 聚焦模式：非当前分支 20% 透明（设计规范 5.2）
+    int selRev = 0;                        // 用户点选节点的次数（外壳据此弹出节点操作气泡，同一节点再点也算）
     bool minimap = true;                   // 缩略图（组件规范 Minimap：160×110，视口矩形 accent 描边）
     std::vector<Pt> predicted;
     float lastX = 0, lastY = 0, downX = 0, downY = 0;
@@ -364,7 +367,7 @@ void layout(MotuEngine *e)
         return;
     }
     const Node &root = e->m.nodes[0];
-    place(e, root, 0, -subtreeH(e, root, 0) / 2, 0, -1);
+    place(e, root, e->m.originX, e->m.originY - subtreeH(e, root, 0) / 2, 0, -1);
 }
 
 Rgba branchColor(MotuEngine *e, const Node &n, int branch)
@@ -423,7 +426,9 @@ void saveModel(MotuEngine *e)
     if (e->savePath.empty()) {
         return;
     }
-    std::string o = "{\"kind\":" + jsonQuote(e->kind) + ",\"nextId\":" + std::to_string(e->m.nextId) + ",\"nodes\":[";
+    std::string o = "{\"kind\":" + jsonQuote(e->kind) + ",\"nextId\":" + std::to_string(e->m.nextId) +
+                    ",\"originX\":" + std::to_string(e->m.originX) + ",\"originY\":" + std::to_string(e->m.originY) +
+                    ",\"nodes\":[";
     for (size_t i = 0; i < e->m.nodes.size(); ++i) {
         const Node &n = e->m.nodes[i];
         o += (i ? "," : "");
@@ -468,6 +473,8 @@ bool loadModel(MotuEngine *e)
     }
     Model m;
     m.nextId = static_cast<int>(j.num("nextId", 1));
+    m.originX = static_cast<float>(j.num("originX", 0));
+    m.originY = static_cast<float>(j.num("originY", 0));
     if (const Json *nodes = j.get("nodes")) {
         for (const auto &nj : nodes->arr) {
             Node n;
@@ -972,9 +979,18 @@ std::string onPointer(MotuEngine *e, const Json &j)
         if (e->drag == MotuEngine::Drag::Tap && d > 6) {
             e->drag = MotuEngine::Drag::Pan;
         }
-        if (e->drag == MotuEngine::Drag::NodeCandidate && d > 6 && !e->dragNode.empty() &&
-            !findNode(e, e->dragNode)->parent.empty()) {
-            e->drag = MotuEngine::Drag::NodeDrag;
+        if (e->drag == MotuEngine::Drag::NodeCandidate && d > 6 && !e->dragNode.empty()) {
+            if (findNode(e, e->dragNode)->parent.empty()) {
+                snapshot(e);
+                e->drag = MotuEngine::Drag::MoveMap;  // 拖中心主题：整张导图作为一个元素移动
+            } else {
+                e->drag = MotuEngine::Drag::NodeDrag;
+            }
+        }
+        if (e->drag == MotuEngine::Drag::MoveMap) {
+            e->m.originX += (x - e->lastX) / e->zoom;
+            e->m.originY += (y - e->lastY) / e->zoom;
+            ++e->rev;
         }
         if (e->drag == MotuEngine::Drag::Pan) {
             e->panX += x - e->lastX;
@@ -1044,10 +1060,14 @@ std::string onPointer(MotuEngine *e, const Json &j)
             } else if (!hit.empty()) {
                 inkEnd(e, false);
                 e->m.selection = hit;
+                ++e->selRev;
                 ++e->rev;
             } else {
                 inkEnd(e, up);
             }
+        } else if (drag == MotuEngine::Drag::MoveMap) {
+            changed(e);
+            e->dragNode.clear();
         } else if (drag == MotuEngine::Drag::NodeDrag) {
             if (up && !e->dropTarget.empty()) {
                 // 拖到另一个节点上：换父节点（PRD 4.2）
@@ -1082,8 +1102,9 @@ std::string onPointer(MotuEngine *e, const Json &j)
                 changed(e);
             } else {
                 const std::string hit = isMap ? hitNode(e, x, y) : "";
-                e->m.selection = hit.empty() ? e->m.selection : hit;
+                e->m.selection = hit;  // 点空白取消选中（节点操作气泡随之收起）
                 e->selStrokes.clear();
+                ++e->selRev;
                 ++e->rev;
             }
             e->dragNode.clear();
@@ -1963,6 +1984,8 @@ char *motu_engine_get_state_json(MotuEngine *e)
                      ",\"can_undo\":" + (e->undo.empty() ? "false" : "true") +
                      ",\"can_redo\":" + (e->redo.empty() ? "false" : "true") +
                      ",\"selection\":" + (e->m.selection.empty() ? "null" : jsonQuote(e->m.selection)) +
+                     ",\"sel_rev\":" + std::to_string(e->selRev) +
+                     ",\"root\":" + jsonQuote(e->m.nodes.empty() ? "" : e->m.nodes[0].id) +
                      ",\"tool\":" + jsonQuote(e->tool) + ",\"theme\":" + jsonQuote(e->theme.id) +
                      ",\"writing\":" + (e->drag == MotuEngine::Drag::Ink ? "true" : "false") + ",\"viewport\":{\"pan_x\":" +
                      std::to_string(e->panX) + ",\"pan_y\":" + std::to_string(e->panY) + ",\"zoom\":" + std::to_string(e->zoom) +

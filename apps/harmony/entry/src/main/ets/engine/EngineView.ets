@@ -13,7 +13,7 @@ import { AppActions } from '../model/AppActions';
 import { AppModel } from '../model/AppModel';
 import { NoteKind } from '../workspace/NoteMeta';
 import { Colors, Motion, Radius } from '../design/Tokens';
-import { TOOL_HAND } from '../design/PenDock';
+import { InkToolbar } from '../design/InkToolbar';
 import { Log } from '../common/Log';
 import { EngineSink } from './EngineSink';
 import { EngineCommands, MOD_ALT, MOD_CTRL, MOD_META, MOD_SHIFT } from './EngineCommands';
@@ -49,6 +49,12 @@ class ViewEvent {
   on: boolean = false;
   node: string = '';
   gpu: boolean = false;
+}
+
+class SelState {
+  selection: string | null = null;
+  sel_rev: number = 0;
+  root: string = '';
 }
 
 class NodeRectInfo {
@@ -94,8 +100,16 @@ export struct EngineView {
   @State private editH: number = 36;
   @State private statsText: string = '';
   // 导图浮动工具（右下，缩略图上方）
-  @State private focusMode: boolean = false;
-  @State private minimap: boolean = true;
+  // 选中节点的操作气泡
+  @State private bubbleActive: boolean = false;
+  @State private bubbleNode: string = '';
+  @State private bubbleIsRoot: boolean = false;
+  @State private bubbleX: number = 0;
+  @State private bubbleY: number = 0;
+  /** 手指平移 / 捏合中：气泡先收起 */
+  @State private panning: boolean = false;
+  private lastSelRev: number = -1;
+  private viewW: number = 800;
   private handle: number = 0;
   private viewId: string = '';
   private statsTimer: number = -1;
@@ -118,8 +132,8 @@ export struct EngineView {
   onNoteChanged(): void {
     // 同一个 EngineView 切到另一篇笔记：换引擎实例，XComponent / GPU 渲染线程复用
     this.editing = false;
-    this.focusMode = false;
-    this.minimap = true;
+    this.bubbleActive = false;
+    this.lastSelRev = -1;
     this.closeEngine();
     this.openEngine();
   }
@@ -145,8 +159,9 @@ export struct EngineView {
     this.actions.registerEngine(this.noteId, new NativeSink(this.handle));
     if (this.isMap()) {
       // 默认浏览；缩略图默认关（界面只保留底部一条工具）
-      this.actions.selectTool(TOOL_HAND);
-      this.minimap = false;
+      // 画布上默认用笔写；手指平移 / 缩放 / 点选 / 拖节点，笔点一下节点即选中
+      this.actions.selectTool(0);
+      this.send(EngineCommands.setFingerInk(this.model.fingerInk));
       this.send(EngineCommands.setMinimap(false));
     }
     Log.i(`EngineView 打开 ${this.noteId} ${nativeEngine.backendInfo()}`);
@@ -174,8 +189,19 @@ export struct EngineView {
     } catch (e) {
       return;
     }
-    // 'writing'（落笔 / 抬笔）事件不触发任何界面刷新：书写时界面不得变灰、变淡、闪动
-    if (ev.event === 'edit') {
+    if (ev.event === 'state') {
+      this.refreshBubble();
+    } else if (ev.event === 'pan') {
+      this.panning = ev.on;
+      if (!ev.on) {
+        this.refreshBubble();
+      }
+    } else if (ev.event === 'writing') {
+      // 开始书写：气泡收起，直到再次点选节点（只在可见时改一次，不随每一笔闪动）
+      if (ev.on && this.bubbleActive) {
+        this.bubbleActive = false;
+      }
+    } else if (ev.event === 'edit') {
       this.beginEdit(ev.node);
     } else if (ev.event === 'render') {
       this.gpu = ev.gpu;
@@ -333,53 +359,95 @@ export struct EngineView {
     }
   }
 
+  // ---------------- 选中节点的操作气泡 ----------------
+
+  /** 引擎每次出新帧都会发 state 事件：用户点选节点（sel_rev 变化）时弹出气泡，其余时候只跟着节点挪位置 */
+  private refreshBubble(): void {
+    if (this.handle === 0 || !this.isMap()) {
+      return;
+    }
+    let st: SelState;
+    try {
+      st = JSON.parse(nativeEngine.getStateJson(this.handle)) as SelState;
+    } catch (e) {
+      return;
+    }
+    const sel: string = st.selection === null || st.selection === undefined ? '' : st.selection;
+    if (st.sel_rev !== this.lastSelRev) {
+      this.lastSelRev = st.sel_rev;
+      this.bubbleActive = sel.length > 0;
+    }
+    if (sel.length === 0) {
+      this.bubbleActive = false;
+    }
+    if (!this.bubbleActive) {
+      return;
+    }
+    this.bubbleNode = sel;
+    this.bubbleIsRoot = st.root === sel;
+    try {
+      const r: NodeRectInfo = JSON.parse(nativeEngine.nodeRect(this.handle, sel)) as NodeRectInfo;
+      if (r.rect.length >= 4) {
+        const w: number = this.bubbleIsRoot ? 180 : 270;
+        this.bubbleX = Math.max(8, Math.min(this.viewW - w - 8, r.rect[0] + r.rect[2] / 2 - w / 2));
+        this.bubbleY = r.rect[1] > 64 ? r.rect[1] - 58 : r.rect[1] + r.rect[3] + 10;
+      }
+    } catch (e) {
+      this.bubbleActive = false;
+    }
+  }
+
   @Builder
-  dockButton(icon: Resource, on: boolean, onTap: () => void) {
+  bubbleButton(icon: Resource, onTap: () => void) {
     Button({ type: ButtonType.Circle, stateEffect: true }) {
       SymbolGlyph(icon)
-        .fontSize(24)
-        .fontColor([on ? Colors.accent : Colors.textPrimary])
+        .fontSize(20)
+        .fontColor([Colors.textPrimary])
     }
-    .width(44)
-    .height(44)
-    .backgroundColor(on ? Colors.accentSoft : Color.Transparent)
+    .width(40)
+    .height(40)
+    .backgroundColor(Color.Transparent)
     .onClick(onTap)
   }
 
-  /**
-   * 导图底部工具条：与 Pen Kit 手写页同一种形式（底部居中、白色圆角浮层、一行图标），界面上只有这一处工具。
-   * 撤销 / 重做 | 子主题 / 同级主题 / 删除 / 折叠 | 适应全图（手写在左侧手写栏，用 Pen Kit）
-   */
+  /** 子主题 / 同级 / 编辑 / 折叠 / 删除（中心主题没有同级和删除） */
   @Builder
-  mapDock() {
-    // 外层整行只负责定位（position 与 offset 同时设置时 offset 不生效），自身不拦截触摸
+  nodeBubble() {
+    Row({ space: 4 }) {
+      this.bubbleButton($r('sys.symbol.plus'), () => this.addChildAndEdit())
+      if (!this.bubbleIsRoot) {
+        this.bubbleButton($r('sys.symbol.plus_circle'), () => this.addSiblingAndEdit())
+      }
+      this.bubbleButton($r('sys.symbol.square_and_pencil'), () => this.beginEdit(this.bubbleNode))
+      this.bubbleButton($r('sys.symbol.chevron_up_circle'), () => {
+        this.send(EngineCommands.toggleCollapsed(this.bubbleNode));
+      })
+      if (!this.bubbleIsRoot) {
+        this.bubbleButton($r('sys.symbol.trash'), () => {
+          this.bubbleActive = false;
+          this.send(EngineCommands.deleteNode(this.bubbleNode));
+        })
+      }
+    }
+    .height(48)
+    .padding({ left: 6, right: 6 })
+    .borderRadius(24)
+    .backgroundColor(Colors.bgContent)
+    .shadow(ShadowStyle.OUTER_FLOATING_SM)
+    .position({ x: this.bubbleX, y: this.bubbleY })
+    .transition(TransitionEffect.OPACITY.animation({ duration: 120, curve: Curve.EaseOut }))
+  }
+
+  /** 底部手写工具栏（Pen Kit 同款形式），外层整行只负责定位、不拦截触摸 */
+  @Builder
+  inkToolbar() {
     Row() {
-      this.mapDockBar()
+      InkToolbar({ actions: this.actions, onFit: () => this.send(EngineCommands.fit(0, 0)) })
     }
     .width('100%')
     .justifyContent(FlexAlign.Center)
-    .position({ left: 0, bottom: 20 + this.model.safeBottom })
+    .position({ left: 0, bottom: 16 + this.model.safeBottom })
     .hitTestBehavior(HitTestMode.Transparent)
-  }
-
-  @Builder
-  mapDockBar() {
-    Row({ space: 4 }) {
-      this.dockButton($r('sys.symbol.undo'), false, () => this.send(EngineCommands.undo()))
-      this.dockButton($r('sys.symbol.redo'), false, () => this.send(EngineCommands.redo()))
-      Divider().vertical(true).height(24).color(Colors.lineSubtle).margin({ left: 6, right: 6 })
-      this.dockButton($r('sys.symbol.plus'), false, () => this.addChildAndEdit())
-      this.dockButton($r('sys.symbol.plus_circle'), false, () => this.addSiblingAndEdit())
-      this.dockButton($r('sys.symbol.trash'), false, () => this.send(EngineCommands.deleteNode('$selection')))
-      this.dockButton($r('sys.symbol.chevron_up_circle'), false, () => this.send(EngineCommands.toggleCollapsed('$selection')))
-      Divider().vertical(true).height(24).color(Colors.lineSubtle).margin({ left: 6, right: 6 })
-      this.dockButton($r('sys.symbol.fullscreen'), false, () => this.send(EngineCommands.fit(0, 0)))
-    }
-    .height(64)
-    .padding({ left: 14, right: 14 })
-    .borderRadius(32)
-    .backgroundColor(Colors.bgContent)
-    .shadow(ShadowStyle.OUTER_FLOATING_SM)
   }
 
   // ---------------- 跨应用拖入（UDMF） ----------------
@@ -430,6 +498,9 @@ export struct EngineView {
         XComponent({ id: this.viewId, type: XComponentType.SURFACE, libraryname: 'motu_native' })
           .width('100%')
           .height('100%')
+          .onAreaChange((o: Area, n: Area) => {
+            this.viewW = Number(n.width);
+          })
           .focusable(true)
           .defaultFocus(true)
           .onKeyEvent((e: KeyEvent) => {
@@ -442,6 +513,7 @@ export struct EngineView {
           .gesture(GestureGroup(GestureMode.Parallel,
             PinchGesture({ fingers: 2 })
               .onActionStart((g: GestureEvent) => {
+                this.panning = true;
                 nativeEngine.applyCommand(this.handle,
                   EngineCommands.gesture('pinch', 'begin', g.pinchCenterX, g.pinchCenterY, 1, 0, 0));
               })
@@ -451,9 +523,12 @@ export struct EngineView {
               })
               .onActionEnd(() => {
                 nativeEngine.applyCommand(this.handle, EngineCommands.gesture('pinch', 'end', 0, 0, 1, 0, 0));
+                this.panning = false;
+                this.refreshBubble();
               })
               .onActionCancel(() => {
                 nativeEngine.applyCommand(this.handle, EngineCommands.gesture('pinch', 'cancel', 0, 0, 1, 0, 0));
+                this.panning = false;
               }),
             // 三指点按撤销（设计规范 6）
             TapGesture({ fingers: 3 }).onAction(() => {
@@ -486,8 +561,12 @@ export struct EngineView {
             .animation({ duration: Motion.fastMs, curve: Curve.EaseOut }))
       }
 
-      if (!this.preview && this.isMap()) {
-        this.mapDock()
+      if (!this.preview && this.isMap() && this.bubbleActive && !this.panning && !this.editing) {
+        this.nodeBubble()
+      }
+
+      if (!this.preview && (this.isMap() || this.kind === NoteKind.Ink)) {
+        this.inkToolbar()
       }
 
       if (this.statsText.length > 0) {

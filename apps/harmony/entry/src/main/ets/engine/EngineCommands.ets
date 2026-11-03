@@ -308,6 +308,11 @@ export class EngineCommands {
     return JSON.stringify(new SwitchCmd('set_focus_mode', on));
   }
 
+  /** 手指也能书写（只在 C 层输入判定里生效，不进引擎） */
+  static setFingerInk(on: boolean): string {
+    return JSON.stringify(new SwitchCmd('set_finger_ink', on));
+  }
+
   /** 提议命令：缩略图开关 */
   static setMinimap(on: boolean): string {
     return JSON.stringify(new SwitchCmd('set_minimap', on));

@@ -190,6 +190,11 @@ void GlRenderer::setContent(std::vector<uint8_t> &&pixels, int w, int h, const V
     {
         std::lock_guard<std::mutex> lk(mu_);
         incoming_.pixels.swap(pixels);
+        // 调用方拿回一块可复用的整帧缓冲（上一份还没被取走就是它，否则用上传完回收的那块），
+        // 避免每次重新申请 18MB（真机实测申请 + 清零约 200ms，是导图卡顿的主因）
+        if (pixels.empty() && !recycled_.empty()) {
+            pixels.swap(recycled_);
+        }
         incoming_.w = w;
         incoming_.h = h;
         incoming_.vp = vp;
@@ -206,6 +211,18 @@ void GlRenderer::setContent(std::vector<uint8_t> &&pixels, int w, int h, const V
 
 namespace {
 constexpr int kChunkRows = 160;  // 每帧最多上传的行数（2800 宽约 1.8MB，实测约 5ms）
+}
+
+void GlRenderer::recycle(std::vector<uint8_t> &buf)
+{
+    if (buf.empty()) {
+        return;
+    }
+    std::lock_guard<std::mutex> lk(mu_);
+    if (recycled_.size() < buf.size()) {
+        recycled_.swap(buf);
+    }
+    buf.clear();
 }
 
 bool GlRenderer::processUpload()
@@ -251,6 +268,7 @@ bool GlRenderer::processUpload()
             texH_ = in.h;
             chunking_ = false;
             finish(in.vp, in.seq);
+            recycle(in.pixels);
         } else if (!chunking_ && sameVp && small) {
             // 只传脏区（落笔、改节点等局部变化）
             if (in.dw > 0 && in.dh > 0) {
@@ -264,8 +282,10 @@ bool GlRenderer::processUpload()
                 glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
             }
             finish(in.vp, in.seq);
+            recycle(in.pixels);
         } else {
             // 视口变了 / 大面积变化：分批传进后备纹理（期间继续显示旧纹理 + GPU 变换）
+            recycle(chunk_.pixels);
             chunk_ = std::move(in);
             chunking_ = true;
             chunkRow_ = 0;
@@ -289,7 +309,7 @@ bool GlRenderer::processUpload()
             std::swap(texH_, backH_);
             chunking_ = false;
             finish(chunk_.vp, chunk_.seq);
-            chunk_.pixels.clear();
+            recycle(chunk_.pixels);
         }
     }
     const double ms = (nowNs() - u0) / 1e6;

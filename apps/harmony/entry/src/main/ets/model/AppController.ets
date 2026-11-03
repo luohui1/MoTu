@@ -329,7 +329,6 @@ export class AppController implements AppActions {
     }
     this.model.selectedId = id;
     this.model.sidebarOpen = false;
-    this.model.inkPaneOpen = false;
     this.model.viewMode = ViewMode.Map;
     this.model.splitRatio = note.docs.length > 0 ? 0.5 : this.model.splitRatio;
     this.model.openedId = id;
@@ -503,6 +502,11 @@ export class AppController implements AppActions {
     this.flushers.forEach((fn: () => void) => fn());
   }
 
+  setFingerInk(on: boolean): void {
+    this.model.fingerInk = on;
+    this.engines.get(this.model.openedId)?.send(EngineCommands.setFingerInk(on));
+  }
+
   registerEngine(noteId: string, sink: EngineSink | undefined): void {
     if (sink === undefined) {
       this.engines.delete(noteId);
@@ -525,7 +529,8 @@ export class AppController implements AppActions {
   }
 
   /** 调试：打开（没有就新建）标题为「导图自测」的导图笔记（aa start ... --ps motu.debugPage map-test） */
-  openDebugMap(): void {
+  openDebugMap(fingerInk: boolean = false): void {
+    this.model.fingerInk = fingerInk;
     for (const n of this.model.notes) {
       if (n.kind === NoteKind.Map && n.title === '导图自测') {
         this.openNote(n.id);

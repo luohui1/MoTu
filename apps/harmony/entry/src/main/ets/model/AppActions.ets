@@ -59,4 +59,6 @@ export interface AppActions {
   registerFlush(key: string, fn: (() => void) | undefined): void;
   /** 立即保存所有打开中的内容（切换 / 关闭笔记、页面隐藏时调用） */
   flushAll(): void;
+  /** 手指也能书写 */
+  setFingerInk(on: boolean): void;
 }

@@ -9,7 +9,7 @@ export class WantKeys {
   static readonly NOTE_ID: string = 'motu.noteId';
   /** 跨设备接续时携带的视图状态 JSON */
   static readonly CONTINUE_STATE: string = 'motu.continueState';
-  /** 调试：启动后直接打开某页，供 hdc 截图核对：aa start ... --ps motu.debugPage gallery | ink-test（手写自测笔记）| map-test（导图自测笔记） */
+  /** 调试：启动后直接打开某页，供 hdc 截图核对：aa start ... --ps motu.debugPage gallery | ink-test（手写自测笔记）| map-test（导图自测笔记）| map-test-ink（同上，并打开手指书写） */
   static readonly DEBUG_PAGE: string = 'motu.debugPage';
 }
 

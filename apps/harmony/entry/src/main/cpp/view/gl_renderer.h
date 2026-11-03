@@ -106,6 +106,7 @@ private:
         int dx = 0, dy = 0, dw = 0, dh = 0;
     };
     Upload incoming_;          // 工作线程交来的最新一帧（持 mu_）
+    std::vector<uint8_t> recycled_;  // 上传完回收的整帧缓冲，setContent 时还给调用方复用（持 mu_）
     bool contentNew_ = false;
     Viewport contentVp_;       // 当前显示纹理的视口（渲染线程）
     bool hasContent_ = false;
@@ -135,6 +136,7 @@ private:
     bool chunking_ = false;
     int chunkRow_ = 0;
     bool processUpload();          // 返回 true 表示还要继续下一帧
+    void recycle(std::vector<uint8_t> &buf);
     std::vector<float> inkVerts_;
 
     // —— 统计 ——

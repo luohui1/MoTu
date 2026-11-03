@@ -36,10 +36,19 @@ struct ToolState {
     float color[4] = {0.172f, 0.184f, 0.212f, 1};
     std::string colorHex = "#2C2F36";
     float width = 2.2f;
+    /** 手指也能书写（“更多”菜单开关；自测时用它驱动同一条书写路径：uinput 注入的笔在 C 层报成手指） */
+    bool fingerInk = false;
 };
 
 class NativeView {
 public:
+    /** Pen Kit 报点预测的历史点（px），与 HMS_HandWrite_GetPredictPoint 的 HandWrite_HistoricalPoint 逐字段一致 */
+    struct PredictPoint {
+        float x;
+        float y;
+        int64_t timeStamp;
+        float force;
+    };
     using Emit = std::function<void(const std::string &json)>;
 
     explicit NativeView(const std::string &id);
@@ -145,6 +154,9 @@ private:
     bool stopWorker_ = false;
     std::vector<uint8_t> frame_;
     std::vector<uint8_t> prevFrame_;  // 上一帧，用来算脏矩形
+    std::vector<uint8_t> spare_;      // 交给 GPU 的那份（与渲染线程 swap 交接，旧缓冲换回来复用）
+    static constexpr size_t kPredictHistory = 12;
+    std::vector<PredictPoint> predictHist_;  // 当前一笔最近的原始报点
     Viewport prevVp_;
 };
 

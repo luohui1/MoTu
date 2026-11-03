@@ -141,8 +141,6 @@ export struct ContentArea {
       .height('100%')
       .padding({ top: this.topInset })
       .backgroundColor(Colors.bgContent)
-    } else if (this.model.mapOpened()) {
-      this.mapWithInk()
     } else if (this.model.openedNote() !== undefined) {
       EngineView({
         noteId: this.model.openedId,
@@ -152,34 +150,6 @@ export struct ContentArea {
         actions: this.actions
       })
     }
-  }
-
-  /**
-   * 导图笔记：同一张画布上两层——下层导图（节点可编辑），上层 Pen Kit 手写（与手写笔记页同一个组件、同款工具栏）。
-   * 顶栏“手写”打开时上层接收输入；关上时只显示导图。导图组件不在 if 里，开关手写层不会重建导图。
-   */
-  @Builder
-  mapWithInk() {
-    Stack() {
-      EngineView({
-        noteId: this.model.openedId,
-        kind: this.openedKind(),
-        title: this.openedTitle(),
-        topInset: this.topInset,
-        actions: this.actions
-      })
-      if (this.model.inkPaneOpen) {
-        Column() {
-          ForEach([this.model.openedId], (id: string) => {
-            PenKitInkView({ filePath: this.actions === undefined ? '' : this.actions.notePath(id) + '.hw', actions: this.actions })
-          }, (id: string) => id)
-        }
-        .width('100%')
-        .height('100%')
-      }
-    }
-    .width('100%')
-    .height('100%')
   }
 
   private openedKind(): NoteKind {
