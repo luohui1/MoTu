@@ -89,6 +89,9 @@ struct Index {
     } else if (this.pendingPage === 'ink-test') {
       this.pendingPage = '';
       this.controller.openDebugInk();
+    } else if (this.pendingPage === 'map-test') {
+      this.pendingPage = '';
+      this.controller.openDebugMap();
     }
     if (this.pendingPdf.length > 0) {
       const uri: string = this.pendingPdf;

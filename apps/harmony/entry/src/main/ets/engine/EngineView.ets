@@ -13,7 +13,7 @@ import { AppActions } from '../model/AppActions';
 import { AppModel } from '../model/AppModel';
 import { NoteKind } from '../workspace/NoteMeta';
 import { Colors, Motion, Radius } from '../design/Tokens';
-import { TOOL_ERASER, TOOL_HAND } from '../design/PenDock';
+import { TOOL_HAND } from '../design/PenDock';
 import { Log } from '../common/Log';
 import { EngineSink } from './EngineSink';
 import { EngineCommands, MOD_ALT, MOD_CTRL, MOD_META, MOD_SHIFT } from './EngineCommands';
@@ -86,6 +86,8 @@ export struct EngineView {
   @State private editing: boolean = false;
   @State private editNode: string = '';
   @State private editText: string = '';
+  /** 新建的节点：编辑框为空、占位显示默认标题，提交空串则保留默认标题 */
+  @State private editPlaceholder: string = '';
   @State private editX: number = 0;
   @State private editY: number = 0;
   @State private editW: number = 160;
@@ -94,8 +96,6 @@ export struct EngineView {
   // 导图浮动工具（右下，缩略图上方）
   @State private focusMode: boolean = false;
   @State private minimap: boolean = true;
-  /** 导图输入工具：hand（浏览）| pen | eraser */
-  @State private mapTool: string = 'hand';
   private handle: number = 0;
   private viewId: string = '';
   private statsTimer: number = -1;
@@ -145,7 +145,6 @@ export struct EngineView {
     this.actions.registerEngine(this.noteId, new NativeSink(this.handle));
     if (this.isMap()) {
       // 默认浏览；缩略图默认关（界面只保留底部一条工具）
-      this.mapTool = 'hand';
       this.actions.selectTool(TOOL_HAND);
       this.minimap = false;
       this.send(EngineCommands.setMinimap(false));
@@ -199,7 +198,7 @@ export struct EngineView {
 
   // ---------------- 节点标题编辑 ----------------
 
-  private beginEdit(nodeId: string): void {
+  private beginEdit(nodeId: string, fresh: boolean = false): void {
     if (this.handle === 0 || nodeId.length === 0) {
       return;
     }
@@ -213,7 +212,8 @@ export struct EngineView {
         return;
       }
       this.editNode = r.id;
-      this.editText = r.title;
+      this.editText = fresh ? '' : r.title;
+      this.editPlaceholder = fresh ? r.title : '';
       this.editX = r.rect[0];
       this.editY = r.rect[1];
       this.editW = Math.max(r.rect[2] + 24, 160);
@@ -279,7 +279,7 @@ export struct EngineView {
       try {
         const r: AddResult = JSON.parse(result) as AddResult;
         if (r.ok && r.node !== undefined && r.node.length > 0) {
-          this.beginEdit(r.node);
+          this.beginEdit(r.node, true);
         }
       } catch (err) {
         Log.w(`解析 ${result} 失败`);
@@ -314,7 +314,7 @@ export struct EngineView {
     try {
       const r: AddResult = JSON.parse(result) as AddResult;
       if (r.ok && r.node !== undefined && r.node.length > 0) {
-        this.beginEdit(r.node);
+        this.beginEdit(r.node, true);
       }
     } catch (err) {
       Log.w(`解析 ${result} 失败`);
@@ -326,17 +326,11 @@ export struct EngineView {
     try {
       const r: AddResult = JSON.parse(result) as AddResult;
       if (r.ok && r.node !== undefined && r.node.length > 0) {
-        this.beginEdit(r.node);
+        this.beginEdit(r.node, true);
       }
     } catch (err) {
       Log.w(`解析 ${result} 失败`);
     }
-  }
-
-  /** 底部工具：钢笔 / 橡皮是开关，都不开就是“浏览”（笔和手指一样：点选、拖动节点、平移画布） */
-  private setMapTool(tool: string): void {
-    this.mapTool = this.mapTool === tool ? 'hand' : tool;
-    this.actions?.selectTool(this.mapTool === 'pen' ? 0 : (this.mapTool === 'eraser' ? TOOL_ERASER : TOOL_HAND));
   }
 
   @Builder
@@ -354,7 +348,7 @@ export struct EngineView {
 
   /**
    * 导图底部工具条：与 Pen Kit 手写页同一种形式（底部居中、白色圆角浮层、一行图标），界面上只有这一处工具。
-   * 撤销 / 重做 | 子主题 / 同级主题 / 删除 | 钢笔 / 橡皮 | 适应全图
+   * 撤销 / 重做 | 子主题 / 同级主题 / 删除 / 折叠 | 适应全图（手写在左侧手写栏，用 Pen Kit）
    */
   @Builder
   mapDock() {
@@ -377,9 +371,7 @@ export struct EngineView {
       this.dockButton($r('sys.symbol.plus'), false, () => this.addChildAndEdit())
       this.dockButton($r('sys.symbol.plus_circle'), false, () => this.addSiblingAndEdit())
       this.dockButton($r('sys.symbol.trash'), false, () => this.send(EngineCommands.deleteNode('$selection')))
-      Divider().vertical(true).height(24).color(Colors.lineSubtle).margin({ left: 6, right: 6 })
-      this.dockButton($r('sys.symbol.ballpointpen_tip'), this.mapTool === 'pen', () => this.setMapTool('pen'))
-      this.dockButton($r('sys.symbol.eraser_line'), this.mapTool === 'eraser', () => this.setMapTool('eraser'))
+      this.dockButton($r('sys.symbol.chevron_up_circle'), false, () => this.send(EngineCommands.toggleCollapsed('$selection')))
       Divider().vertical(true).height(24).color(Colors.lineSubtle).margin({ left: 6, right: 6 })
       this.dockButton($r('sys.symbol.fullscreen'), false, () => this.send(EngineCommands.fit(0, 0)))
     }
@@ -471,7 +463,8 @@ export struct EngineView {
       }
 
       if (this.editing) {
-        TextInput({ text: this.editText })
+        TextInput({ text: this.editText, placeholder: this.editPlaceholder })
+          .selectAll(this.editPlaceholder.length === 0)
           .position({ x: this.editX - 4, y: this.editY })
           .width(this.editW)
           .height(this.editH)

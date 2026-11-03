@@ -329,6 +329,7 @@ export class AppController implements AppActions {
     }
     this.model.selectedId = id;
     this.model.sidebarOpen = false;
+    this.model.inkPaneOpen = false;
     this.model.viewMode = ViewMode.Map;
     this.model.splitRatio = note.docs.length > 0 ? 0.5 : this.model.splitRatio;
     this.model.openedId = id;
@@ -521,6 +522,17 @@ export class AppController implements AppActions {
       }
     }
     this.createNote(NoteKind.Ink, '手写自测', '', '');
+  }
+
+  /** 调试：打开（没有就新建）标题为「导图自测」的导图笔记（aa start ... --ps motu.debugPage map-test） */
+  openDebugMap(): void {
+    for (const n of this.model.notes) {
+      if (n.kind === NoteKind.Map && n.title === '导图自测') {
+        this.openNote(n.id);
+        return;
+      }
+    }
+    this.createNote(NoteKind.Map, '导图自测', '', '');
   }
 
   openGallery(): void {

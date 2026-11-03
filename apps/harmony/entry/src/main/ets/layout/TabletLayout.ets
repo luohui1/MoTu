@@ -61,6 +61,26 @@ export struct TabletLayout {
         .constraintSize({ maxWidth: this.portrait() ? 150 : 280 })
         .margin({ left: 4 })
       Blank()
+      if (this.model.mapOpened()) {
+        Button({ type: ButtonType.Capsule, stateEffect: true }) {
+          Row({ space: 6 }) {
+            SymbolGlyph($r('sys.symbol.stylus_and_scribble'))
+              .fontSize(20)
+              .fontColor([this.model.inkPaneOpen ? Colors.accent : Colors.textPrimary])
+            Text(this.model.inkPaneOpen ? '收起手写' : '手写笔记')
+              .fontSize(14)
+              .fontColor(this.model.inkPaneOpen ? Colors.accent : Colors.textPrimary)
+          }
+        }
+        .height(36)
+        .padding({ left: 12, right: 14 })
+        .backgroundColor(this.model.inkPaneOpen ? Colors.accentSoft : Color.Transparent)
+        .onClick(() => {
+          this.getUIContext().animateTo({ duration: 200, curve: Curve.EaseOut }, () => {
+            this.model.inkPaneOpen = !this.model.inkPaneOpen;
+          });
+        })
+      }
       this.toolButton($r('sys.symbol.magnifyingglass'), () => this.actions?.showToast('搜索：下一版接入'))
       this.toolButton($r('sys.symbol.plus'), () => this.actions?.startNew())
       Button({ type: ButtonType.Circle, stateEffect: true }) {

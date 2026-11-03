@@ -90,6 +90,8 @@ export class AppModel {
   // —— 面板 ——
   /** 平板左侧栏（L1 玻璃，从左缘滑出覆盖） */
   sidebarOpen: boolean = false;
+  /** 导图笔记左侧的 Pen Kit 手写栏（打开导图时自动收起，顶栏按钮展开） */
+  inkPaneOpen: boolean = false;
   /** PC 列表栏 */
   listColumnOpen: boolean = true;
   phoneTab: PhoneTab = PhoneTab.Maps;
@@ -126,6 +128,12 @@ export class AppModel {
 
   // —— 提示 ——
   toast: string = '';
+
+  /** 当前打开的是导图 / 学习集（右侧导图，左侧可展开手写栏） */
+  mapOpened(): boolean {
+    const n: NoteMeta | undefined = this.openedNote();
+    return n !== undefined && (n.kind === NoteKind.Map || n.kind === NoteKind.StudySet);
+  }
 
   /** 当前打开的是 Pen Kit 手写笔记（自带工具栏，不显示我们的笔刷盘） */
   penKitInkOpened(): boolean {
