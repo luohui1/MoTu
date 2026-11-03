@@ -8,8 +8,23 @@
 import { AppActions } from '../model/AppActions';
 import { AppModel } from '../model/AppModel';
 import { formatTime, NoteKind, NoteKinds, NoteMeta } from '../workspace/NoteMeta';
-import { MotuIcon } from '../design/MotuIcon';
 import { Colors, Dims } from '../design/Tokens';
+
+/** 笔记类型 → 系统 Symbol 图标（名称取自 SDK ets-loader/sysResource.js；$r 只接受字面量，所以逐个写） */
+function kindSymbol(kind: NoteKind): Resource {
+  switch (kind) {
+    case NoteKind.Ink:
+      return $r('sys.symbol.stylus_and_scribble');
+    case NoteKind.Rich:
+      return $r('sys.symbol.doc_text');
+    case NoteKind.Canvas:
+      return $r('sys.symbol.paintbrush');
+    case NoteKind.StudySet:
+      return $r('sys.symbol.book_pages');
+    default:
+      return $r('sys.symbol.rectangle_3_group');
+  }
+}
 
 @Component
 export struct NoteList {
@@ -78,11 +93,9 @@ export struct NoteList {
         ForEach(this.visible(), (n: NoteMeta) => {
           ListItem() {
             Row({ space: 10 }) {
-              MotuIcon({
-                name: NoteKinds.icon(n.kind),
-                iconSize: 18,
-                color: this.isActive(n) ? Colors.accent : Colors.textSecondary
-              })
+              SymbolGlyph(kindSymbol(n.kind))
+                .fontSize(20)
+                .fontColor([this.isActive(n) ? Colors.accent : Colors.textSecondary])
               Column({ space: 2 }) {
                 Text(n.title.length > 0 ? n.title : '未命名')
                   .fontSize(this.model.touch() ? 15 : 13)
@@ -117,13 +130,9 @@ export struct NoteList {
               (this.hoverId === n.id ? Colors.glassFillStrong : Color.Transparent))
             .stateStyles({
               pressed: {
-                .opacity(0.7)
-              },
-              normal: {
-                .opacity(1)
+                .backgroundColor(Colors.accentSoft)
               }
             })
-            .animation({ duration: 120, curve: Curve.EaseOut })
             .onHover((on: boolean) => {
               this.hoverId = on ? n.id : (this.hoverId === n.id ? '' : this.hoverId);
             })

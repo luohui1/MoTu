@@ -18,6 +18,13 @@ $out = Join-Path $PSScriptRoot '..\screenshots'
 New-Item -ItemType Directory -Force $out | Out-Null
 
 function Shell([string]$cmd) { & $hdc -t $Device shell $cmd }
+# 只在墨图窗口可见时注入输入（用户可能正在用平板做别的事，注入会点到别的应用）
+function Assert-Foreground {
+    $wins = & $hdc -t $Device shell "hidumper -s WindowManagerService -a '-a'"
+    $visible = @()
+    foreach ($l in $wins) { if ("$l" -match '^-{20,}$' -and $visible.Count -gt 0) { break }; $visible += "$l" }
+    if (-not ($visible -match '^notes\d')) { throw '墨图不在前台，停止注入输入' }
+}
 function Snap([string]$name) {
     Shell 'snapshot_display -f /data/local/tmp/selftest.jpeg' | Out-Null
     $dst = Join-Path $out "$Tag-$name.jpeg"
@@ -49,6 +56,7 @@ Snap 'ink-1-open'
 $fpsFile = Join-Path $out "$Tag-ink-fps.txt"
 $job = Start-Job -ScriptBlock { param($h, $d, $b, $n) & $h -t $d shell "SP_daemon -N $n -PKG $b -f" } -ArgumentList $hdc, $Device, $Bundle, $FpsSeconds
 Start-Sleep -Milliseconds 800
+Assert-Foreground
 Write-Strokes 4
 $fps = Receive-Job -Job $job -Wait
 Remove-Job $job
@@ -58,6 +66,7 @@ $fps | Select-String -Pattern '^fps|fpsJitters|refreshrate' | Select-Object -Fir
 Snap 'ink-2-written'
 
 # 保存与重开：回桌面触发 onPageHide → flushAll；再强关、重开
+Assert-Foreground
 Shell 'uitest uiInput keyEvent Home' | Out-Null
 Start-Sleep -Seconds 3
 Shell "aa force-stop $Bundle" | Out-Null

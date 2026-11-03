@@ -667,8 +667,11 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
         }
     }
 
+    // “浏览”工具下笔 / 鼠标按手指处理：平移走 GPU 变换，点选 / 拖节点转发引擎（不逐帧 CPU 重画）
+    const bool penAsFinger = (pen || mouse) && tool_.tool == "hand";
+
     // ---- 笔 / 笔尾橡皮 / 鼠标 ----
-    if (pen || rubber || mouse) {
+    if ((pen || rubber || mouse) && !penAsFinger) {
         const char *toolName = rubber ? "eraser" : (mouse ? "mouse" : "pen");
         if (ev.type == OH_NATIVEXCOMPONENT_DOWN) {
             activeId_ = ev.id;
@@ -756,7 +759,7 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
     }
 
     // ---- 手指：平移 / 点选 / 拖节点（笔在写时丢弃，过渡期掌压拒绝） ----
-    if (!finger || penDown_) {
+    if ((!finger && !penAsFinger) || penDown_) {
         return;
     }
     if (ev.numPoints >= 2 || pinching_) {

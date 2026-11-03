@@ -1,5 +1,5 @@
 /*
- * MotuIcon：界面图标。唯一来源是仓库 素材/图标/（Lucide 精选 + 自绘工具图标），
+ * MotuIcon：界面图标。优先系统 SymbolGlyph（见 symbolOf 映射）；Symbol 库没有的才用仓库 素材/图标/（Lucide 精选 + 自绘工具图标），
  * 由 tools/sync-assets.cjs 复制成 resources/base/media/ic_<id>.svg 并生成 IconData.ets。
  *
  * 默认渲染：Image(SVG) + fillColor 着色（素材约定"鸿蒙直接作为 media 使用"）。
@@ -17,6 +17,131 @@
  */
 import { Colors } from './Tokens';
 import { ICON_PATHS, iconMedia } from './IconData';
+
+/**
+ * Lucide 图标名 → 系统 Symbol 图标（HarmonyOS Symbol，名称取自 SDK ets-loader/sysResource.js；$r 只接受字面量，逐个写）。
+ * 有对应的一律用 SymbolGlyph（系统字形，随系统字重 / 深浅色，真机清晰）；没有的才回退到 素材/图标 的 Lucide 路径。
+ */
+function symbolOf(name: string): Resource | undefined {
+  switch (name) {
+    case 'plus':
+      return $r('sys.symbol.plus');
+    case 'minus':
+      return $r('sys.symbol.minus');
+    case 'search':
+      return $r('sys.symbol.magnifyingglass');
+    case 'ellipsis':
+      return $r('sys.symbol.more');
+    case 'undo-2':
+      return $r('sys.symbol.undo');
+    case 'redo-2':
+      return $r('sys.symbol.redo');
+    case 'rotate-ccw':
+      return $r('sys.symbol.arrow_counterclockwise');
+    case 'chevron-left':
+      return $r('sys.symbol.chevron_left');
+    case 'chevron-right':
+      return $r('sys.symbol.chevron_right');
+    case 'chevron-up':
+      return $r('sys.symbol.chevron_up');
+    case 'chevron-down':
+      return $r('sys.symbol.chevron_down');
+    case 'check':
+      return $r('sys.symbol.checkmark');
+    case 'x':
+      return $r('sys.symbol.xmark');
+    case 'trash':
+      return $r('sys.symbol.trash');
+    case 'settings':
+      return $r('sys.symbol.gearshape');
+    case 'menu':
+      return $r('sys.symbol.list_bullet');
+    case 'list':
+      return $r('sys.symbol.list_bullet');
+    case 'book-open':
+      return $r('sys.symbol.book_pages');
+    case 'library':
+      return $r('sys.symbol.book_pages');
+    case 'calendar':
+      return $r('sys.symbol.calendar');
+    case 'calendar-days':
+      return $r('sys.symbol.calendar');
+    case 'network':
+      return $r('sys.symbol.rectangle_3_group');
+    case 'notebook-pen':
+      return $r('sys.symbol.square_and_pencil');
+    case 'file-text':
+      return $r('sys.symbol.doc_text');
+    case 'file':
+      return $r('sys.symbol.doc_plaintext');
+    case 'folder':
+      return $r('sys.symbol.folder');
+    case 'folder-plus':
+      return $r('sys.symbol.folder_badge_plus');
+    case 'shapes':
+      return $r('sys.symbol.paintbrush');
+    case 'brush':
+      return $r('sys.symbol.paintbrush');
+    case 'pen-tool':
+      return $r('sys.symbol.pen_tip');
+    case 'pen':
+      return $r('sys.symbol.ballpointpen_tip');
+    case 'pencil':
+      return $r('sys.symbol.pencil_tip');
+    case 'highlighter':
+      return $r('sys.symbol.highlighter_tip');
+    case 'eraser':
+      return $r('sys.symbol.eraser_line');
+    case 'lasso':
+      return $r('sys.symbol.circle_dashed');
+    case 'lasso-dashed':
+      return $r('sys.symbol.circle_dashed');
+    case 'lasso-select':
+      return $r('sys.symbol.circle_dashed');
+    case 'hand':
+      return $r('sys.symbol.hand');
+    case 'type':
+      return $r('sys.symbol.text_and_t');
+    case 'image':
+      return $r('sys.symbol.picture');
+    case 'camera':
+      return $r('sys.symbol.camera');
+    case 'mic':
+      return $r('sys.symbol.mic');
+    case 'link':
+      return $r('sys.symbol.link');
+    case 'share':
+      return $r('sys.symbol.share');
+    case 'star':
+      return $r('sys.symbol.star');
+    case 'eye':
+      return $r('sys.symbol.eye');
+    case 'lock':
+      return $r('sys.symbol.lock');
+    case 'clock':
+      return $r('sys.symbol.clock');
+    case 'sparkles':
+      return $r('sys.symbol.wand_and_stars');
+    case 'wand-sparkles':
+      return $r('sys.symbol.wand_and_stars');
+    case 'target':
+      return $r('sys.symbol.scope');
+    case 'focus':
+      return $r('sys.symbol.circle_viewfinder');
+    case 'maximize':
+      return $r('sys.symbol.fullscreen');
+    case 'layers':
+      return $r('sys.symbol.square_grid_2x2');
+    case 'layout-grid':
+      return $r('sys.symbol.square_grid_2x2');
+    case 'fold-vertical':
+      return $r('sys.symbol.chevron_up_circle');
+    case 'copy':
+      return $r('sys.symbol.rectangle_on_rectangle');
+    default:
+      return undefined;
+  }
+}
 
 export type IconRenderer = 'image' | 'path';
 
@@ -44,8 +169,17 @@ export struct MotuIcon {
     return p === undefined ? [] : p;
   }
 
+  private symbol(): Resource | undefined {
+    return symbolOf(this.name);
+  }
+
   build() {
-    if (ICON_RENDERER === 'image') {
+    if (this.symbol() !== undefined) {
+      SymbolGlyph(this.symbol())
+        .fontSize(this.iconSize)
+        .fontColor([this.color])
+        .hitTestBehavior(HitTestMode.Transparent)
+    } else if (ICON_RENDERER === 'image') {
       Image(iconMedia(this.name))
         .width(this.iconSize)
         .height(this.iconSize)

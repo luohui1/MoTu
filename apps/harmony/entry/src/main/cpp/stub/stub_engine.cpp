@@ -954,7 +954,7 @@ std::string onPointer(MotuEngine *e, const Json &j)
                 e->lasso.push_back(p);
                 e->drag = MotuEngine::Drag::Lasso;
             }
-        } else if (isMap && (device == "finger" || (device == "mouse" && e->tool != "pen")) && !hitNode(e, x, y).empty()) {
+        } else if (isMap && (device == "finger" || (penLike && e->tool == "hand") || (device == "mouse" && e->tool != "pen")) && !hitNode(e, x, y).empty()) {
             e->drag = MotuEngine::Drag::NodeCandidate;  // 按在节点上：点按选中 / 拖动换父节点
             e->dragNode = hitNode(e, x, y);
         } else if (device == "finger" || e->tool == "hand" || (buttons & 6) != 0 || device == "touchpad") {

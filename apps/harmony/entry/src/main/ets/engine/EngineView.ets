@@ -13,8 +13,7 @@ import { AppActions } from '../model/AppActions';
 import { AppModel } from '../model/AppModel';
 import { NoteKind } from '../workspace/NoteMeta';
 import { Colors, Motion, Radius } from '../design/Tokens';
-import { FloatingBar } from '../design/FloatingBar';
-import { IconButton } from '../design/Buttons';
+import { TOOL_ERASER, TOOL_HAND } from '../design/PenDock';
 import { Log } from '../common/Log';
 import { EngineSink } from './EngineSink';
 import { EngineCommands, MOD_ALT, MOD_CTRL, MOD_META, MOD_SHIFT } from './EngineCommands';
@@ -22,6 +21,7 @@ import { hasModifier } from '../layout/Shortcuts';
 import { DropHandler, DropItem, DropKind } from '../system/DropHandler';
 
 let viewSeq: number = 0;
+
 
 /** EngineSink 实现（ArkTS 不允许用对象字面量实现带方法的接口） */
 class NativeSink implements EngineSink {
@@ -94,6 +94,8 @@ export struct EngineView {
   // 导图浮动工具（右下，缩略图上方）
   @State private focusMode: boolean = false;
   @State private minimap: boolean = true;
+  /** 导图输入工具：hand（浏览）| pen | eraser */
+  @State private mapTool: string = 'hand';
   private handle: number = 0;
   private viewId: string = '';
   private statsTimer: number = -1;
@@ -141,7 +143,18 @@ export struct EngineView {
     nativeEngine.bindView(this.handle, this.viewId, this.getUIContext().vp2px(1));
     nativeEngine.setViewListener(this.viewId, (json: string) => this.onViewEvent(json));
     this.actions.registerEngine(this.noteId, new NativeSink(this.handle));
+    if (this.isMap()) {
+      // 默认浏览；缩略图默认关（界面只保留底部一条工具）
+      this.mapTool = 'hand';
+      this.actions.selectTool(TOOL_HAND);
+      this.minimap = false;
+      this.send(EngineCommands.setMinimap(false));
+    }
     Log.i(`EngineView 打开 ${this.noteId} ${nativeEngine.backendInfo()}`);
+  }
+
+  private isMap(): boolean {
+    return this.kind === NoteKind.Map || this.kind === NoteKind.StudySet;
   }
 
   private closeEngine(): void {
@@ -308,41 +321,73 @@ export struct EngineView {
     }
   }
 
+  private addSiblingAndEdit(): void {
+    const result: string = this.send(EngineCommands.addSibling('$selection', '新主题'));
+    try {
+      const r: AddResult = JSON.parse(result) as AddResult;
+      if (r.ok && r.node !== undefined && r.node.length > 0) {
+        this.beginEdit(r.node);
+      }
+    } catch (err) {
+      Log.w(`解析 ${result} 失败`);
+    }
+  }
+
+  /** 底部工具：钢笔 / 橡皮是开关，都不开就是“浏览”（笔和手指一样：点选、拖动节点、平移画布） */
+  private setMapTool(tool: string): void {
+    this.mapTool = this.mapTool === tool ? 'hand' : tool;
+    this.actions?.selectTool(this.mapTool === 'pen' ? 0 : (this.mapTool === 'eraser' ? TOOL_ERASER : TOOL_HAND));
+  }
+
   @Builder
-  mapTool(icon: string, selected: boolean, onTap: () => void) {
-    IconButton({ icon: icon, selected: selected, visualSize: 36, iconSize: 24, onTap: onTap })
+  dockButton(icon: Resource, on: boolean, onTap: () => void) {
+    Button({ type: ButtonType.Circle, stateEffect: true }) {
+      SymbolGlyph(icon)
+        .fontSize(24)
+        .fontColor([on ? Colors.accent : Colors.textPrimary])
+    }
+    .width(44)
+    .height(44)
+    .backgroundColor(on ? Colors.accentSoft : Color.Transparent)
+    .onClick(onTap)
   }
 
   /**
-   * 导图工具条：FloatingBar（组件规范 4：pill，图标 24，间距 8），放在顶栏下方右侧（style-guide 平板主界面）。
-   * 加子节点 / 折叠展开 | 定位 / 聚焦模式 / 适应全图 / 缩略图。
+   * 导图底部工具条：与 Pen Kit 手写页同一种形式（底部居中、白色圆角浮层、一行图标），界面上只有这一处工具。
+   * 撤销 / 重做 | 子主题 / 同级主题 / 删除 | 钢笔 / 橡皮 | 适应全图
    */
   @Builder
-  mapTools() {
-    Stack() {
-      FloatingBar({ isPc: this.model.isPc() }) {
-        this.mapTool('plus', false, () => this.addChildAndEdit())
-        this.mapTool('fold-vertical', false, () => {
-          this.send(EngineCommands.toggleCollapsed('$selection'));
-        })
-        Divider().vertical(true).height(20).color(Colors.lineSubtle)
-        this.mapTool('target', false, () => {
-          this.send(EngineCommands.focus('$selection'));
-        })
-        this.mapTool('focus', this.focusMode, () => {
-          this.focusMode = !this.focusMode;
-          this.send(EngineCommands.setFocusMode(this.focusMode));
-        })
-        this.mapTool('maximize', false, () => {
-          this.send(EngineCommands.fit(0, 0));
-        })
-        this.mapTool('layers', this.minimap, () => {
-          this.minimap = !this.minimap;
-          this.send(EngineCommands.setMinimap(this.minimap));
-        })
-      }
+  mapDock() {
+    // 外层整行只负责定位（position 与 offset 同时设置时 offset 不生效），自身不拦截触摸
+    Row() {
+      this.mapDockBar()
     }
-    .position({ right: 12, top: this.topInset + 12 })
+    .width('100%')
+    .justifyContent(FlexAlign.Center)
+    .position({ left: 0, bottom: 20 + this.model.safeBottom })
+    .hitTestBehavior(HitTestMode.Transparent)
+  }
+
+  @Builder
+  mapDockBar() {
+    Row({ space: 4 }) {
+      this.dockButton($r('sys.symbol.undo'), false, () => this.send(EngineCommands.undo()))
+      this.dockButton($r('sys.symbol.redo'), false, () => this.send(EngineCommands.redo()))
+      Divider().vertical(true).height(24).color(Colors.lineSubtle).margin({ left: 6, right: 6 })
+      this.dockButton($r('sys.symbol.plus'), false, () => this.addChildAndEdit())
+      this.dockButton($r('sys.symbol.plus_circle'), false, () => this.addSiblingAndEdit())
+      this.dockButton($r('sys.symbol.trash'), false, () => this.send(EngineCommands.deleteNode('$selection')))
+      Divider().vertical(true).height(24).color(Colors.lineSubtle).margin({ left: 6, right: 6 })
+      this.dockButton($r('sys.symbol.ballpointpen_tip'), this.mapTool === 'pen', () => this.setMapTool('pen'))
+      this.dockButton($r('sys.symbol.eraser_line'), this.mapTool === 'eraser', () => this.setMapTool('eraser'))
+      Divider().vertical(true).height(24).color(Colors.lineSubtle).margin({ left: 6, right: 6 })
+      this.dockButton($r('sys.symbol.fullscreen'), false, () => this.send(EngineCommands.fit(0, 0)))
+    }
+    .height(64)
+    .padding({ left: 14, right: 14 })
+    .borderRadius(32)
+    .backgroundColor(Colors.bgContent)
+    .shadow(ShadowStyle.OUTER_FLOATING_SM)
   }
 
   // ---------------- 跨应用拖入（UDMF） ----------------
@@ -384,7 +429,8 @@ export struct EngineView {
     .backgroundImageSize({ width: 24, height: 24 })
   }
 
-  build() {
+  @Builder
+  canvasArea() {
     Stack({ alignContent: Alignment.TopStart }) {
       if (this.preview) {
         this.placeholder()
@@ -447,8 +493,8 @@ export struct EngineView {
             .animation({ duration: Motion.fastMs, curve: Curve.EaseOut }))
       }
 
-      if (!this.preview && (this.kind === NoteKind.Map || this.kind === NoteKind.StudySet)) {
-        this.mapTools()
+      if (!this.preview && this.isMap()) {
+        this.mapDock()
       }
 
       if (this.statsText.length > 0) {
@@ -463,7 +509,16 @@ export struct EngineView {
       }
     }
     .width('100%')
-    .height('100%')
+    .layoutWeight(1)
     .backgroundColor(Colors.bgMap)
+  }
+
+  build() {
+    Column() {
+      this.canvasArea()
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(Colors.bgContent)
   }
 }

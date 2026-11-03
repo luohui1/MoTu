@@ -58,6 +58,8 @@ export const INK_PALETTE: string[] = ['#2C2F36', '#F0586A', '#F59E0B', '#EAC54F'
 /** 工具索引：0–3 笔刷，4 橡皮，5 套索 */
 export const TOOL_ERASER: number = 4;
 export const TOOL_LASSO: number = 5;
+/** 浏览：笔 / 鼠标点选、拖动节点，不写字（导图默认） */
+export const TOOL_HAND: number = 6;
 const TOOL_COUNT: number = 6;
 const BTN: number = 40;
 const GAP: number = 6;
