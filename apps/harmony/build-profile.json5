@@ -1,0 +1,49 @@
+// 墨图（MoTu）鸿蒙工程 · 工程级构建配置
+// 依据：https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/ide-hvigor-build-profile-app
+//       （DevEco Studio 5.0 "Native C++" 模板的同名文件结构）
+// 说明：
+// - compatibleSdkVersion 5.0.0(12) = API 12，满足"API 12 及以上"。
+// - 未写 targetSdkVersion / compileSdkVersion：默认取本机已安装的最高 SDK，避免"指定版本未安装"导致构建失败。
+// - signingConfigs 留空：DevEco Studio → File → Project Structure → Signing Configs → 勾选
+//   "Automatically generate signature" 会自动回填；命令行构建见 环境搭建.md 第 5 节。
+{
+  "app": {
+    "signingConfigs": [],
+    "products": [
+      {
+        "name": "default",
+        "signingConfig": "default",
+        "compatibleSdkVersion": "5.0.0(12)",
+        "runtimeOS": "HarmonyOS",
+        "buildOption": {
+          "strictMode": {
+            "caseSensitiveCheck": true,
+            "useNormalizedOHMUrl": true
+          }
+        }
+      }
+    ],
+    "buildModeSet": [
+      {
+        "name": "debug"
+      },
+      {
+        "name": "release"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "name": "entry",
+      "srcPath": "./entry",
+      "targets": [
+        {
+          "name": "default",
+          "applyToProducts": [
+            "default"
+          ]
+        }
+      ]
+    }
+  ]
+}

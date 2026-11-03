@@ -1,0 +1,12 @@
+// 工程级 ohpm 依赖
+// 依据：https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/ide-oh-package-json5
+// 三方库许可约束见 THIRD_PARTY.md（只允许 Apache-2.0 / MIT / BSD / ISC）。
+{
+  "modelVersion": "5.0.0",
+  "description": "墨图 MoTu：结构化阅读学习笔记（鸿蒙外壳）",
+  "dependencies": {},
+  "devDependencies": {
+    "@ohos/hypium": "1.0.19",
+    "@ohos/hamock": "1.0.0"
+  }
+}

@@ -1,0 +1,22 @@
+// hvigor 运行配置
+// 依据：https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/ide-hvigor-config-json5
+// modelVersion 需与本机 DevEco Studio / 命令行工具内置的 hvigor 版本匹配；
+// 若 IDE 提示"工程模型版本过低"，按提示一键迁移即可（会改写本字段与 oh-package.json5 的 modelVersion）。
+{
+  "modelVersion": "5.0.0",
+  "dependencies": {},
+  "execution": {
+    // "daemon": true,        // CI 下建议命令行加 --no-daemon
+    // "parallel": true,
+    // "incremental": true
+  },
+  "logging": {
+    // "level": "info"
+  },
+  "debugging": {
+    // "stacktrace": false
+  },
+  "nodeOptions": {
+    // "maxOldSpaceSize": 8192
+  }
+}

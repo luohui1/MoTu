@@ -1,0 +1,26 @@
+# Rust → 鸿蒙交叉编译示例配置
+# 复制到 core/.cargo/config.toml 或 %USERPROFILE%\.cargo\config.toml，把下面三个路径换成本机路径：
+#   <REPO>      仓库根目录，例如 D:/work/自建项目/跨平台笔记软件
+#   <OHOS_NDK>  SDK 的 native 目录，例如 C:/Program Files/Huawei/DevEco Studio/sdk/default/openharmony/native
+# 依据：https://doc.rust-lang.org/rustc/platform-support/openharmony.html
+
+[target.aarch64-unknown-linux-ohos]
+linker = "<REPO>/apps/harmony/native/toolchain/aarch64-unknown-linux-ohos-clang.cmd"
+ar = "<OHOS_NDK>/llvm/bin/llvm-ar.exe"
+
+[target.x86_64-unknown-linux-ohos]
+linker = "<REPO>/apps/harmony/native/toolchain/x86_64-unknown-linux-ohos-clang.cmd"
+ar = "<OHOS_NDK>/llvm/bin/llvm-ar.exe"
+
+[env]
+OHOS_NDK_HOME = "<OHOS_NDK>"
+CC_aarch64_unknown_linux_ohos = "<REPO>/apps/harmony/native/toolchain/aarch64-unknown-linux-ohos-clang.cmd"
+CXX_aarch64_unknown_linux_ohos = "<REPO>/apps/harmony/native/toolchain/aarch64-unknown-linux-ohos-clang++.cmd"
+AR_aarch64_unknown_linux_ohos = "<OHOS_NDK>/llvm/bin/llvm-ar.exe"
+CMAKE_TOOLCHAIN_FILE_aarch64_unknown_linux_ohos = "<OHOS_NDK>/build/cmake/ohos.toolchain.cmake"
+CC_x86_64_unknown_linux_ohos = "<REPO>/apps/harmony/native/toolchain/x86_64-unknown-linux-ohos-clang.cmd"
+CXX_x86_64_unknown_linux_ohos = "<REPO>/apps/harmony/native/toolchain/x86_64-unknown-linux-ohos-clang++.cmd"
+AR_x86_64_unknown_linux_ohos = "<OHOS_NDK>/llvm/bin/llvm-ar.exe"
+CMAKE_TOOLCHAIN_FILE_x86_64_unknown_linux_ohos = "<OHOS_NDK>/build/cmake/ohos.toolchain.cmake"
+# ohos.toolchain.cmake 通过 OHOS_ARCH 选 ABI；cmake crate 会把环境变量透传给 CMake（未核实）
+OHOS_ARCH = "arm64-v8a"
