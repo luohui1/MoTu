@@ -170,6 +170,32 @@ private:
     std::vector<uint8_t> frame_;
     std::vector<uint8_t> prevFrame_;  // 上一帧，用来算脏矩形
     std::vector<uint8_t> spare_;      // 交给 GPU 的那份（与渲染线程 swap 交接，旧缓冲换回来复用）
+    // —— 当前一笔的压力（历史点插值用）与统计（抬笔时打日志，真笔复现“写完变细”用）——
+    float lastPressure_ = 0;
+    struct InkStats {
+        int mainN = 0, histN = 0, histMissing = 0;
+        float mainMin = 1, mainMax = 0, mainSum = 0, histMin = 1, histMax = 0, histSum = 0;
+        void addMain(float p)
+        {
+            ++mainN;
+            mainSum += p;
+            mainMin = std::min(mainMin, p);
+            mainMax = std::max(mainMax, p);
+        }
+        void addHist(float raw, float used)
+        {
+            ++histN;
+            if (raw <= 0) {
+                ++histMissing;
+            }
+            histSum += used;
+            histMin = std::min(histMin, used);
+            histMax = std::max(histMax, used);
+        }
+        float mainAvg() const { return mainN > 0 ? mainSum / mainN : 0; }
+        float histAvg() const { return histN > 0 ? histSum / histN : 0; }
+    };
+    InkStats inkStats_;
     static constexpr size_t kPredictHistory = 12;
     std::vector<PredictPoint> predictHist_;  // 当前一笔最近的原始报点
     Viewport prevVp_;

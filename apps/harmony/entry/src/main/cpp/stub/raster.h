@@ -409,7 +409,13 @@ private:
         OH_Drawing_RoundRectDestroy(rr);
         OH_Drawing_RectDestroy(rect);
     }
-    /** 折线：等宽时一条路径一次描边（半透明也不会在关节叠色）；变宽（压感）时逐段画，半透明套一层 SaveLayer 统一合成 */
+    /**
+     * 折线：等宽时一条路径一次描边（半透明也不会在关节叠色）。
+     * 变宽（压感）时与书写中的 GPU 胶囊（view/gl_renderer.cpp kInkFs）同一几何：每个点一个半径 w/2 的圆，
+     * 每段一个两端半宽分别为 w0/2、w1/2 的四边形，全部按同一方向放进一条路径一次填充（非零环绕 = 并集）。
+     * 原来每段用两端平均宽度画圆头线：相邻点压力有起伏时（真笔 240/360 Hz 报点、一帧多个历史点），
+     * 粗的点撑不起轮廓，抬笔后整笔比书写中细（2026-11-03 用户真机反馈“写完会变细”，手写方案.md 5.4）。
+     */
     void polylineNd(const float *xy, const float *ws, size_t n, Rgba c)
     {
         float wmin = ws[0], wmax = ws[0];
@@ -434,27 +440,46 @@ private:
             OH_Drawing_CanvasDetachPen(canvas_);
             return;
         }
-        const bool layer = c.a < 0.999f;
-        Rgba opaque = c;
-        if (layer) {
-            const float m = wmax / 2 + 2;
-            OH_Drawing_Rect *bounds = OH_Drawing_RectCreate(x0 - m, y0 - m, x1 + m, y1 + m);
-            OH_Drawing_Brush *alpha = OH_Drawing_BrushCreate();
-            OH_Drawing_BrushSetAlpha(alpha, static_cast<uint8_t>(std::lround(clamp01(c.a) * 255)));
-            OH_Drawing_CanvasSaveLayer(canvas_, bounds, alpha);
-            OH_Drawing_BrushDestroy(alpha);
-            OH_Drawing_RectDestroy(bounds);
-            opaque.a = 1;
+        (void)x0;
+        (void)y0;
+        (void)x1;
+        (void)y1;
+        OH_Drawing_PathReset(path_);
+        OH_Drawing_PathSetFillType(path_, PATH_FILL_TYPE_WINDING);
+        for (size_t i = 0; i < n; ++i) {
+            const float r = std::max(0.25f, ws[i] / 2);
+            OH_Drawing_PathAddCircle(path_, xy[i * 2], xy[i * 2 + 1], r, PATH_DIRECTION_CW);
         }
-        OH_Drawing_CanvasAttachPen(canvas_, pen_);
         for (size_t i = 1; i < n; ++i) {
-            setPen((ws[i - 1] + ws[i]) / 2, opaque);
-            OH_Drawing_CanvasDrawLine(canvas_, xy[i * 2 - 2], xy[i * 2 - 1], xy[i * 2], xy[i * 2 + 1]);
+            const float ax = xy[i * 2 - 2], ay = xy[i * 2 - 1], bx = xy[i * 2], by = xy[i * 2 + 1];
+            const float dx = bx - ax, dy = by - ay, len = std::hypot(dx, dy);
+            if (len < 1e-3f) {
+                continue;  // 两点重合：圆已经覆盖
+            }
+            const float nx = -dy / len, ny = dx / len;
+            const float r0 = std::max(0.25f, ws[i - 1] / 2), r1 = std::max(0.25f, ws[i] / 2);
+            float qx[4] = {ax + nx * r0, bx + nx * r1, bx - nx * r1, ax - nx * r0};
+            float qy[4] = {ay + ny * r0, by + ny * r1, by - ny * r1, ay - ny * r0};
+            // 与圆同为顺时针（y 向下坐标里有向面积为正），非零环绕下才是并集，不会互相抵消出空洞
+            float area = 0;
+            for (int k = 0; k < 4; ++k) {
+                area += qx[k] * qy[(k + 1) % 4] - qx[(k + 1) % 4] * qy[k];
+            }
+            if (area < 0) {
+                std::swap(qx[1], qx[3]);
+                std::swap(qy[1], qy[3]);
+            }
+            OH_Drawing_PathMoveTo(path_, qx[0], qy[0]);
+            for (int k = 1; k < 4; ++k) {
+                OH_Drawing_PathLineTo(path_, qx[k], qy[k]);
+            }
+            OH_Drawing_PathClose(path_);
         }
-        OH_Drawing_CanvasDetachPen(canvas_);
-        if (layer) {
-            OH_Drawing_CanvasRestore(canvas_);
-        }
+        // 一次填充：半透明的笔整笔只合成一次，不再需要 SaveLayer
+        OH_Drawing_BrushSetColor(brush_, argb(c));
+        OH_Drawing_CanvasAttachBrush(canvas_, brush_);
+        OH_Drawing_CanvasDrawPath(canvas_, path_);
+        OH_Drawing_CanvasDetachBrush(canvas_);
     }
 #endif
 
