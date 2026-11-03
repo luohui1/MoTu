@@ -1,0 +1,143 @@
+/*
+ * 窗口级应用状态（每个窗口 / UIAbility 实例一份，由 Index 页 @Provide('app') 提供，子组件 @Consume）。
+ * 依据：@Provide / @Consume https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/arkts-provide-and-consume
+ *   —— 第一层属性赋值可被观察；数组请整体替换（this.notes = [...]）而不是原地 push。
+ *
+ * 外壳只管"摆放 + 转发"：笔记内容、撤销重做等都在引擎里，这里只保存打开了哪篇、视图模式、面板开合等。
+ */
+import { NoteKind, NoteMeta } from '../workspace/NoteMeta';
+import { LayoutMode, LayoutOverride } from '../layout/Breakpoint';
+import { defaultPenSlots, PenSlot } from '../design/PenDock';
+
+/** 内容区视图（平板顶部 / PC 工具条的分段控件：文档 | 导图 | 大纲 | 卡片墙；PC 多一个"复习"） */
+export enum ViewMode {
+  Doc = 0,
+  Map = 1,
+  Outline = 2,
+  Cards = 3,
+  Review = 4
+}
+
+export const VIEW_LABELS: string[] = ['文档', '导图', '大纲', '卡片墙', '复习'];
+
+/** 分段控件下标 → ViewMode（不用 as 强转数字到枚举） */
+export function viewModeOf(index: number): ViewMode {
+  switch (index) {
+    case 0:
+      return ViewMode.Doc;
+    case 2:
+      return ViewMode.Outline;
+    case 3:
+      return ViewMode.Cards;
+    case 4:
+      return ViewMode.Review;
+    default:
+      return ViewMode.Map;
+  }
+}
+
+/** 分隔条吸附点（设计规范 3.1：0 / 30 / 50 / 70 / 100%） */
+export const SPLIT_SNAPS: number[] = [0, 0.3, 0.5, 0.7, 1];
+
+/** 手机底部 Tab（设计规范 3.3：文档 / 导图 / 复习 / 我的） */
+export enum PhoneTab {
+  Docs = 0,
+  Maps = 1,
+  Review = 2,
+  Me = 3
+}
+
+/** 新建流程所处阶段 */
+export enum NewFlowStage {
+  Closed = 0,
+  Menu = 1,
+  Title = 2
+}
+
+@Observed
+export class AppModel {
+  // —— 布局 ——
+  widthVp: number = 0;
+  heightVp: number = 0;
+  layout: LayoutMode = LayoutMode.Tablet;
+  layoutOverride: LayoutOverride = LayoutOverride.Auto;
+  safeTop: number = 0;
+  safeBottom: number = 0;
+
+  // —— 工作空间 ——
+  notes: NoteMeta[] = [];
+  loading: boolean = false;
+  /** 当前打开的笔记 id（空 = 未打开） */
+  openedId: string = '';
+  /** 列表里高亮的笔记 id（PC 单击选中、双击打开） */
+  selectedId: string = '';
+
+  // —— 内容区 ——
+  viewMode: ViewMode = ViewMode.Map;
+  /** 文档区占比（0–1），吸附 SPLIT_SNAPS */
+  splitRatio: number = 0.5;
+
+  // —— 面板 ——
+  /** 平板左侧栏（L1 玻璃，从左缘滑出覆盖） */
+  sidebarOpen: boolean = false;
+  /** PC 列表栏 */
+  listColumnOpen: boolean = true;
+  phoneTab: PhoneTab = PhoneTab.Maps;
+  /** 手机 Duo 模式（上原文下笔记） */
+  phoneDuo: boolean = true;
+
+  // —— 新建流程 ——
+  newFlow: NewFlowStage = NewFlowStage.Closed;
+  newKind: NoteKind = NoteKind.Map;
+  newTitle: string = '';
+
+  // —— 书写工具 ——
+  penSlots: PenSlot[] = defaultPenSlots();
+  penTool: number = 0;
+  penColor: string = '#2C2F36';
+  /** 笔尖落下中（工具栏淡出到 0.35） */
+  writing: boolean = false;
+
+  // —— 提示 ——
+  toast: string = '';
+
+  openedNote(): NoteMeta | undefined {
+    if (this.openedId.length === 0) {
+      return undefined;
+    }
+    for (const n of this.notes) {
+      if (n.id === this.openedId) {
+        return n;
+      }
+    }
+    return undefined;
+  }
+
+  /** 当前笔记是否挂了文档（决定内容区是否左右分栏） */
+  hasDoc(): boolean {
+    const n: NoteMeta | undefined = this.openedNote();
+    return n !== undefined && n.docs.length > 0;
+  }
+
+  isPc(): boolean {
+    return this.layout === LayoutMode.Desktop;
+  }
+
+  /** 触控热区：手机 / 平板 44，PC 28（设计规范 2.4） */
+  touch(): boolean {
+    return this.layout !== LayoutMode.Desktop;
+  }
+
+  snapSplit(ratio: number): number {
+    let best: number = SPLIT_SNAPS[0];
+    let dist: number = 2;
+    for (const s of SPLIT_SNAPS) {
+      const d: number = Math.abs(s - ratio);
+      if (d < dist) {
+        dist = d;
+        best = s;
+      }
+    }
+    return best;
+  }
+}

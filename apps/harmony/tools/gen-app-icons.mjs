@@ -142,3 +142,26 @@ for (const dir of [appScopeMedia, entryMedia]) {
 }
 out(entryMedia, 'startIcon.png', start);
 out(entryMedia, 'review_card_preview.png', render(256, { background: true, foreground: true }));
+
+// ---------- 导图画布点阵底纹（设计规范 2.1：bg.map 带 24px 极淡点阵 #E3E7EE；深色 #1E2538） ----------
+// 48×48 像素，中心一个半径约 1.6px 的点；在 ArkUI 里用 backgroundImageSize 24×24 vp 平铺。
+function dotTile(bgHex, dotHex) {
+  const size = 48;
+  const buf = Buffer.alloc(size * size * 4);
+  const p = (h, i) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16);
+  const bg = [p(bgHex, 0), p(bgHex, 1), p(bgHex, 2)];
+  const dot = [p(dotHex, 0), p(dotHex, 1), p(dotHex, 2)];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const d = Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2) - 1.6;
+      const cov = clamp01(0.5 - d);
+      const i = (y * size + x) * 4;
+      for (let k = 0; k < 3; k++) buf[i + k] = Math.round(bg[k] * (1 - cov) + dot[k] * cov);
+      buf[i + 3] = 255;
+    }
+  }
+  return encodePng(size, size, buf);
+}
+const darkMedia = join(here, '..', 'entry', 'src', 'main', 'resources', 'dark', 'media');
+out(entryMedia, 'map_dot_tile.png', dotTile('#F7F8FB', '#E3E7EE'));
+out(darkMedia, 'map_dot_tile.png', dotTile('#121726', '#1E2538'));
