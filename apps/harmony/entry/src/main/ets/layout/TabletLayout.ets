@@ -137,8 +137,6 @@ export struct TabletLayout {
       .width('100%')
       .padding({ left: 12, right: 12 })
       .position({ x: 0, y: this.model.safeTop + 12 })
-      .opacity(this.model.writing ? 0.35 : 1)
-      .animation({ duration: Motion.fastMs, curve: Curve.EaseOut })
 
       // 底部笔刷盘（打开笔记后显示）
       if (this.model.openedId.length > 0 && this.model.viewMode !== ViewMode.Cards) {
@@ -146,7 +144,6 @@ export struct TabletLayout {
           slots: this.model.penSlots,
           selectedTool: this.model.penTool,
           selectedColor: this.model.penColor,
-          writing: this.model.writing,
           onSelectTool: (t: number) => this.actions?.selectTool(t),
           onSelectColor: (c: string) => this.actions?.selectColor(c),
           onWidthChange: (slot: number, w: number) => this.actions?.setSlotWidth(slot, w),

@@ -106,8 +106,6 @@ export struct PenDock {
   @Prop slots: PenSlot[] = defaultPenSlots();
   @Prop selectedTool: number = 0;
   @Prop selectedColor: string = '#2C2F36';
-  /** 书写中自动淡出（设计原则 4：笔尖落下时工具栏可自动淡出） */
-  @Prop writing: boolean = false;
   @Prop isPc: boolean = false;
   @State private configOpen: boolean = false;
   @State private configSlot: number = 0;
@@ -328,7 +326,5 @@ export struct PenDock {
       }
     }
     .alignItems(HorizontalAlign.Center)
-    .opacity(this.writing ? 0.35 : 1)
-    .animation({ duration: Motion.fastMs, curve: Curve.EaseOut })
   }
 }

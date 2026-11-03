@@ -1,5 +1,5 @@
 /*
- * 浮动工具栏 FloatingBar（组件规范 4：pill 形，图标 24，间距 8；可拖动吸附四边；书写时自动 0.35 透明）。
+ * 浮动工具栏 FloatingBar（组件规范 4：pill 形，图标 24，间距 8；可拖动吸附四边；书写时不改变外观）。
  * 对照 style-guide .fbar：高 48（平板）/ 40（PC），左右内边距 10，L2 玻璃。
  *
  * 拖动吸附：PanGesture 跟手平移；松手后按"离哪条边最近"吸附（需要父容器尺寸 boundsWidth / boundsHeight）；
@@ -21,8 +21,6 @@ export enum BarEdge {
 @Component
 export struct FloatingBar {
   @Prop isPc: boolean = false;
-  /** 书写中：整体 0.35 透明（设计规范 4） */
-  @Prop writing: boolean = false;
   @Prop draggableBar: boolean = false;
   /** 父容器尺寸（vp），用于吸附计算；为 0 时只能平移不吸附 */
   @Prop boundsWidth: number = 0;
@@ -109,8 +107,6 @@ export struct FloatingBar {
     Stack() {
       this.bar()
     }
-    .opacity(this.writing ? 0.35 : 1)
-    .animation({ duration: Motion.fastMs, curve: Curve.EaseOut })
     .translate({ x: this.dragX, y: this.dragY })
     .onAreaChange((oldArea: Area, newArea: Area) => {
       this.selfX = Number(newArea.position.x) - this.dragX;

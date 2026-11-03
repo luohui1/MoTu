@@ -55,6 +55,4 @@ export interface AppActions {
 
   /** EngineView 挂载 / 卸载时登记，外壳的撤销重做等命令经它转发给引擎 */
   registerEngine(noteId: string, sink: EngineSink | undefined): void;
-  /** 笔尖落下 / 抬起（工具栏淡出到 0.35） */
-  setWriting(writing: boolean): void;
 }

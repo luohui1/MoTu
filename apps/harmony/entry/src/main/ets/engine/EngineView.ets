@@ -162,9 +162,8 @@ export struct EngineView {
     } catch (e) {
       return;
     }
-    if (ev.event === 'writing') {
-      this.actions?.setWriting(ev.on);
-    } else if (ev.event === 'edit') {
+    // 'writing'（落笔 / 抬笔）事件不触发任何界面刷新：书写时界面不得变灰、变淡、闪动
+    if (ev.event === 'edit') {
       this.beginEdit(ev.node);
     } else if (ev.event === 'render') {
       this.gpu = ev.gpu;
@@ -315,13 +314,13 @@ export struct EngineView {
   }
 
   /**
-   * 导图工具条：FloatingBar（组件规范 4：pill，图标 24，间距 8，书写时 0.35 透明），放在顶栏下方右侧（style-guide 平板主界面）。
+   * 导图工具条：FloatingBar（组件规范 4：pill，图标 24，间距 8），放在顶栏下方右侧（style-guide 平板主界面）。
    * 加子节点 / 折叠展开 | 定位 / 聚焦模式 / 适应全图 / 缩略图。
    */
   @Builder
   mapTools() {
     Stack() {
-      FloatingBar({ writing: this.model.writing, isPc: this.model.isPc() }) {
+      FloatingBar({ isPc: this.model.isPc() }) {
         this.mapTool('plus', false, () => this.addChildAndEdit())
         this.mapTool('fold-vertical', false, () => {
           this.send(EngineCommands.toggleCollapsed('$selection'));

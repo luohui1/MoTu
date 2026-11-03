@@ -87,7 +87,6 @@ struct GalleryPage {
   @State penTool: number = 0;
   @State penColor: string = '#2C2F36';
   @State penSlots: PenSlot[] = defaultPenSlots();
-  @State writing: boolean = false;
   @State inputText: string = '';
   private bubbleActions: BubbleAction[] = [
     new BubbleAction('excerpt', 'file-text', '摘录'),
@@ -379,7 +378,7 @@ struct GalleryPage {
   @Builder
   floatingControls() {
     this.subTitle('浮动工具栏 L2')
-    FloatingBar({ writing: this.writing }) {
+    FloatingBar() {
       ForEach(this.fbarIcons, (icon: string, index: number) => {
         IconButton({
           icon: icon,
@@ -395,7 +394,6 @@ struct GalleryPage {
       slots: this.penSlots,
       selectedTool: this.penTool,
       selectedColor: this.penColor,
-      writing: this.writing,
       onSelectTool: (t: number) => {
         this.penTool = t;
       },
@@ -403,15 +401,6 @@ struct GalleryPage {
         this.penColor = c;
       }
     })
-    Row({ space: 8 }) {
-      Text('模拟书写中（工具栏淡出到 0.35）').fontSize(12).fontColor(Colors.textTertiary)
-      Toggle({ type: ToggleType.Switch, isOn: this.writing })
-        .selectedColor(Colors.accent)
-        .onChange((on: boolean) => {
-          this.writing = on;
-        })
-    }
-    .margin({ top: 12 })
     this.subTitle('选区气泡 L3')
     ContextBubble({ actions: this.bubbleActions, activeId: 'excerpt' })
   }

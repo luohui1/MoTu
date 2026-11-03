@@ -150,7 +150,6 @@ export struct DesktopLayout {
               slots: this.model.penSlots,
               selectedTool: this.model.penTool,
               selectedColor: this.model.penColor,
-              writing: this.model.writing,
               isPc: true,
               onSelectTool: (t: number) => this.actions?.selectTool(t),
               onSelectColor: (c: string) => this.actions?.selectColor(c),

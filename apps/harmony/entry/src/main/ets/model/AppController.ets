@@ -493,12 +493,6 @@ export class AppController implements AppActions {
     }
   }
 
-  setWriting(writing: boolean): void {
-    if (this.model.writing !== writing) {
-      this.model.writing = writing;
-    }
-  }
-
   // ---------------- 其他 ----------------
 
   openGallery(): void {
