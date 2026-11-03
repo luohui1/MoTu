@@ -139,8 +139,12 @@ function Invoke-Deploy([string]$hap) {
   }
   hdc @target install -r $hap | Out-Host
   hdc @target shell aa force-stop $bundle | Out-Null
-  hdc @target shell aa start -a EntryAbility -b $bundle | Out-Host
-  Write-Host "已装到设备并启动 $bundle（日志：hdc $($target -join ' ') hilog | Select-String MoTu）"
+  $start = (hdc @target shell aa start -a EntryAbility -b $bundle) -join "`n"
+  if ($start -match 'failed|error') {
+    Write-Warning "已安装，但启动失败（平板锁屏时开发者模式不能自动解锁，解锁后点桌面图标即可）：`n$start"
+  } else {
+    Write-Host "已装到设备并启动 $bundle（日志：hdc $($target -join ' ') hilog | Select-String MoTu）"
+  }
 }
 
 $hap = Invoke-Build $true (-not $SkipInstall)
