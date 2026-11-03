@@ -22,6 +22,8 @@ export class SelInfo {
   frame_title: string = '';
   /** 卡片公式 LaTeX（空 = 没有） */
   formula: string = '';
+  /** 卡片标题字号（默认 15） */
+  font_size: number = 15;
 }
 
 /** 还没拿到图的公式：外壳渲染后 setImage */

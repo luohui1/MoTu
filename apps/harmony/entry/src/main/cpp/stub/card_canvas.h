@@ -25,6 +25,7 @@ struct Card {
     float x = 0, y = 0;     // 左上角（内容坐标）
     float w = 0;            // 0 = 按标题自动（120–360）
     float h = 0;            // 0 = 按内容自动；拖四角把手拉高后为卡片高度（给卡片里手写留地方，不低于内容）
+    float font = 0;         // 标题字号（逻辑像素）；0 = 默认 15
     int density = 1;        // 0 胶囊（只标题）| 1 卡片（标题 + 第一块内容）
     bool collapsed = false; // 折叠层级下游
     // 公式（文档/04 3.1：外壳用 MathJax 渲染成图，经 motu_engine_set_image 按 fkey 交给引擎）
@@ -184,6 +185,10 @@ public:
     std::string addCard(float cx, float cy, const std::string &title, const std::string &color);
     std::string addLink(const std::string &from, const std::string &to, const std::string &kind);
     void tidy(const std::vector<std::string> &ids);
+    /** 换上一级：id 挂到 parent 下面（去掉原来进来的层级线），再把 parent 整棵子树整理一遍 */
+    bool reparent(const std::string &id, const std::string &parent);
+    /** 正在拖的卡片停在哪张卡片上（松手就挂到它下面），没有为空 */
+    const std::string &dropTarget() const { return dropTarget_; }
 
 private:
     enum class Drag { None, CardPress, CardMove, CardResize, LinkPress, LinkFromPort, FramePress, FrameMove, FrameResize, Box };
@@ -199,6 +204,7 @@ private:
     /** 按在哪张选中卡片的哪个角上（i：0 左 1 右，k：0 上 1 下） */
     bool cornerAt(float cx, float cy, float zoom, std::string &id, int &i, int &k) const;
     std::string linkTarget_;
+    std::string dropTarget_;  // 拖卡片时手指 / 笔下面的另一张卡片
     std::vector<float> guideX_, guideY_;  // 智能参考线（内容坐标）
     double lastEmptyTap_ = -1e9;
     float lastEmptyX_ = 0, lastEmptyY_ = 0;
@@ -211,7 +217,7 @@ private:
     void deleteCards(const std::vector<std::string> &ids);
     void moveSelection(float dx, float dy, bool snap);
     void portPoint(const CRect &r, int side, float &px, float &py) const;
-    void autoPorts(const CRect &a, const CRect &b, int &sa, int &sb) const;
+    void autoPorts(const CRect &a, const CRect &b, int &sa, int &sb, bool tree = false) const;
     void curve(const CRect &a, int sa, const CRect &b, int sb, float p[8]) const;
     void assignFrame(const std::string &cardId);
 };

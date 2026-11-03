@@ -1,7 +1,7 @@
 /*
  * 导图卡片工具栏：与手写工具栏（InkToolbar）同一形式——底部居中白色圆角浮层，两行。
  *   上一行常用：撤销 / 重做 · 新卡片 / 下游 / 同级 / 容器 · 整理 / 适应全图；
- *   下一行随选中变化：卡片（颜色 · 密度 · 内容 · 标题 · 公式 · 折叠 · 复制 · 删除）、多选（对齐 / 等距 / 等宽 · 删除）、
+ *   下一行随选中变化：卡片（颜色 · 密度 · 内容 · 标题 · 字号 · 公式 · 折叠 · 复制 · 删除）、多选（对齐 / 等距 / 等宽 · 删除）、
  *   连线（层级 / 关系 · 无箭头 / 单向 / 双向 · 标签 · 删除）、容器（颜色 · 重命名 · 解散 · 删除）、
  *   没选中（网格吸附 · 带下游 · 操作提示）。
  * 取代原来浮在卡片上方的气泡（用户反馈：要一个工具栏做精细控制）。
@@ -50,6 +50,20 @@ const ALIGN_ITEMS: AlignItem[] = [
   new AlignItem('vdist', '纵等距', $r('sys.symbol.dot_grid_1x2')),
   new AlignItem('samew', '等宽', $r('sys.symbol.adapt_window_width'))
 ];
+
+class FontSize {
+  label: string;
+  size: number;
+
+  constructor(label: string, size: number) {
+    this.label = label;
+    this.size = size;
+  }
+}
+
+/** 卡片标题字号（逻辑像素） */
+const FONT_SIZES: FontSize[] = [new FontSize('小', 13), new FontSize('标准', 15), new FontSize('大', 18),
+  new FontSize('特大', 22), new FontSize('标题', 28)];
 
 /**
  * 一个工具按钮。做成子组件而不是 @Builder：@Builder 按值传的参数在状态变化后不会刷新
@@ -116,6 +130,22 @@ export struct CardToolbar {
   };
   onFit: () => void = () => {
   };
+  /** 字号菜单（bindMenu 受控显示，API 12） */
+  @State private fontMenu: boolean = false;
+
+  private fontItems(): Array<MenuElement> {
+    const out: Array<MenuElement> = [];
+    FONT_SIZES.forEach((f: FontSize) => {
+      out.push({
+        value: (this.sel.font_size === f.size ? '✓ ' : '') + `${f.label}  ${f.size}`,
+        action: () => {
+          this.fontMenu = false;
+          this.send(EngineCommands.setCardFontSize(this.sel.id, f.size));
+        }
+      });
+    });
+    return out;
+  }
 
   @Builder
   gap() {
@@ -156,6 +186,19 @@ export struct CardToolbar {
       onTap: () => this.onBody()
     })
     ToolBtn({ icon: $r('sys.symbol.square_and_pencil'), label: '标题', onTap: () => this.onEdit() })
+    Column() {
+      ToolBtn({
+        icon: $r('sys.symbol.textformat_size_square'), label: '字号', active: this.sel.font_size !== 15,
+        onTap: () => {
+          this.fontMenu = true;
+        }
+      })
+    }
+    .bindMenu(this.fontMenu, this.fontItems(), {
+      onDisappear: () => {
+        this.fontMenu = false;
+      }
+    })
     ToolBtn({
       icon: $r('sys.symbol.square_root'), label: '公式', active: (this.sel.formula ?? '').length > 0,
       onTap: () => this.onFormula()

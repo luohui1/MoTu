@@ -187,6 +187,8 @@ class SetCardCmd {
   formula_key?: string;
   formula_w?: number;
   formula_h?: number;
+  /** 标题字号（逻辑像素，15 = 默认） */
+  font_size?: number;
 }
 
 class SetLinkCmd {
@@ -419,6 +421,13 @@ export class EngineCommands {
     c.formula_key = key;
     c.formula_w = Math.round(w * 100) / 100;
     c.formula_h = Math.round(h * 100) / 100;
+    return JSON.stringify(c);
+  }
+
+  static setCardFontSize(node: string, size: number): string {
+    const c: SetCardCmd = new SetCardCmd();
+    c.node = node;
+    c.font_size = size;
     return JSON.stringify(c);
   }
 

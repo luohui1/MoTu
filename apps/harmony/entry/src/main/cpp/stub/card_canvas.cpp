@@ -214,6 +214,16 @@ bool CardCanvas::selected(const std::string &id) const
     return std::find(selCards.begin(), selCards.end(), id) != selCards.end();
 }
 
+/** 卡片标题字号与行高（字号可调：13 / 15 / 18 / 22 / 28，行高按默认 15 → 22 的比例） */
+static float fontOf(const Card &c)
+{
+    return c.font > 0 ? std::max(10.0f, std::min(48.0f, c.font)) : kFont;
+}
+static float lineHOf(const Card &c)
+{
+    return std::round(fontOf(c) * kLineH / kFont);
+}
+
 /** 公式在宽 w 的卡片里的缩放（放得下 = 1） */
 static float formulaScale(const Card &c, float w)
 {
@@ -226,7 +236,7 @@ CardCanvas::CardParts CardCanvas::parts(const Card &c) const
     CardParts p;
     auto ls = lines.find(c.id);
     const size_t n = ls != lines.end() ? ls->second.size() : 0;
-    p.titleB = kPadY + static_cast<float>(n) * kLineH;
+    p.titleB = kPadY + static_cast<float>(n) * lineHOf(c);
     float y = p.titleB;
     if (c.density == 1 && !c.body.empty()) {
         p.bodyY = y;
@@ -306,16 +316,19 @@ void CardCanvas::relayout()
             continue;
         }
         const bool hasFormula = !c.formula.empty() && c.fw > 0 && c.fh > 0;
+        const float font = fontOf(c);
+        // 自动宽度上限随字号放大（大字号的标题不至于一字一行），最宽 kMaxResizeW
+        const float maxW = std::min(kMaxResizeW, kMaxW * std::max(1.0f, font / kFont));
         float w = c.w > 0 ? std::max(kMinW, std::min(kMaxResizeW, c.w))
-                          : std::max(kMinW, std::min(kMaxW, textW(c.title.empty() ? "新卡片" : c.title, kFont) + kBar + kPadL + kPadR + 2));
+                          : std::max(kMinW, std::min(maxW, textW(c.title.empty() ? "新卡片" : c.title, font) + kBar + kPadL + kPadR + 2));
         if (hasFormula && c.w <= 0) {
             // 公式按原大小放得下就加宽卡片（最宽 kMaxResizeW），再宽就缩小公式
             w = std::max(w, std::min(kMaxResizeW, c.fw + kBar + kPadL + kPadR + 2));
         }
         // 只有公式、没写标题时不占标题行
         std::vector<std::string> ls = (hasFormula && c.title.empty()) ? std::vector<std::string>()
-                                                                       : wrap(c.title, kFont, w - kBar - kPadL - kPadR);
-        float h = kPadY * 2 + static_cast<float>(ls.size()) * kLineH;
+                                                                       : wrap(c.title, font, w - kBar - kPadL - kPadR);
+        float h = kPadY * 2 + static_cast<float>(ls.size()) * lineHOf(c);
         if (c.density == 1 && !c.body.empty()) {
             h += kBodyH + 4;
         }
@@ -386,10 +399,11 @@ void CardCanvas::portPoint(const CRect &r, int side, float &px, float &py) const
     }
 }
 
-void CardCanvas::autoPorts(const CRect &a, const CRect &b, int &sa, int &sb) const
+void CardCanvas::autoPorts(const CRect &a, const CRect &b, int &sa, int &sb, bool tree) const
 {
     const float dx = b.cx() - a.cx(), dy = b.cy() - a.cy();
-    if (std::fabs(dx) >= std::fabs(dy) * 0.8f) {
+    // 层级线固定走左右两边（上游右 → 下游左，下游在左边时反过来）：挪卡片时连接点不跳到上下边，树形规整
+    if (tree || std::fabs(dx) >= std::fabs(dy) * 0.8f) {
         sa = dx >= 0 ? 1 : 3;
         sb = dx >= 0 ? 3 : 1;
     } else {
@@ -421,7 +435,7 @@ std::string CardCanvas::hitLink(float cx, float cy, float zoom) const
         }
         float p[8];
         int sa = 1, sb = 3;
-        autoPorts(a->second, b->second, sa, sb);
+        autoPorts(a->second, b->second, sa, sb, l.kind == "tree");
         curve(a->second, sa, b->second, sb, p);
         // 先包围盒
         const float x0 = std::min(std::min(p[0], p[2]), std::min(p[4], p[6])) - thr;
@@ -751,6 +765,40 @@ void CardCanvas::tidy(const std::vector<std::string> &ids)
     relayout();
 }
 
+bool CardCanvas::reparent(const std::string &id, const std::string &parent)
+{
+    const Card *pc = card(parent);
+    if (id == parent || card(id) == nullptr || pc == nullptr || isAncestor(id, parent)) {
+        return false;
+    }
+    // 去掉原来进来的层级线，以及两张卡片之间已有的线（两张卡片之间只连一条）
+    d->links.erase(std::remove_if(d->links.begin(), d->links.end(),
+                                  [&](const Link &l) {
+                                      return (l.kind == "tree" && l.to == id) || (l.from == parent && l.to == id) ||
+                                             (l.from == id && l.to == parent);
+                                  }),
+                   d->links.end());
+    addLink(parent, id, "tree");
+    // 排进新上游的下游里（同级按松手时的上下位置排序），整棵子树整理成规整的树
+    std::vector<std::string> ids{parent};
+    for (size_t i = 0; i < ids.size(); ++i) {
+        for (const auto &k : treeChildren(ids[i])) {
+            ids.push_back(k);
+        }
+    }
+    tidy(ids);
+    for (const auto &k : ids) {
+        assignFrame(k);
+    }
+    toast = "已挂到「" + (pc->title.empty() ? std::string("新卡片") : pc->title) + "」下面";
+    ++toastRev;
+    selCards = {id};
+    selLink.clear();
+    selFrame.clear();
+    ++selRev;
+    return true;
+}
+
 void CardCanvas::moveSelection(float dx, float dy, bool snapIt)
 {
     for (const auto &id : selCards) {
@@ -915,6 +963,18 @@ bool CardCanvas::move(float cx, float cy)
                 }
             }
             relayout();
+            // 拖一张卡片停在另一张卡片上：目标高亮，松手就挂到它下面（换上一级）；不能挂到自己的下游
+            dropTarget_.clear();
+            if (selCards.size() == 1) {
+                for (auto it = d->cards.rbegin(); it != d->cards.rend(); ++it) {
+                    auto r = rects.find(it->id);
+                    if (dragOrig_.count(it->id) == 0 && r != rects.end() && r->second.hit(cx, cy) &&
+                        !isAncestor(dragId_, it->id)) {
+                        dropTarget_ = it->id;
+                        break;
+                    }
+                }
+            }
             return true;
         }
         case Drag::CardResize: {
@@ -1028,9 +1088,14 @@ bool CardCanvas::up(float cx, float cy, bool cancel, double tMs)
             }
             break;
         case Drag::CardMove:
-            for (const auto &kv : dragOrig_) {
-                assignFrame(kv.first);
+            if (!cancel && !dropTarget_.empty()) {
+                reparent(dragId_, dropTarget_);
+            } else {
+                for (const auto &kv : dragOrig_) {
+                    assignFrame(kv.first);
+                }
             }
+            dropTarget_.clear();
             changed = true;
             break;
         case Drag::CardResize:
@@ -1047,21 +1112,8 @@ bool CardCanvas::up(float cx, float cy, bool cancel, double tMs)
                 if (!addLink(dragId_, linkTarget_, "tree").empty()) {
                     changed = true;
                 }
-            } else if (std::hypot(cx - downX_, cy - downY_) > 24 / zoom_) {
-                // 松手在空白处：新建卡片并连好线（最常用）
-                touch();
-                const bool toLeft = cx < downX_ && std::fabs(cx - downX_) > std::fabs(cy - downY_);
-                const std::string id = addCard(toLeft ? cx - kMinW : cx, cy - kMinH / 2, "", colorFor(dragId_));
-                addLink(dragId_, id, "tree");
-                selCards = {id};
-                selLink.clear();
-                selFrame.clear();
-                ++selRev;
-                editCard = id;
-                editPart = "title";
-                ++editRev;
-                changed = true;
             }
+            // 松手在空白处什么都不做：用户反馈“手一动下一级就自己拖出来了”，新建下一级只用工具栏的“下游”按钮
             relayout();
             break;
         }
@@ -1370,6 +1422,10 @@ std::string CardCanvas::command(const Json &j, const CView &v, bool &changed)
                 c->fw = c->formula.empty() ? 0 : static_cast<float>(j.num("formula_w"));
                 c->fh = c->formula.empty() ? 0 : static_cast<float>(j.num("formula_h"));
             }
+            if (j.get("font_size") != nullptr) {
+                const float fs = static_cast<float>(j.num("font_size"));
+                c->font = fs > 0 && std::fabs(fs - kFont) > 0.01f ? std::max(10.0f, std::min(48.0f, fs)) : 0;  // 15 / 0 = 默认
+            }
             const std::string den = j.str("density");
             if (den == "capsule") {
                 c->density = 0;
@@ -1675,7 +1731,7 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
         }
         float p[8];
         int sa = 1, sb = 3;
-        autoPorts(a->second, b->second, sa, sb);
+        autoPorts(a->second, b->second, sa, sb, l.kind == "tree");
         curve(a->second, sa, b->second, sb, p);
         float q[8];
         for (int i = 0; i < 4; ++i) {
@@ -1785,19 +1841,20 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
         // 标题
         auto ls = lines.find(c.id);
         const float tx = x + S(kBar + kPadL);
-        float ty = y + S(kPadY + kLineH / 2);
+        const float font = fontOf(c), lineH = lineHOf(c);
+        float ty = y + S(kPadY + lineH / 2);
         if (ls != lines.end()) {
             for (const auto &line : ls->second) {
                 if (!line.empty()) {
-                    drawText(line, tx, ty, S(kFont), t.cardText, false);
+                    drawText(line, tx, ty, S(font), t.cardText, false);
                 } else if (c.title.empty()) {
-                    drawText("新卡片", tx, ty, S(kFont), withAlpha(t.subText, 0.7f), false);
+                    drawText("新卡片", tx, ty, S(font), withAlpha(t.subText, 0.7f), false);
                 }
-                ty += S(kLineH);
+                ty += S(lineH);
             }
         }
         if (c.density == 1 && !c.body.empty()) {
-            drawText(truncate(c.body, kBodyFont, b.w - kBar - kPadL - kPadR), tx, ty - S(kLineH / 2) + S(kBodyH / 2 + 4),
+            drawText(truncate(c.body, kBodyFont, b.w - kBar - kPadL - kPadR), tx, ty - S(lineH / 2) + S(kBodyH / 2 + 4),
                      S(kBodyFont), t.subText, false);
         }
         // 公式图（外壳渲染后交来；还没到时先显示 LaTeX 原文）
@@ -1875,6 +1932,16 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
             r.strokeRoundRect(X(b.x) - S(3), Y(b.y) - S(3), S(b.w) + S(6), S(b.h) + S(6), S(13), S(2.5f), t.accent);
         }
     }
+    // 5b. 拖卡片停在另一张卡片上：目标高亮（松手挂到它下面）
+    if (drag_ == Drag::CardMove && !dropTarget_.empty() && want(true)) {
+        auto it = rects.find(dropTarget_);
+        if (it != rects.end()) {
+            const CRect &b = it->second;
+            r.fillRoundRect(X(b.x), Y(b.y), S(b.w), S(b.h), S(10), withAlpha(t.accent, 0.10f));
+            r.strokeRoundRect(X(b.x) - S(4), Y(b.y) - S(4), S(b.w) + S(8), S(b.h) + S(8), S(14), S(3), t.accent);
+            drawText("松手挂到这里", X(b.x), Y(b.b()) + S(14), S(12), t.accent, true);
+        }
+    }
     // 6. 框选
     if (drag_ == Drag::Box) {
         const float x0 = X(std::min(downX_, curX_)), y0 = Y(std::min(downY_, curY_));
@@ -1902,8 +1969,8 @@ std::string CardCanvas::toJson() const
     char buf[160];
     for (size_t i = 0; i < d->cards.size(); ++i) {
         const Card &c = d->cards[i];
-        std::snprintf(buf, sizeof(buf), ",\"x\":%.1f,\"y\":%.1f,\"w\":%.1f,\"h\":%.1f,\"density\":%d,\"collapsed\":%s", c.x,
-                      c.y, c.w, c.h, c.density, c.collapsed ? "true" : "false");
+        std::snprintf(buf, sizeof(buf), ",\"x\":%.1f,\"y\":%.1f,\"w\":%.1f,\"h\":%.1f,\"font\":%.1f,\"density\":%d,\"collapsed\":%s",
+                      c.x, c.y, c.w, c.h, c.font, c.density, c.collapsed ? "true" : "false");
         std::string f;
         if (!c.formula.empty()) {
             char fb[96];
@@ -1945,6 +2012,7 @@ void CardCanvas::fromJson(const Json &j)
             c.y = static_cast<float>(cj.num("y"));
             c.w = static_cast<float>(cj.num("w"));
             c.h = static_cast<float>(cj.num("h"));
+            c.font = static_cast<float>(cj.num("font"));
             c.density = static_cast<int>(cj.num("density", 1));
             c.collapsed = cj.boolean("collapsed");
             c.formula = cj.str("formula");
@@ -2075,7 +2143,7 @@ std::string CardCanvas::stateJson(const CView &v) const
             extra = ",\"id\":" + quote(c->id) + ",\"color\":" + quote(c->color) + ",\"density\":" +
                     quote(c->density == 0 ? "capsule" : "card") + ",\"collapsed\":" + (c->collapsed ? "true" : "false") +
                     ",\"has_children\":" + (treeChildren(c->id).empty() ? "false" : "true") + ",\"body\":" + quote(c->body) +
-                    ",\"formula\":" + quote(c->formula);
+                    ",\"formula\":" + quote(c->formula) + ",\"font_size\":" + std::to_string(static_cast<int>(fontOf(*c)));
         }
     } else if (!selLink.empty()) {
         for (const auto &l : d->links) {
@@ -2086,7 +2154,7 @@ std::string CardCanvas::stateJson(const CView &v) const
             if (a != rects.end() && b != rects.end()) {
                 float p[8];
                 int sa = 1, sb = 3;
-                autoPorts(a->second, b->second, sa, sb);
+                autoPorts(a->second, b->second, sa, sb, l.kind == "tree");
                 curve(a->second, sa, b->second, sb, p);
                 float mx = 0, my = 0;
                 bez(p, 0.5f, mx, my);

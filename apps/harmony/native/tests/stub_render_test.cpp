@@ -295,16 +295,16 @@ int main(int argc, char **argv)
         expect(std::fabs(cxContent - std::round(cxContent / 8) * 8) < 0.6, "卡片左上角吸附 8px 网格");
         expect(std::fabs(nodeByTitle(e, "民事法律行为").x - root0.x) < 0.5, "上游不跟着动");
 
-        // b. 选中后从右侧连接点拖到空白处：新建卡片并连好线，请求编辑标题
+        // b. 选中后从右侧连接点拖到空白处：什么都不做（用户反馈“手一动下一级就自己拖出来”）；新建下一级走“下游”按钮
         NodeInfo k = nodeByTitle(e, "行为能力");
         pointer(e, "down", "finger", k.x + k.w / 2, k.y + k.h / 2);
         pointer(e, "up", "finger", k.x + k.w / 2, k.y + k.h / 2);
         expect(selKind(e) == "card", "点卡片 = 选中");
         const double cards0 = stateNum(e, "card_count"), links0 = stateNum(e, "link_count");
         dragLine(e, "finger", k.x + k.w, k.y + k.h / 2, k.x + k.w + 160, k.y + k.h / 2 + 10, 10);
-        expect(stateNum(e, "card_count") == cards0 + 1 && stateNum(e, "link_count") == links0 + 1, "连接点拉到空白处 = 新卡片 + 层级线");
-        expect(state(e).find("\"edit_req\":{\"id\":\"c") != std::string::npos, "新卡片请求编辑标题");
-        apply(e, R"({"cmd":"set_title","node":"$selection","title":"完全行为能力"})");
+        expect(stateNum(e, "card_count") == cards0 && stateNum(e, "link_count") == links0, "连接点拉到空白处不新建卡片");
+        apply(e, R"({"cmd":"add_child","parent":"$selection","title":"完全行为能力"})");
+        expect(stateNum(e, "card_count") == cards0 + 1 && stateNum(e, "link_count") == links0 + 1, "“下游”按钮新建下一级 + 层级线");
 
         // b2. 移动把手：笔按在选中卡片上方的四向箭头上拖动 = 移动卡片（笔工具下也不写字）；拖动中分层绘制，连画两帧一致
         motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
@@ -574,6 +574,33 @@ int main(int argc, char **argv)
             const NodeInfo c = nodeByTitle(e, "民事法律行为");
             expect(stateNum(e, "stroke_count") == s2, "笔在四角把手上拖动不写字");
             expect(std::fabs(c.h - a.h) < 1, "拖回去低于内容 = 恢复按内容的高度");
+        }
+
+        // l. 拖一张卡片到另一张卡片上松手 = 挂到它下面（换上一级），并整理到它右侧；m. 字号
+        {
+            apply(e, R"({"cmd":"set_tool","tool":"select"})");
+            apply(e, R"({"cmd":"add_card","x":4000,"y":4000,"title":"父甲"})");
+            apply(e, R"({"cmd":"add_card","x":4000,"y":4200,"title":"子乙"})");
+            apply(e, R"({"cmd":"focus","node":"$selection"})");
+            motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+            const NodeInfo pa = nodeByTitle(e, "父甲"), ch = nodeByTitle(e, "子乙");
+            dragLine(e, "finger", ch.x + ch.w / 2, ch.y + ch.h / 2, pa.x + pa.w / 2, pa.y + pa.h / 2, 10);
+            const NodeInfo ch2 = nodeByTitle(e, "子乙");
+            expect(ch2.parent == pa.id, "拖到另一张卡片上松手 = 挂到它下面");
+            expect(state(e).find("已挂到「父甲」下面") != std::string::npos, "换上一级有提示");
+            expect(ch2.x > pa.x + pa.w, "换上一级后整理到上一级右侧");
+            // 不能挂到自己的下游：把父甲拖到子乙上不成环
+            const NodeInfo pa2 = nodeByTitle(e, "父甲");
+            dragLine(e, "finger", pa2.x + pa2.w / 2, pa2.y + pa2.h / 2, ch2.x + ch2.w / 2, ch2.y + ch2.h / 2, 10);
+            expect(nodeByTitle(e, "父甲").parent.empty() && nodeByTitle(e, "子乙").parent == pa.id, "不能挂到自己的下游");
+
+            const NodeInfo f0 = nodeByTitle(e, "父甲");
+            apply(e, R"({"cmd":"set_card","node":"$selection","font_size":28})");
+            motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+            const NodeInfo f1 = nodeByTitle(e, "父甲");
+            expect(f1.h > f0.h + 10 && state(e).find("\"font_size\":28") != std::string::npos, "字号 28：卡片变高、选中信息带字号");
+            apply(e, R"({"cmd":"set_card","node":"$selection","font_size":15})");
+            expect(std::fabs(nodeByTitle(e, "父甲").h - f0.h) < 1, "字号改回 15 = 恢复默认");
         }
         writePng(outDir + "/frame_cards.png", frame, W, H);
     }
