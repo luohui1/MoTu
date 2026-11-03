@@ -9,10 +9,10 @@
  *   SymbolGlyph https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-basic-components-symbolglyph
  */
 import { AppActions } from '../model/AppActions';
-import { AppModel } from '../model/AppModel';
+import { AppModel, HomeSection } from '../model/AppModel';
 import { Colors } from '../design/Tokens';
 import { ContentArea } from './ContentArea';
-import { NoteList } from './NoteList';
+import { HomeSidebar } from './HomeSidebar';
 import { moreMenu } from './MoreMenu';
 import { NoteMeta } from '../workspace/NoteMeta';
 
@@ -26,7 +26,21 @@ export struct TabletLayout {
 
   private title(): string {
     const n: NoteMeta | undefined = this.model.openedNote();
-    return n === undefined ? '墨图' : (n.title.length > 0 ? n.title : '未命名');
+    if (n !== undefined) {
+      return n.title.length > 0 ? n.title : '未命名';
+    }
+    switch (this.model.section) {
+      case HomeSection.Recent:
+        return '最近';
+      case HomeSection.Starred:
+        return '收藏';
+      case HomeSection.Trash:
+        return '回收站';
+      case HomeSection.Notebook:
+        return this.model.notebook(this.model.notebookId)?.name ?? '墨图';
+      default:
+        return '墨图';
+    }
   }
 
   private portrait(): boolean {
@@ -52,6 +66,10 @@ export struct TabletLayout {
       this.toolButton(this.model.sidebarOpen ? $r('sys.symbol.close_sidebar') : $r('sys.symbol.open_sidebar'), () => {
         this.model.sidebarOpen = !this.model.sidebarOpen;
       })
+      if (this.model.openedId.length > 0) {
+        // 编辑中：返回笔记所在的笔记本 / 分区
+        this.toolButton($r('sys.symbol.chevron_backward'), () => this.actions?.closeNote())
+      }
       Text(this.title())
         .fontSize(18)
         .fontWeight(FontWeight.Medium)
@@ -79,46 +97,9 @@ export struct TabletLayout {
     .alignItems(VerticalAlign.Center)
   }
 
-  @Builder
-  sidebar() {
-    Column({ space: 12 }) {
-      Row() {
-        Text('墨图')
-          .fontSize(24)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(Colors.textPrimary)
-        Blank()
-        this.toolButton($r('sys.symbol.square_and_pencil'), () => this.actions?.startNew())
-      }
-      .width('100%')
-      .height(TOOLBAR_HEIGHT)
-      Search({ placeholder: '搜索笔记' })
-        .height(40)
-        .onSubmit(() => this.actions?.showToast('搜索：下一版接入'))
-      NoteList({ actions: this.actions })
-        .layoutWeight(1)
-      Row({ space: 8 }) {
-        SymbolGlyph($r('sys.symbol.gearshape'))
-          .fontSize(20)
-          .fontColor([Colors.textSecondary])
-        Text('设置与组件陈列')
-          .fontSize(14)
-          .fontColor(Colors.textSecondary)
-      }
-      .height(44)
-      .width('100%')
-      .onClick(() => this.actions?.openGallery())
-    }
-    .width('100%')
-    .height('100%')
-    .padding({ left: 16, right: 16, top: this.model.safeTop, bottom: this.model.safeBottom + 8 })
-    .alignItems(HorizontalAlign.Start)
-    .backgroundColor(Colors.bgCanvas)
-  }
-
   build() {
     SideBarContainer(SideBarContainerType.AUTO) {
-      this.sidebar()
+      HomeSidebar({ actions: this.actions })
 
       Column() {
         Column() {

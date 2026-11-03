@@ -42,6 +42,38 @@ export class NoteMeta {
   docs: DocRef[] = [];
   /** meta 格式版本 */
   v: number = 1;
+  // —— 组织（文档/04 1.1；存在 relationalStore 的 note 表，见 NoteStore.ets）——
+  notebookId: string = '';
+  /** 空 = 笔记本根下 */
+  folderId: string = '';
+  starred: boolean = false;
+  pinned: boolean = false;
+  /** 列表摘要（前 120 字） */
+  summary: string = '';
+  /** 0 = 未删除；否则为移进回收站的时间 */
+  deletedAt: number = 0;
+}
+
+/** 笔记本（有封面色；默认一本"我的笔记"不可删） */
+export class NotebookInfo {
+  id: string = '';
+  name: string = '';
+  /** 封面：八个语义色之一（sky / rose / amber / lemon / mint / teal / violet / pink） */
+  cover: string = 'sky';
+  sort: number = 0;
+  created: number = 0;
+  /** 未删除的笔记数（查询时算） */
+  count: number = 0;
+}
+
+/** 文件夹（可嵌套；parentId 空 = 笔记本根） */
+export class FolderInfo {
+  id: string = '';
+  notebookId: string = '';
+  parentId: string = '';
+  name: string = '';
+  sort: number = 0;
+  created: number = 0;
 }
 
 export class NoteKinds {

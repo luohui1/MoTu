@@ -133,6 +133,7 @@ export class Workspace {
     }
   }
 
+  /** 新笔记：建好正文目录，返回元数据（元数据存 relationalStore，见 NoteStore.ets；不再写 meta.json） */
   create(kind: NoteKind, title: string, docs: DocRef[]): NoteMeta {
     this.ensure();
     const m: NoteMeta = new NoteMeta();
@@ -142,7 +143,11 @@ export class Workspace {
     m.created = Date.now();
     m.updated = m.created;
     m.docs = docs;
-    this.write(m);
+    try {
+      fs.mkdirSync(this.noteDir(m.id), true);
+    } catch (e) {
+      Log.e(`创建 ${this.noteDir(m.id)} 失败 ${JSON.stringify(e)}`);
+    }
     Log.i(`新建笔记 ${m.id} ${kind} ${title}`);
     return m;
   }
@@ -152,6 +157,7 @@ export class Workspace {
     this.write(meta);
   }
 
+  /** 删正文目录（彻底删除时；进回收站不删） */
   remove(id: string): void {
     const dir: string = this.noteDir(id);
     try {

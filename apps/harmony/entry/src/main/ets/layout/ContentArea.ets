@@ -5,13 +5,13 @@
  */
 import { AppActions } from '../model/AppActions';
 import { AppModel, ViewMode } from '../model/AppModel';
-import { ButtonKind, ButtonSize, MButton } from '../design/Buttons';
 import { MotuIcon } from '../design/MotuIcon';
 import { Colors, Radius } from '../design/Tokens';
 import { NoteKind, NoteMeta } from '../workspace/NoteMeta';
 import { SplitPane } from './SplitPane';
 import { EngineView } from '../engine/EngineView';
 import { PenKitInkView } from '../engine/PenKitInkView';
+import { HomeContent } from './HomeContent';
 
 @Component
 export struct ContentArea {
@@ -21,41 +21,6 @@ export struct ContentArea {
   @Prop portrait: boolean = false;
   /** 内容顶部留白（平板顶部浮动条 / 手机顶栏的高度），只作用于文档区，引擎区自己处理遮挡 */
   @Prop topInset: number = 0;
-
-  @Builder
-  emptyState() {
-    Column({ space: 16 }) {
-      MotuIcon({ name: 'network', iconSize: 56, color: Colors.textTertiary, strokeWidth: 1.2 })
-      Text('打开或新建一篇笔记')
-        .fontSize(20)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(Colors.textPrimary)
-      Text('思维导图、富文本、手写、画布，或导入 PDF 建一个学习集')
-        .fontSize(14)
-        .fontColor(Colors.textSecondary)
-      Row({ space: 12 }) {
-        MButton({
-          label: '新建',
-          icon: 'plus',
-          kind: ButtonKind.Primary,
-          btnSize: ButtonSize.Large,
-          onTap: () => this.actions?.startNew()
-        })
-        MButton({
-          label: '导入 PDF',
-          icon: 'book-open',
-          kind: ButtonKind.Secondary,
-          btnSize: ButtonSize.Large,
-          onTap: () => this.actions?.importPdf()
-        })
-      }
-      .margin({ top: 8 })
-    }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor(Colors.bgCanvas)
-  }
 
   /** 文档区（PDF 由引擎 DocumentView 绘制；PDFium 接入前显示纸面占位） */
   @Builder
@@ -164,7 +129,8 @@ export struct ContentArea {
 
   build() {
     if (this.model.openedNote() === undefined) {
-      this.emptyState()
+      // 没打开笔记：首页 / 笔记本 / 最近 / 收藏 / 回收站（文档/04 2.1–2.2）
+      HomeContent({ actions: this.actions })
     } else if (this.model.viewMode === ViewMode.Doc && this.model.hasDoc()) {
       this.docPane()
     } else if (this.model.hasDoc()) {

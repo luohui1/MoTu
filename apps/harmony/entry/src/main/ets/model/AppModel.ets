@@ -5,7 +5,7 @@
  *
  * 外壳只管"摆放 + 转发"：笔记内容、撤销重做等都在引擎里，这里只保存打开了哪篇、视图模式、面板开合等。
  */
-import { NoteKind, NoteMeta } from '../workspace/NoteMeta';
+import { FolderInfo, NotebookInfo, NoteKind, NoteMeta } from '../workspace/NoteMeta';
 import { LayoutMode, LayoutOverride } from '../layout/Breakpoint';
 import { defaultPenSlots, PenSlot } from '../design/PenDock';
 import { PaperInfo, TemplateGroup, ThemeInfo } from '../engine/AssetCatalog';
@@ -64,6 +64,27 @@ export enum PickerKind {
   Paper = 2
 }
 
+/** 首页侧栏 / 内容区当前看的是哪一块（文档/04 2.1–2.2、1.1 全局视图） */
+export enum HomeSection {
+  /** 首页：笔记本封面网格 + 最近 */
+  Home = 0,
+  Recent = 1,
+  Starred = 2,
+  /** 某个笔记本（notebookId / folderId） */
+  Notebook = 3,
+  Trash = 4
+}
+
+/** 名称对话框用途（新建 / 重命名笔记本、文件夹、笔记） */
+export enum NameDialogKind {
+  None = 0,
+  NewNotebook = 1,
+  RenameNotebook = 2,
+  NewFolder = 3,
+  RenameFolder = 4,
+  RenameNote = 5
+}
+
 @Observed
 export class AppModel {
   // —— 布局 ——
@@ -77,6 +98,23 @@ export class AppModel {
   // —— 工作空间 ——
   notes: NoteMeta[] = [];
   loading: boolean = false;
+  // —— 组织（文档/04 1.1）——
+  notebooks: NotebookInfo[] = [];
+  folders: FolderInfo[] = [];
+  /** 回收站（进入回收站时才查） */
+  trash: NoteMeta[] = [];
+  section: HomeSection = HomeSection.Home;
+  /** section = Notebook 时：当前笔记本与文件夹（文件夹空 = 笔记本根） */
+  notebookId: string = '';
+  folderId: string = '';
+  // —— 名称对话框 / 移动到 ——
+  nameDialog: NameDialogKind = NameDialogKind.None;
+  /** 被改名 / 改色的对象 id */
+  nameTarget: string = '';
+  nameValue: string = '';
+  nameColor: string = 'sky';
+  /** 正在"移动到…"的笔记 id（空 = 没打开移动面板） */
+  movingNoteId: string = '';
   /** 当前打开的笔记 id（空 = 未打开） */
   openedId: string = '';
   /** 列表里高亮的笔记 id（PC 单击选中、双击打开） */
@@ -88,8 +126,8 @@ export class AppModel {
   splitRatio: number = 0.5;
 
   // —— 面板 ——
-  /** 平板左侧栏（L1 玻璃，从左缘滑出覆盖） */
-  sidebarOpen: boolean = false;
+  /** 平板左侧栏：首页默认展开（笔记本列表），打开笔记时收起，返回时再展开 */
+  sidebarOpen: boolean = true;
   /** PC 列表栏 */
   listColumnOpen: boolean = true;
   phoneTab: PhoneTab = PhoneTab.Maps;
@@ -151,6 +189,63 @@ export class AppModel {
       }
     }
     return undefined;
+  }
+
+  notebook(id: string): NotebookInfo | undefined {
+    for (const nb of this.notebooks) {
+      if (nb.id === id) {
+        return nb;
+      }
+    }
+    return undefined;
+  }
+
+  folder(id: string): FolderInfo | undefined {
+    for (const f of this.folders) {
+      if (f.id === id) {
+        return f;
+      }
+    }
+    return undefined;
+  }
+
+  /** 某笔记本某层下的子文件夹 */
+  childFolders(notebookId: string, parentId: string): FolderInfo[] {
+    const out: FolderInfo[] = [];
+    for (const f of this.folders) {
+      if (f.notebookId === notebookId && f.parentId === parentId) {
+        out.push(f);
+      }
+    }
+    return out;
+  }
+
+  /** 某笔记本某层下的笔记（不含子文件夹里的） */
+  notesIn(notebookId: string, folderId: string): NoteMeta[] {
+    const out: NoteMeta[] = [];
+    for (const n of this.notes) {
+      if (n.notebookId === notebookId && n.folderId === folderId) {
+        out.push(n);
+      }
+    }
+    return out;
+  }
+
+  /** 当前文件夹的路径（根 → 当前），面包屑用 */
+  folderPath(): FolderInfo[] {
+    const out: FolderInfo[] = [];
+    let id: string = this.folderId;
+    let guard: number = 0;
+    while (id.length > 0 && guard < 16) {
+      const f: FolderInfo | undefined = this.folder(id);
+      if (f === undefined) {
+        break;
+      }
+      out.unshift(f);
+      id = f.parentId;
+      guard++;
+    }
+    return out;
   }
 
   /** 当前笔记是否挂了文档（决定内容区是否左右分栏） */

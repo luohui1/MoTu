@@ -5,6 +5,9 @@
  */
 import { Colors, Radius } from './Tokens';
 import { MotuIcon } from './MotuIcon';
+import { Log } from '../common/Log';
+
+let inputSeq: number = 0;
 
 @Component
 export struct GlassInput {
@@ -18,6 +21,29 @@ export struct GlassInput {
   };
   onSubmit: (value: string) => void = (value: string) => {
   };
+  private inputId: string = '';
+
+  aboutToAppear(): void {
+    inputSeq++;
+    this.inputId = `motuGlassInput${inputSeq}`;
+  }
+
+  /**
+   * defaultFocus 只在页面首次渲染时生效；对话框里的输入框是后挂上树的，
+   * 挂上后主动要焦点，弹出即可输入（真机：不这样做新建笔记本对话框打不进字）
+   */
+  onDidBuild(): void {
+    if (!this.autoFocus) {
+      return;
+    }
+    setTimeout(() => {
+      try {
+        this.getUIContext().getFocusController().requestFocus(this.inputId);
+      } catch (e) {
+        Log.w(`GlassInput 获取焦点失败 ${this.inputId}`);
+      }
+    }, 30);
+  }
 
   private outlineOpts(): OutlineOptions {
     if (this.focused) {
@@ -34,6 +60,7 @@ export struct GlassInput {
         MotuIcon({ name: this.icon, iconSize: 18, color: Colors.textTertiary })
       }
       TextInput({ placeholder: this.placeholder, text: this.text })
+        .id(this.inputId)
         .layoutWeight(1)
         .height(36)
         .padding(0)

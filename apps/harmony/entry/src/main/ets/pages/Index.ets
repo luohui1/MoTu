@@ -21,6 +21,7 @@ import { TabletLayout } from '../layout/TabletLayout';
 import { DesktopLayout } from '../layout/DesktopLayout';
 import { handleGlobalShortcut } from '../layout/Shortcuts';
 import { NewFlowOverlay } from '../workspace/NewNoteFlow';
+import { OrganizeOverlay } from '../workspace/OrganizeDialogs';
 import { AssetPickerOverlay } from '../workspace/AssetPickers';
 import { ContinuationState } from '../system/Continuation';
 import { StoreKeys } from '../common/WantKeys';
@@ -47,8 +48,8 @@ struct Index {
     this.controller = new AppController(this.model, this.getUIContext(), ctx, st);
     this.onSafeArea();
     this.controller.initAssets();
-    this.controller.reloadNotes();
-    this.onPending();
+    // 笔记数据库异步打开（第一次会迁移旧版笔记），打开后再处理启动参数（它们要按 id 找笔记）
+    this.controller.start().then(() => this.onPending());
   }
 
   aboutToDisappear(): void {
@@ -68,7 +69,7 @@ struct Index {
 
   /** 启动 / onNewWant 带来的待办：消费后清空 */
   onPending(): void {
-    if (this.controller === undefined) {
+    if (this.controller === undefined || !this.controller.ready()) {
       return;
     }
     if (this.restoreState.length > 0) {
@@ -118,6 +119,8 @@ struct Index {
       }
       // 新建流程叠加层（L3 菜单 / 对话框 / 模板列表）
       NewFlowOverlay({ actions: this.controller })
+      // 笔记本 / 文件夹 / 笔记的名称对话框、"移动到…"
+      OrganizeOverlay({ actions: this.controller })
       // 主题 / 纸张选择（L3）
       AssetPickerOverlay({ actions: this.controller })
     }
