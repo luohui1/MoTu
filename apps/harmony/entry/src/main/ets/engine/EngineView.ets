@@ -492,7 +492,7 @@ export struct EngineView {
     }
     const s: SelInfo = st.sel !== undefined ? st.sel : new SelInfo();
     const key: string = `${s.kind}|${s.id}|${s.count}|${s.color}|${s.density}|${s.collapsed}|${s.has_children}|` +
-      `${s.link_kind}|${s.arrow}|${s.label}|${s.frame_title}|${s.body}`;
+      `${s.link_kind}|${s.arrow}|${s.label}|${s.frame_title}|${s.body}|${s.formula}|${s.font_size}`;
     // 只有内容变了才换 @State（拖动时每帧都来 state，不必每帧刷新工具栏）
     if (key !== this.selKey) {
       if (s.kind !== this.sel.kind || s.id !== this.sel.id) {
@@ -559,10 +559,17 @@ export struct EngineView {
     this.send(EngineCommands.setCardFormula(this.formulaNode, '', '', 0, 0));
   }
 
+  /** 公式面板高度：MathLive 输入框 + 数学虚拟键盘 + 按钮行；横屏时按窗口高度收，免得超出屏幕 */
+  private formulaSheetHeight(): number {
+    return Math.max(420, Math.min(680, this.model.heightVp - 110));
+  }
+
   @Builder
   formulaSheetContent() {
     FormulaEditor({
       initial: this.formulaInit,
+      contentHeight: this.formulaSheetHeight() - 72,  // 减去面板标题栏
+
       assetsRoot: this.actions === undefined ? '' : this.actions.assetsRoot(),
       onInsert: (tex: string, r: FormulaImage) => {
         this.applyFormula(tex, r);
@@ -855,7 +862,7 @@ export struct EngineView {
     .backgroundColor(Colors.bgContent)
     // 公式面板挂在外层（内容面板已挂在画布 Stack 上，一个组件只挂一个 bindSheet）
     .bindSheet(this.formulaSheet, this.formulaSheetContent(), {
-      height: 600,
+      height: this.formulaSheetHeight(),
       title: { title: '公式' },
       onDisappear: () => {
         this.formulaSheet = false;
