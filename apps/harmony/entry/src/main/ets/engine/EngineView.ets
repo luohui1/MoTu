@@ -9,18 +9,19 @@
  *   捏合 PinchGesture：https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-basic-gestures-pinchgesture
  */
 import nativeEngine from 'libmotu_native.so';
+import { KeyboardAvoidMode } from '@kit.ArkUI';
 import { AppActions } from '../model/AppActions';
 import { AppModel } from '../model/AppModel';
 import { NoteKind } from '../workspace/NoteMeta';
 import { Colors, Motion, Radius } from '../design/Tokens';
 import { InkToolbar } from '../design/InkToolbar';
 import { MapTool, MapToolbar } from '../design/MapToolbar';
-import { CardToolbar } from '../design/CardToolbar';
-import { CanvasState, CardInfo, NeededImage, NodeRectInfo, SelInfo } from './CanvasState';
+import { NoteToolbar } from '../design/CardToolbar';
+import { CanvasState, CardInfo, NeededImage, NodeRectInfo, RichRun, SelInfo } from './CanvasState';
 import { FormulaImage, FormulaPixels, FormulaService } from './FormulaService';
 import { FormulaEditor } from './FormulaEditor';
-import { CARD_BAR_GAP, CARD_BAR_H, CARD_EDITOR_ID, CardText, CardTextEditor, CardTextSession, InlineFormula } from './CardTextEditor';
-import { TextStyles } from './TextStyles';
+import { CARD_EDITOR_ID, CardText, CardTextEditor, CardTextSession, InlineFormula, TextFormat } from './CardTextEditor';
+import { BODY_DEFAULT_SIZE, TextStyles } from './TextStyles';
 import { TOOL_HAND, TOOL_SELECT } from '../design/PenDock';
 import { Log } from '../common/Log';
 import { EngineSink } from './EngineSink';
@@ -118,10 +119,17 @@ export struct EngineView {
   @State private cardEditing: boolean = false;
   @State private cardX: number = 0;
   @State private cardY: number = 0;
+  @State private cardZoom: number = 1;
   @State private cardW: number = 280;
   @State private cardMinH: number = 44;
-  @State private cardMaxH: number = 400;
-  @State private padH: number = 300;
+  /** 编辑时光标处的格式（通用工具栏“开始”显示） */
+  @State private fmtSize: number = BODY_DEFAULT_SIZE;
+  @State private fmtColor: string = '';
+  @State private fmtFont: string = '';
+  @State private fmtBold: boolean = false;
+  @State private fmtItalic: boolean = false;
+  @State private fmtUnderline: boolean = false;
+  @State private canvasH: number = 800;
   private cardSession: CardTextSession = new CardTextSession();
   private cardNode: string = '';
   /** 打开编辑框的时间：刚打开的一小会儿不因为旧状态里的选中而收起 */
@@ -598,7 +606,23 @@ export struct EngineView {
     this.formulaSheet = true;
   }
 
-  /** 正文里点了公式（uri）/ 格式栏“公式”（空串）：弹公式面板，确定后回填到正文 */
+  /** 工具栏“公式”：编辑中插在光标处；选中卡片没在编辑时加在正文末尾（写完手动点“插入”） */
+  private onToolbarFormula(): void {
+    if (this.cardEditing) {
+      this.openInlineFormula('');
+      return;
+    }
+    if (this.sel.kind !== 'card') {
+      return;
+    }
+    this.formulaTarget = 'append';
+    this.formulaNode = this.sel.id;
+    this.formulaUri = '';
+    this.formulaInit = '';
+    this.formulaSheet = true;
+  }
+
+  /** 正文里点了公式（uri）/ 工具栏“公式”（空串）：弹公式面板，确定后回填到正文 */
   private openInlineFormula(uri: string): void {
     const f: InlineFormula | undefined = uri.length > 0 ? this.cardSession.formulaOf(uri) : undefined;
     this.formulaTarget = 'inline';
@@ -634,6 +658,24 @@ export struct EngineView {
     }
     nativeEngine.setImage(this.handle, r.key, px.buf, px.w, px.h);
     this.imagesSent.add(r.key);
+    if (this.formulaTarget === 'append') {
+      // 选中卡片时插入：作为行内公式加在正文末尾
+      try {
+        const info: CardInfo = JSON.parse(this.send(EngineCommands.getCard(this.formulaNode))) as CardInfo;
+        const runs: RichRun[] = info.rich ?? [];
+        const m: RichRun = new RichRun();
+        m.t = 'math';
+        m.tex = tex;
+        m.key = r.key;
+        m.w = r.w;
+        m.h = r.h;
+        runs.push(m);
+        this.send(EngineCommands.setCardRich(this.formulaNode, runs));
+      } catch (e) {
+        Log.w(`公式加到卡片失败 ${JSON.stringify(e)}`);
+      }
+      return;
+    }
     this.send(EngineCommands.setCardFormula(this.formulaNode, tex, r.key, r.w, r.h));
   }
 
@@ -644,6 +686,9 @@ export struct EngineView {
         this.cardSession.removeFormula(this.formulaUri);
         this.refocusCard();
       }
+      return;
+    }
+    if (this.formulaTarget === 'append') {
       return;
     }
     this.send(EngineCommands.setCardFormula(this.formulaNode, '', '', 0, 0));
@@ -703,9 +748,21 @@ export struct EngineView {
     }
   }
 
+  private rectOf(id: string): number[] {
+    const raw: string = nativeEngine.nodeRect(this.handle, id);
+    try {
+      const r: NodeRectInfo = JSON.parse(raw) as NodeRectInfo;
+      return r.rect.length >= 4 ? r.rect : [];
+    } catch (e) {
+      Log.w(`nodeRect 解析失败 ${raw}`);
+      return [];
+    }
+  }
+
   /**
-   * 双击卡片 / 工具栏“标题”“内容” / 新建卡片：画布放大到 100%、卡片挪到左上，编辑框正好盖在卡片上（所见即所得），
-   * 默认书写板代替键盘。part：title = 光标放标题末尾；body = 放最后
+   * 双击卡片 / 工具栏“编辑” / 新建卡片：视角不动，编辑框按画布缩放盖在卡片上（所见即所得）；
+   * 画布缩得太小（< 70%）写不了时，以卡片中心放大到 100%（卡片留在原处）。文字用系统输入法（可切手写键盘）。
+   * part：title = 光标放标题末尾；body = 放最后
    */
   private openCardEditor(id: string, part: string): void {
     if (this.handle === 0 || id.length === 0) {
@@ -726,40 +783,60 @@ export struct EngineView {
     }
     this.editing = false;
     this.askFonts();
-    // 上面留出编辑小条的位置
-    this.send(EngineCommands.focusEdit(id, 1, 24, this.topInset + 16 + CARD_BAR_H + CARD_BAR_GAP));
-    const raw: string = nativeEngine.nodeRect(this.handle, id);
-    let r: NodeRectInfo;
-    try {
-      r = JSON.parse(raw) as NodeRectInfo;
-    } catch (e) {
-      Log.w(`nodeRect 解析失败 ${raw}`);
+    let rect: number[] = this.rectOf(id);
+    if (rect.length < 4) {
       return;
     }
-    if (r.rect.length < 4) {
-      return;
+    let zoom: number = this.lastState !== undefined && this.lastState.zoom > 0 ? this.lastState.zoom : 1;
+    if (zoom < 0.7) {
+      this.send(EngineCommands.zoomAt(rect[0] + rect[2] / 2, rect[1] + rect[3] / 2, 1 / zoom));
+      zoom = 1;
+      rect = this.rectOf(id);
+      if (rect.length < 4) {
+        return;
+      }
     }
     const session: CardTextSession = new CardTextSession();
     session.info = info;
     session.part = part;
     session.onFormulaTap = (uri: string) => this.openInlineFormula(uri);
+    session.onFormat = (f: TextFormat) => {
+      this.fmtSize = f.size;
+      this.fmtColor = f.color;
+      this.fmtFont = f.font;
+      this.fmtBold = f.bold;
+      this.fmtItalic = f.italic;
+      this.fmtUnderline = f.underline;
+    };
     this.cardSession = session;
     this.cardNode = id;
     this.cardOpenedAt = Date.now();
-    this.padH = Math.max(260, Math.min(360, this.model.heightVp * 0.34));
-    this.placeCard(r.rect);
+    this.cardZoom = zoom;
+    this.cardX = rect[0];
+    this.cardY = rect[1];
+    this.cardW = Math.max(rect[2] / zoom, 200);
+    this.cardMinH = rect[3] / zoom;
+    // 键盘弹出时画布缩短（RESIZE），底部的通用工具栏跟着停在键盘上方
+    try {
+      this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
+    } catch (e) {
+      Log.w('设置键盘避让失败');
+    }
     this.getUIContext().animateTo({ duration: Motion.fastMs, curve: Motion.fast() }, () => {
       this.cardEditing = true;
     });
   }
 
-  /** 编辑框 = 卡片的位置和宽高（100% 下），最窄 280；编辑小条在它上方 */
-  private placeCard(rect: number[]): void {
-    this.cardX = rect[0];
-    this.cardY = rect[1] - CARD_BAR_H - CARD_BAR_GAP;
-    this.cardW = Math.max(rect[2], 280);
-    this.cardMinH = rect[3];
-    this.cardMaxH = Math.max(rect[3], this.model.heightVp - this.padH - rect[1] - 140);
+  /** 键盘弹出后卡片被挡住：往上平移到看得见（只在需要时动） */
+  private ensureCardVisible(): void {
+    const bottom: number = this.cardY + this.cardMinH * this.cardZoom;
+    const limit: number = this.canvasH - 170;  // 留出底部通用工具栏
+    if (bottom > limit) {
+      const dy: number = Math.max(limit - bottom, 16 - this.cardY);
+      if (dy < -1) {
+        this.send(EngineCommands.panBy(0, dy));
+      }
+    }
   }
 
   private followCard(st: CanvasState): void {
@@ -769,7 +846,10 @@ export struct EngineView {
     for (const n of st.nodes) {
       if (n.id === this.cardNode && n.rect.length >= 4) {
         this.cardX = n.rect[0];
-        this.cardY = n.rect[1] - CARD_BAR_H - CARD_BAR_GAP;
+        this.cardY = n.rect[1];
+        if (st.zoom > 0) {
+          this.cardZoom = st.zoom;
+        }
         return;
       }
     }
@@ -780,6 +860,11 @@ export struct EngineView {
     const node: string = this.cardNode;
     this.cardNode = '';
     this.cardEditing = false;
+    try {
+      this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.OFFSET);
+    } catch (e) {
+      Log.w('恢复键盘避让失败');
+    }
     if (node.length === 0 || !this.cardSession.loaded) {
       return;
     }
@@ -808,36 +893,62 @@ export struct EngineView {
   /** 选择工具下常显；笔工具下选中了卡片 / 连线 / 容器时代替手写工具栏（手写栏自动折起） */
   private showCardBar(): boolean {
     if (this.cardEditing) {
-      return false;
+      return true;
     }
     return this.mapTool() === MapTool.Select || (this.sel.kind !== 'none' && !this.cardBarDismissed);
   }
 
-  /** 卡片工具栏（与手写工具栏同一位置、同一形式；定位方式同 inkToolbar） */
+  /** 通用工具栏的“开始”：编辑中改选中 / 接着写的字；没在编辑、选中卡片时改整张卡片 */
+  private onFormat(op: string, value: string | number | boolean): void {
+    if (this.cardEditing) {
+      this.cardSession.format(op, typeof value === 'boolean' ? '' : value as string | number);
+      return;
+    }
+    if (this.sel.kind === 'card' || this.sel.kind === 'cards') {
+      this.send(EngineCommands.cardStyle(op, value));
+    }
+  }
+
+  /** 笔记通用工具栏（选中卡片 / 编辑文字共用一条；可拖动，定位方式同 inkToolbar） */
   @Builder
   cardToolbar() {
-    CardToolbar({
+    NoteToolbar({
       sel: this.sel,
       gridOn: this.gridOn,
       downstreamOn: this.downstreamOn,
       canUndo: this.canUndo,
       canRedo: this.canRedo,
-      maxWidth: Math.min(this.canvasW - 24, 760),
+      maxWidth: Math.min(this.canvasW - 24, 820),
+      areaH: this.canvasH,
+      linking: this.linkFrom.length > 0,
+      editing: this.cardEditing,
+      fmtSize: this.fmtSize,
+      fmtColor: this.fmtColor,
+      fmtFont: this.fmtFont,
+      fmtBold: this.fmtBold,
+      fmtItalic: this.fmtItalic,
+      fmtUnderline: this.fmtUnderline,
       send: (json: string) => {
         this.send(json);
       },
       onUndo: () => this.actions?.undo(),
       onRedo: () => this.actions?.redo(),
       onAdd: (kind: string) => this.addAndEdit(kind),
-      onEdit: () => this.editSelection(),
-      onBody: () => this.openCardEditor(this.sel.id, 'body'),
-      onFormula: () => this.openFormula(),
-      onTextStyle: () => this.askFonts(),
-      linking: this.linkFrom.length > 0,
+      onEdit: () => {
+        if (this.sel.kind === 'card') {
+          this.openCardEditor(this.sel.id, 'body');
+        } else {
+          this.editSelection();
+        }
+      },
+      onFormula: () => this.onToolbarFormula(),
       onLink: () => this.toggleLink(),
       onFit: () => {
         this.send(EngineCommands.fit(0, 0));
-      }
+      },
+      onFormat: (op: string, value: string | number | boolean) => this.onFormat(op, value),
+      onFonts: () => this.askFonts(),
+      onDone: () => this.commitCard()
     })
       .position({ left: '50%', bottom: 12 })
       .translate({ x: '-50%' })
@@ -924,6 +1035,10 @@ export struct EngineView {
           .height('100%')
           .onAreaChange((o: Area, n: Area) => {
             this.canvasW = Number(n.width);
+            this.canvasH = Number(n.height);
+            if (this.cardEditing) {
+              this.ensureCardVisible();
+            }
           })
           .focusable(true)
           .defaultFocus(true)
@@ -991,11 +1106,9 @@ export struct EngineView {
         // 卡片就地编辑：正好盖在卡片上，跟着卡片走；平移 / 缩放中先隐去（保持焦点）
         CardTextEditor({
           session: this.cardSession,
+          zoom: this.cardZoom,
           editorW: this.cardW,
-          minH: this.cardMinH,
-          maxH: this.cardMaxH,
-          padH: this.padH,
-          onDone: () => this.commitCard()
+          minH: this.cardMinH
         })
           .position({ x: this.cardX, y: this.cardY })
           .opacity(this.panning ? 0 : 1)

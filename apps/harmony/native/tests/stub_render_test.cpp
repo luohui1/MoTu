@@ -659,6 +659,26 @@ int main(int argc, char **argv)
                        gc.find("\"font_size\":15") != std::string::npos,
                    "get_card 返回标题、字号、正文");
             apply(e, R"({"cmd":"focus","node":"$selection","zoom":1,"x":120,"y":96})");
+            // p. 整张卡片的文字样式：字号一档、颜色、加粗同时作用于标题和正文所有文字段
+            apply(e, R"({"cmd":"set_card","node":"$selection","rich":[{"t":"text","s":"正文"},{"t":"math","tex":"x","key":"fk_s","w":10,"h":12}]})");
+            const float hs0 = nodeByTitle(e, "父甲").h;
+            apply(e, R"({"cmd":"card_style","op":"size","value":1})");
+            const std::string cs = state(e);
+            expect(cs.find("\"font_size\":16") != std::string::npos && cs.find("\"s\":\"正文\",\"size\":14.0") != std::string::npos &&
+                       nodeByTitle(e, "父甲").h > hs0,
+                   "card_style size：标题 15→16、正文 13→14、卡片变高");
+            apply(e, R"({"cmd":"card_style","op":"color","value":"#E5484D"})");
+            apply(e, R"({"cmd":"card_style","op":"bold","value":true})");
+            const std::string cs2 = state(e);
+            expect(cs2.find("\"title_color\":\"#E5484D\"") != std::string::npos && cs2.find("\"title_bold\":true") != std::string::npos &&
+                       cs2.find("\"color\":\"#E5484D\",\"bold\":true") != std::string::npos,
+                   "card_style color / bold：标题和正文一起");
+            apply(e, R"({"cmd":"undo"})");
+            const std::string gu = ::apply(e, "{\"cmd\":\"get_card\",\"node\":\"" + pa.id + "\"}");
+            // 标题在前面的测试里已经加粗；撤销后正文段不再加粗、颜色还在
+            expect(gu.find(",\"bold\":true") == std::string::npos && gu.find("\"title_color\":\"#E5484D\"") != std::string::npos &&
+                       gu.find("\"s\":\"正文\",\"size\":14.0,\"color\":\"#E5484D\"}") != std::string::npos,
+                   "card_style 可撤销（撤销加粗，颜色还在）");
             const NodeInfo fz = nodeByTitle(e, "父甲");
             expect(std::fabs(fz.x - 120) < 1 && std::fabs(fz.y - 96) < 1 && state(e).find("\"zoom\":1.0") != std::string::npos,
                    "focus 带 zoom / x / y：100% 且卡片左上角到指定位置");

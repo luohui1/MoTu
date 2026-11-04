@@ -1,13 +1,13 @@
 /*
  * 卡片就地编辑（标题 + 正文一个编辑框，所见即所得）：
- *   - 打开时外层先把画布缩放到 100%、把卡片挪到上方，编辑框（系统 RichEditor）正好盖在卡片上，字号 / 行高 / 内边距与卡片相同，
- *     边写边长；第一行是标题（标题字号 / 颜色 / 字体 / 加粗），换行之后是正文（文字和行内公式混排）；
- *   - 默认用书写板代替键盘（RichEditor.customKeyboard + HandwritePad）：笔写完停笔自动识别成文字，公式写完点“识别”；
- *     书写板上“键盘”换成系统键盘，编辑框上方小条“书写”再换回来；
- *   - 选中几个字时，编辑框上方浮出格式条（字号 / 颜色 / 字体 / 粗斜体 / 下划线）只改这几个字；平时只有“书写 / 公式 / 完成”小条；
- *   - 点“完成”或点画布别处：外层用 CardTextSession.collect() 读回（getSpans），标题 + 样式 + 正文一次交给引擎（一步撤销）。
+ *   - 视角不动：编辑框（系统 RichEditor）按画布当前缩放比例盖在卡片上（scale），字号 / 行高 / 内边距与卡片相同，边写边长；
+ *     第一行是标题（标题字号 / 颜色 / 字体 / 加粗），换行之后是正文（文字和行内公式混排）；
+ *   - 文字用系统输入法（小艺输入法自带手写键盘，认连笔中文）；公式走公式面板（键盘 / 手写，写完手动点“插入”）；
+ *   - 格式（字号 / 颜色 / 字体 / 粗斜体 / 下划线）在笔记通用工具栏“开始”里：有选中改选中，没选中设成接着写的样式；
+ *     格式状态在 CardTextSession 里，工具栏经外层调 session.format()；
+ *   - 点工具栏“完成”或点画布别处：外层用 CardTextSession.collect() 读回（getSpans），标题 + 样式 + 正文一次交给引擎（一步撤销）。
  * 依据（用到的接口都不高于 API 12）：
- *   RichEditor（customKeyboard / KeyboardOptions.supportAvoidance / RichEditorTextStyle.lineHeight 为 API 12）：
+ *   RichEditor（RichEditorTextStyle.lineHeight 为 API 12）：
  *     https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-basic-components-richeditor
  *   addImageSpan 的图片源支持 file:// 沙箱 URI（同 ImageSpan）：
  *     https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-basic-components-imagespan
@@ -15,15 +15,11 @@
 import { common } from '@kit.AbilityKit';
 import { FormulaImage, FormulaService } from './FormulaService';
 import { CardInfo, RichRun } from './CanvasState';
-import { HandwritePad } from './HandwritePad';
-import { BODY_DEFAULT_SIZE, BODY_SIZES, ColorChoice, DEFAULT_FAMILY, FontChoice, TEXT_COLORS, TextStyles } from './TextStyles';
-import { Colors, Radius } from '../design/Tokens';
+import { BODY_DEFAULT_SIZE, BODY_SIZES, DEFAULT_FAMILY, TextStyles } from './TextStyles';
+import { Colors } from '../design/Tokens';
 import { Log } from '../common/Log';
 
 export const CARD_EDITOR_ID: string = 'motuCardEditor';
-/** 编辑框上方小条 / 格式条的高度与间距（外层据此摆位置） */
-export const CARD_BAR_H: number = 44;
-export const CARD_BAR_GAP: number = 6;
 /** 卡片的内边距（与引擎 card_canvas.cpp kBar + kPadL / kPadR / kPadY 一致），编辑框文字与卡片上的字对齐 */
 const PAD_L: number = 15;
 const PAD_R: number = 12;
@@ -55,6 +51,16 @@ export class CardText {
   runs: RichRun[] = [];
 }
 
+/** 当前（光标处 / 接着写的）文字格式：工具栏“开始”显示它 */
+export class TextFormat {
+  size: number = BODY_DEFAULT_SIZE;
+  color: string = '';
+  font: string = '';
+  bold: boolean = false;
+  italic: boolean = false;
+  underline: boolean = false;
+}
+
 /** 字重读回：可能是 100–900，也可能是枚举序号（W100…W900 = 0…8、BOLD 9、BOLDER 11） */
 function isBold(w: number | undefined): boolean {
   if (w === undefined) {
@@ -68,7 +74,7 @@ function lineHeightOf(size: number, title: boolean): number {
   return title ? Math.round(size * 22 / 15) : Math.round(size * 1.35 * 10) / 10;
 }
 
-/** 一次编辑：控制器、公式表、光标位置放在这里，外层（公式面板、完成 / 点别处）直接用它 */
+/** 一次编辑：控制器、公式表、光标位置、当前格式都在这里；工具栏 / 公式面板 / 完成经外层直接用它 */
 export class CardTextSession {
   controller: RichEditorController = new RichEditorController();
   formulas: Map<string, InlineFormula> = new Map<string, InlineFormula>();
@@ -83,11 +89,17 @@ export class CardTextSession {
   defaultColor: string = '#0F172A';
   selStart: number = 0;
   selEnd: number = 0;
-  /** 当前（接着输入的）字号：新插的公式按它缩放 */
-  fontPx: number = BODY_DEFAULT_SIZE;
-  /** 点了正文里的公式（uri）/ “公式”（空串）：外层弹公式面板 */
+  fmt: TextFormat = new TextFormat();
+  /** 光标在标题行 */
+  inTitle: boolean = true;
+  /** 点了正文里的公式（uri）：外层弹公式面板 */
   onFormulaTap: (uri: string) => void = (uri: string) => {
   };
+  /** 格式变了（光标移动 / 工具栏改了）：外层刷新工具栏 */
+  onFormat: (f: TextFormat) => void = (f: TextFormat) => {
+  };
+
+  // ---------------- 读回 ----------------
 
   textRun(value: string, st: RichEditorTextStyleResult): RichRun {
     const r: RichRun = new RichRun();
@@ -180,7 +192,6 @@ export class CardTextSession {
       out.runs.push(r);
     }
     out.title = out.title.trim();
-    // 正文末尾的空行去掉
     while (out.runs.length > 0) {
       const last: RichRun = out.runs[out.runs.length - 1];
       if (last.t !== 'text') {
@@ -194,6 +205,32 @@ export class CardTextSession {
       out.runs.pop();
     }
     return out;
+  }
+
+  // ---------------- 放内容 ----------------
+
+  styleOf(size: number, color: string, family: string, bold: boolean, italic: boolean, underline: boolean,
+    title: boolean): RichEditorTextStyle {
+    return {
+      fontSize: size,
+      fontColor: color.length > 0 ? color : this.defaultColor,
+      fontFamily: family.length > 0 ? family : DEFAULT_FAMILY,
+      fontWeight: bold ? 700 : 400,
+      fontStyle: italic ? FontStyle.Italic : FontStyle.Normal,
+      decoration: { type: underline ? TextDecorationType.Underline : TextDecorationType.None },
+      lineHeight: lineHeightOf(size, title)
+    };
+  }
+
+  titleStyle(): RichEditorTextStyle {
+    const i: CardInfo = this.info;
+    const size: number = i.font_size > 0 ? i.font_size : TITLE_DEFAULT;
+    return this.styleOf(size, i.title_color, i.title_font, i.title_bold, false, false, true);
+  }
+
+  typingStyle(): RichEditorTextStyle {
+    const f: TextFormat = this.fmt;
+    return this.styleOf(f.size, f.color, f.font, f.bold, f.italic, f.underline, this.inTitle);
   }
 
   /** 行内公式的图片段；offset < 0 = 加到最后；按所在文字字号缩放（公式图按 15 号字渲染） */
@@ -220,6 +257,52 @@ export class CardTextSession {
     this.controller.addImageSpan(uri, opt);
   }
 
+  /** 放进初始内容：标题（标题样式）→ 换行 → 正文段（文字带样式，公式为图片段）；成功返回 true */
+  async load(): Promise<boolean> {
+    const c: RichEditorController = this.controller;
+    const info: CardInfo = this.info;
+    if (info.title.length > 0) {
+      c.addTextSpan(info.title, { style: this.titleStyle() });
+    }
+    const runs: RichRun[] = info.rich ?? [];
+    if (runs.length > 0) {
+      c.addTextSpan('\n', { style: this.titleStyle() });
+    }
+    let lastSize: number = BODY_DEFAULT_SIZE;
+    for (const r of runs) {
+      if (r.t === 'math') {
+        const img: FormulaImage | undefined = await FormulaService.ensureFile(r.tex ?? '');
+        if (img === undefined) {
+          Log.e(`卡片公式渲染失败，不回写以免丢内容：${r.tex}`);
+          return false;
+        }
+        this.addFormula(img, r.tex ?? '', -1, lastSize);
+        continue;
+      }
+      const size: number = r.size !== undefined && r.size > 0 ? r.size : BODY_DEFAULT_SIZE;
+      lastSize = size;
+      c.addTextSpan(r.s ?? '', {
+        style: this.styleOf(size, r.color ?? '', r.font ?? '', r.bold === true, r.italic === true, r.underline === true,
+          false)
+      });
+    }
+    this.initialJson = JSON.stringify(this.collect());
+    this.loaded = true;
+    const spans: Array<RichEditorImageSpanResult | RichEditorTextSpanResult> = c.getSpans();
+    const end: number = spans.length > 0 ? (spans[spans.length - 1] as RichEditorTextSpanResult).spanPosition.spanRange[1] : 0;
+    const at: number = this.part === 'title' ? info.title.length : end;
+    c.setCaretOffset(at);
+    this.selStart = at;
+    this.selEnd = at;
+    this.syncFromCaret();
+    if (spans.length === 0) {
+      c.setTypingStyle(this.titleStyle());
+    }
+    return true;
+  }
+
+  // ---------------- 公式 ----------------
+
   findImage(uri: string): number {
     let best: number = -1;
     let bestD: number = Number.MAX_VALUE;
@@ -244,7 +327,7 @@ export class CardTextSession {
     this.selEnd = at;
   }
 
-  /** 公式面板 / 手写公式识别确定：editUri 非空 = 替换那个公式；否则插在光标处（有选中就替换选中） */
+  /** 公式面板“插入”：editUri 非空 = 替换那个公式；否则插在光标处（有选中就替换选中） */
   async insertFormula(tex: string, editUri: string): Promise<boolean> {
     if (!this.loaded) {
       return false;
@@ -264,7 +347,7 @@ export class CardTextSession {
       this.controller.deleteSpans({ start: this.selStart, end: this.selEnd });
       offset = this.selStart;
     }
-    this.addFormula(img, tex, offset, this.fontPx);
+    this.addFormula(img, tex, offset, this.fmt.size);
     this.setCaret(offset + 1);
     return true;
   }
@@ -279,32 +362,7 @@ export class CardTextSession {
     }
   }
 
-  /** 书写识别出的文字 / 空格 / 换行插到光标处（有选中就替换选中） */
-  insertText(text: string, style: RichEditorTextStyle): void {
-    if (!this.loaded || text.length === 0) {
-      return;
-    }
-    let at: number = this.selEnd;
-    if (this.selEnd > this.selStart) {
-      this.controller.deleteSpans({ start: this.selStart, end: this.selEnd });
-      at = this.selStart;
-    }
-    this.controller.addTextSpan(text, { offset: at, style: style });
-    this.setCaret(at + text.length);
-  }
-
-  backspace(): void {
-    if (!this.loaded) {
-      return;
-    }
-    if (this.selEnd > this.selStart) {
-      this.controller.deleteSpans({ start: this.selStart, end: this.selEnd });
-      this.setCaret(this.selStart);
-    } else if (this.selEnd > 0) {
-      this.controller.deleteSpans({ start: this.selEnd - 1, end: this.selEnd });
-      this.setCaret(this.selEnd - 1);
-    }
-  }
+  // ---------------- 格式 ----------------
 
   /** 第一个换行的位置（标题与正文的分界），没有为 -1 */
   firstBreak(): number {
@@ -319,66 +377,128 @@ export class CardTextSession {
     }
     return -1;
   }
-}
 
-/** 小条 / 格式条的一个按钮（子组件：@Builder 按值传的参数在状态变化后不会刷新） */
-@Component
-struct FmtBtn {
-  @Prop icon: Resource;
-  @Prop text: string = '';
-  @Prop active: boolean = false;
-  @Prop primary: boolean = false;
-  @Prop textColor: string = '';
-  onTap: () => void = () => {
-  };
+  /** 选区变化（编辑框回调）：位置真变了才跟随光标（重新获焦等不算，免得刚点的样式被盖掉） */
+  onSelection(a: number, b: number): void {
+    if (b < a) {
+      const t: number = a;
+      a = b;
+      b = t;
+    }
+    const moved: boolean = a !== this.selStart || b !== this.selEnd;
+    this.selStart = a;
+    this.selEnd = b;
+    if (moved) {
+      this.syncFromCaret();
+    }
+  }
 
-  build() {
-    Row({ space: 3 }) {
-      SymbolGlyph(this.icon)
-        .fontSize(19)
-        .fontColor([this.primary ? Color.White : (this.active ? Colors.accent : Colors.textPrimary)])
-      if (this.text.length > 0) {
-        Text(this.text)
-          .fontSize(14)
-          .maxLines(1)
-          .fontColor(this.primary ? Color.White :
-            (this.textColor.length > 0 ? this.textColor : (this.active ? Colors.accent : Colors.textPrimary)))
+  /** 光标处的样式 → fmt，并设成接着输入的样式；行首（换行之后）跟后面的字，空行：标题行用标题样式，正文行用正文默认 */
+  syncFromCaret(): void {
+    if (!this.loaded) {
+      return;
+    }
+    const brk: number = this.firstBreak();
+    this.inTitle = brk < 0 || this.selStart <= brk;
+    const f: TextFormat = new TextFormat();
+    const tryAt: (at: number) => boolean = (at: number): boolean => {
+      if (at < 0) {
+        return false;
+      }
+      for (const sp of this.controller.getSpans({ start: at, end: at + 1 })) {
+        const t: RichEditorTextSpanResult = sp as RichEditorTextSpanResult;
+        if (t.textStyle === undefined || typeof t.value !== 'string') {
+          continue;
+        }
+        const ch: string = t.value.substring(t.offsetInSpan[0], t.offsetInSpan[1]);
+        if (ch === '\n') {
+          return false;
+        }
+        const r: RichRun = this.textRun(ch, t.textStyle);
+        f.size = Math.round(t.textStyle.fontSize * 10) / 10;
+        f.color = r.color ?? '';
+        f.font = r.font ?? '';
+        f.bold = r.bold === true;
+        f.italic = r.italic === true;
+        f.underline = r.underline === true;
+        return true;
+      }
+      return false;
+    };
+    const before: number = this.selEnd > this.selStart ? this.selStart : this.selStart - 1;
+    const picked: boolean = tryAt(before) || (this.selEnd === this.selStart && tryAt(this.selStart));
+    if (!picked) {
+      if (this.inTitle) {
+        f.size = this.info.font_size > 0 ? this.info.font_size : TITLE_DEFAULT;
+        f.color = this.info.title_color;
+        f.font = this.info.title_font;
+        f.bold = this.info.title_bold;
+      } else {
+        f.size = BODY_DEFAULT_SIZE;
       }
     }
-    .height(34)
-    .padding({ left: 9, right: 9 })
-    .borderRadius(Radius.pill)
-    .backgroundColor(this.primary ? Colors.accent : (this.active ? Colors.accentSoft : Color.Transparent))
-    .focusable(false)
-    .accessibilityText(this.text)
-    .onClick(() => this.onTap())
+    this.fmt = f;
+    this.controller.setTypingStyle(this.typingStyle());
+    this.onFormat(this.fmt);
+  }
+
+  /** 改样式：有选区改选区，同时设成接着输入的样式 */
+  private applyStyle(style: RichEditorTextStyle): void {
+    if (this.selEnd > this.selStart) {
+      this.controller.updateSpanStyle({ start: this.selStart, end: this.selEnd, textStyle: style });
+    }
+    this.controller.setTypingStyle(this.typingStyle());
+    this.onFormat(this.fmt);
+  }
+
+  /** 工具栏“开始”：size（value +1 / -1）| color（"#RRGGBB" / 空 = 默认）| font（空 = 默认）| bold / italic / underline（切换） */
+  format(op: string, value: string | number): void {
+    if (!this.loaded) {
+      return;
+    }
+    const f: TextFormat = this.fmt;
+    if (op === 'size') {
+      const dir: number = Number(value) > 0 ? 1 : -1;
+      let i: number = 0;
+      while (i < BODY_SIZES.length - 1 && BODY_SIZES[i] < f.size - 0.05) {
+        i++;
+      }
+      if (dir > 0 && BODY_SIZES[i] <= f.size + 0.05) {
+        i = Math.min(BODY_SIZES.length - 1, i + 1);
+      } else if (dir < 0) {
+        i = Math.max(0, i - 1);
+      }
+      f.size = BODY_SIZES[i];
+      this.applyStyle({ fontSize: f.size, lineHeight: lineHeightOf(f.size, this.inTitle) });
+    } else if (op === 'color') {
+      f.color = String(value);
+      this.applyStyle({ fontColor: f.color.length > 0 ? f.color : this.defaultColor });
+    } else if (op === 'font') {
+      f.font = String(value);
+      this.applyStyle({ fontFamily: f.font.length > 0 ? f.font : DEFAULT_FAMILY });
+    } else if (op === 'bold') {
+      f.bold = !f.bold;
+      this.applyStyle({ fontWeight: f.bold ? 700 : 400 });
+    } else if (op === 'italic') {
+      f.italic = !f.italic;
+      this.applyStyle({ fontStyle: f.italic ? FontStyle.Italic : FontStyle.Normal });
+    } else if (op === 'underline') {
+      f.underline = !f.underline;
+      this.applyStyle({ decoration: { type: f.underline ? TextDecorationType.Underline : TextDecorationType.None } });
+    }
   }
 }
 
+/** 编辑框：盖在卡片上，按画布缩放比例缩放（视角不动）；格式和按钮都在笔记通用工具栏里 */
 @Component
 export struct CardTextEditor {
   session: CardTextSession = new CardTextSession();
-  /** 编辑框宽、最小高（= 卡片在 100% 下的宽高）、最大高（书写板上方放得下的高度） */
+  /** 画布缩放（外层把本组件放在卡片左上角） */
+  @Prop zoom: number = 1;
+  /** 卡片在 100% 下的宽、最小高；最大高（超出滚动） */
   @Prop editorW: number = 300;
   @Prop minH: number = 44;
-  @Prop maxH: number = 400;
-  /** 书写板高度 */
-  @Prop padH: number = 300;
-  /** 点“完成”：外层读回内容、收起编辑框 */
-  onDone: () => void = () => {
-  };
-  @State private useKeyboard: boolean = false;
-  @State private hasSel: boolean = false;
-  @State private fontPx: number = BODY_DEFAULT_SIZE;
-  @State private color: string = '';
-  @State private family: string = '';
-  @State private bold: boolean = false;
-  @State private italic: boolean = false;
-  @State private underline: boolean = false;
-  @State private colorPop: boolean = false;
-  @State private fontMenu: boolean = false;
-  /** 光标所在是标题行 */
-  private inTitle: boolean = true;
+  @Prop maxH: number = 600;
 
   aboutToAppear(): void {
     try {
@@ -393,391 +513,36 @@ export struct CardTextEditor {
     }
   }
 
-  // ---------------- 内容 ----------------
-
-  private titleStyle(): RichEditorTextStyle {
-    const i: CardInfo = this.session.info;
-    const size: number = i.font_size > 0 ? i.font_size : TITLE_DEFAULT;
-    return this.styleOf(size, i.title_color, i.title_font, i.title_bold, false, false, true);
-  }
-
-  private bodyDefault(): RichEditorTextStyle {
-    return this.styleOf(BODY_DEFAULT_SIZE, '', '', false, false, false, false);
-  }
-
-  /** 放进初始内容：标题（标题样式）→ 换行 → 正文段（文字带样式，公式为图片段） */
   private async load(): Promise<void> {
-    const s: CardTextSession = this.session;
-    const c: RichEditorController = s.controller;
-    const info: CardInfo = s.info;
-    if (info.title.length > 0) {
-      c.addTextSpan(info.title, { style: this.titleStyle() });
-    }
-    const runs: RichRun[] = info.rich ?? [];
-    if (runs.length > 0) {
-      c.addTextSpan('\n', { style: this.titleStyle() });
-    }
-    let lastSize: number = BODY_DEFAULT_SIZE;
-    for (const r of runs) {
-      if (r.t === 'math') {
-        const img: FormulaImage | undefined = await FormulaService.ensureFile(r.tex ?? '');
-        if (img === undefined) {
-          Log.e(`卡片公式渲染失败，不回写以免丢内容：${r.tex}`);
-          return;
+    if (await this.session.load()) {
+      setTimeout(() => {
+        try {
+          this.getUIContext().getFocusController().requestFocus(CARD_EDITOR_ID);
+        } catch (e) {
+          Log.w('卡片编辑框获取焦点失败');
         }
-        s.addFormula(img, r.tex ?? '', -1, lastSize);
-        continue;
-      }
-      const size: number = r.size !== undefined && r.size > 0 ? r.size : BODY_DEFAULT_SIZE;
-      lastSize = size;
-      c.addTextSpan(r.s ?? '', {
-        style: this.styleOf(size, r.color ?? '', r.font ?? '', r.bold === true, r.italic === true, r.underline === true,
-          false)
-      });
+      }, 30);
     }
-    s.initialJson = JSON.stringify(s.collect());
-    s.loaded = true;
-    // 光标：点标题进来放标题末尾，点正文 / “内容”进来放最后
-    const spans: Array<RichEditorImageSpanResult | RichEditorTextSpanResult> = c.getSpans();
-    const end: number = spans.length > 0 ? (spans[spans.length - 1] as RichEditorTextSpanResult).spanPosition.spanRange[1] : 0;
-    const at: number = s.part === 'title' ? info.title.length : end;
-    c.setCaretOffset(at);
-    s.selStart = at;
-    s.selEnd = at;
-    this.syncFromCaret();
-    if (spans.length === 0) {
-      c.setTypingStyle(this.titleStyle());
-    }
-    this.focusEditor(30);
-  }
-
-  private focusEditor(delay: number): void {
-    setTimeout(() => {
-      try {
-        this.getUIContext().getFocusController().requestFocus(CARD_EDITOR_ID);
-      } catch (e) {
-        Log.w('卡片编辑框获取焦点失败');
-      }
-    }, delay);
-  }
-
-  private styleOf(size: number, color: string, family: string, bold: boolean, italic: boolean, underline: boolean,
-    title: boolean): RichEditorTextStyle {
-    return {
-      fontSize: size,
-      fontColor: color.length > 0 ? color : this.session.defaultColor,
-      fontFamily: family.length > 0 ? family : DEFAULT_FAMILY,
-      fontWeight: bold ? 700 : 400,
-      fontStyle: italic ? FontStyle.Italic : FontStyle.Normal,
-      decoration: { type: underline ? TextDecorationType.Underline : TextDecorationType.None },
-      lineHeight: lineHeightOf(size, title)
-    };
-  }
-
-  private typingStyle(): RichEditorTextStyle {
-    return this.styleOf(this.fontPx, this.color, this.family, this.bold, this.italic, this.underline, this.inTitle);
-  }
-
-  /** 光标处的样式 → 状态，并设成接着输入的样式；行首（换行之后）跟后面的字，空的正文行用正文默认样式 */
-  private syncFromCaret(): void {
-    const s: CardTextSession = this.session;
-    if (!s.loaded) {
-      return;
-    }
-    const brk: number = s.firstBreak();
-    this.inTitle = brk < 0 || s.selStart <= brk;
-    const before: number = s.selEnd > s.selStart ? s.selStart : s.selStart - 1;
-    let picked: boolean = false;
-    const tryAt: (at: number) => boolean = (at: number): boolean => {
-      if (at < 0) {
-        return false;
-      }
-      for (const sp of s.controller.getSpans({ start: at, end: at + 1 })) {
-        const t: RichEditorTextSpanResult = sp as RichEditorTextSpanResult;
-        if (t.textStyle === undefined || typeof t.value !== 'string') {
-          continue;
-        }
-        const ch: string = t.value.substring(t.offsetInSpan[0], t.offsetInSpan[1]);
-        if (ch === '\n') {
-          return false;
-        }
-        const r: RichRun = s.textRun(ch, t.textStyle);
-        this.fontPx = Math.round(t.textStyle.fontSize * 10) / 10;
-        this.color = r.color ?? '';
-        this.family = r.font ?? '';
-        this.bold = r.bold === true;
-        this.italic = r.italic === true;
-        this.underline = r.underline === true;
-        return true;
-      }
-      return false;
-    };
-    picked = tryAt(before) || (s.selEnd === s.selStart && tryAt(s.selStart));
-    if (!picked) {
-      // 空行：标题行用标题样式，正文行用正文默认
-      const st: RichEditorTextStyle = this.inTitle ? this.titleStyle() : this.bodyDefault();
-      this.fontPx = typeof st.fontSize === 'number' ? st.fontSize as number : BODY_DEFAULT_SIZE;
-      this.color = this.inTitle ? s.info.title_color : '';
-      this.family = this.inTitle ? s.info.title_font : '';
-      this.bold = this.inTitle && s.info.title_bold;
-      this.italic = false;
-      this.underline = false;
-    }
-    s.fontPx = this.fontPx;
-    s.controller.setTypingStyle(this.typingStyle());
-  }
-
-  /** 改样式：有选区改选区，同时设成接着输入的样式 */
-  private applyStyle(style: RichEditorTextStyle): void {
-    const s: CardTextSession = this.session;
-    if (s.selEnd > s.selStart) {
-      s.controller.updateSpanStyle({ start: s.selStart, end: s.selEnd, textStyle: style });
-    }
-    s.fontPx = this.fontPx;
-    s.controller.setTypingStyle(this.typingStyle());
-  }
-
-  private stepSize(dir: number): void {
-    let i: number = 0;
-    while (i < BODY_SIZES.length - 1 && BODY_SIZES[i] < this.fontPx - 0.05) {
-      i++;
-    }
-    if (dir > 0 && BODY_SIZES[i] <= this.fontPx + 0.05) {
-      i = Math.min(BODY_SIZES.length - 1, i + 1);
-    } else if (dir < 0) {
-      i = Math.max(0, i - 1);
-    }
-    this.fontPx = BODY_SIZES[i];
-    this.applyStyle({ fontSize: this.fontPx, lineHeight: lineHeightOf(this.fontPx, this.inTitle) });
-  }
-
-  // ---------------- 书写板 / 键盘 ----------------
-
-  private setKeyboard(on: boolean): void {
-    if (this.useKeyboard === on) {
-      return;
-    }
-    try {
-      this.session.controller.stopEditing();
-    } catch (e) {
-      Log.w('收起输入失败');
-    }
-    this.useKeyboard = on;
-    this.focusEditor(120);
-  }
-
-  private onPadKey(k: string): void {
-    const s: CardTextSession = this.session;
-    if (k === 'space') {
-      s.insertText(' ', this.typingStyle());
-    } else if (k === 'enter') {
-      s.insertText('\n', this.typingStyle());
-    } else if (k === 'backspace') {
-      s.backspace();
-    } else if (k === 'keyboard') {
-      this.setKeyboard(true);
-    } else if (k === 'done') {
-      this.onDone();
-    }
-  }
-
-  private async onLatex(tex: string): Promise<void> {
-    const ok: boolean = await this.session.insertFormula(tex, '');
-    if (!ok) {
-      Log.w(`手写公式插入失败 ${tex}`);
-    }
-  }
-
-  @Builder
-  padBuilder() {
-    HandwritePad({
-      padH: this.padH,
-      onText: (t: string) => this.session.insertText(t, this.typingStyle()),
-      onLatex: (tex: string) => {
-        this.onLatex(tex);
-      },
-      onKey: (k: string) => this.onPadKey(k)
-    })
-  }
-
-  // ---------------- 界面 ----------------
-
-  private fontItems(): Array<MenuElement> {
-    const out: Array<MenuElement> = [];
-    TextStyles.fonts().forEach((f: FontChoice) => {
-      out.push({
-        value: (this.family === f.family ? '✓ ' : '') + f.label,
-        action: () => {
-          this.fontMenu = false;
-          this.family = f.family;
-          this.applyStyle({ fontFamily: f.family.length > 0 ? f.family : DEFAULT_FAMILY });
-        }
-      });
-    });
-    return out;
-  }
-
-  @Builder
-  colorPanel() {
-    Flex({ wrap: FlexWrap.Wrap }) {
-      ForEach(TEXT_COLORS, (c: ColorChoice) => {
-        Column({ space: 2 }) {
-          Stack() {
-            Circle()
-              .width(28)
-              .height(28)
-              .fill(c.hex.length > 0 ? c.hex : this.session.defaultColor)
-            if (this.color === c.hex) {
-              SymbolGlyph($r('sys.symbol.checkmark'))
-                .fontSize(16)
-                .fontColor([Color.White])
-            }
-          }
-          Text(c.label)
-            .fontSize(10)
-            .fontColor(Colors.textSecondary)
-        }
-        .margin(6)
-        .onClick(() => {
-          this.colorPop = false;
-          this.color = c.hex;
-          this.applyStyle({ fontColor: c.hex.length > 0 ? c.hex : this.session.defaultColor });
-        })
-      }, (c: ColorChoice) => c.label)
-    }
-    .width(220)
-    .padding(8)
-  }
-
-  /** 选中几个字时：格式条（只改选中的字） */
-  @Builder
-  formatBar() {
-    Row({ space: 1 }) {
-      FmtBtn({ icon: $r('sys.symbol.character_upper_minus'), onTap: () => this.stepSize(-1) })
-      Text(`${this.fontPx}`)
-        .fontSize(14)
-        .width(28)
-        .textAlign(TextAlign.Center)
-        .fontColor(Colors.textPrimary)
-      FmtBtn({ icon: $r('sys.symbol.character_upper_plus'), onTap: () => this.stepSize(1) })
-      Column() {
-        FmtBtn({
-          icon: $r('sys.symbol.paintpalette'), text: '颜色', active: this.color.length > 0, textColor: this.color,
-          onTap: () => {
-            this.colorPop = true;
-          }
-        })
-      }
-      .bindPopup(this.colorPop, {
-        builder: this.colorPanel(),
-        placement: Placement.Bottom,
-        onStateChange: (e) => {
-          if (!e.isVisible) {
-            this.colorPop = false;
-          }
-        }
-      })
-      Column() {
-        FmtBtn({
-          icon: $r('sys.symbol.textformat'), text: TextStyles.fontLabel(this.family), active: this.family.length > 0,
-          onTap: () => {
-            this.fontMenu = true;
-          }
-        })
-      }
-      .bindMenu(this.fontMenu, this.fontItems(), {
-        onDisappear: () => {
-          this.fontMenu = false;
-        }
-      })
-      FmtBtn({
-        icon: $r('sys.symbol.bold'), active: this.bold,
-        onTap: () => {
-          this.bold = !this.bold;
-          this.applyStyle({ fontWeight: this.bold ? 700 : 400 });
-        }
-      })
-      FmtBtn({
-        icon: $r('sys.symbol.italic'), active: this.italic,
-        onTap: () => {
-          this.italic = !this.italic;
-          this.applyStyle({ fontStyle: this.italic ? FontStyle.Italic : FontStyle.Normal });
-        }
-      })
-      FmtBtn({
-        icon: $r('sys.symbol.underline'), active: this.underline,
-        onTap: () => {
-          this.underline = !this.underline;
-          this.applyStyle({ decoration: { type: this.underline ? TextDecorationType.Underline : TextDecorationType.None } });
-        }
-      })
-    }
-    .height(CARD_BAR_H)
-    .padding({ left: 4, right: 4 })
-    .borderRadius(Radius.pill)
-    .backgroundColor(Colors.bgContent)
-    .shadow({ radius: 14, color: Colors.shadowPop, offsetY: 3 })
-  }
-
-  /** 平时：书写 / 键盘切换、键盘公式、完成 */
-  @Builder
-  miniBar() {
-    Row({ space: 2 }) {
-      if (this.useKeyboard) {
-        FmtBtn({ icon: $r('sys.symbol.pencil_tip'), text: '书写', onTap: () => this.setKeyboard(false) })
-      } else {
-        FmtBtn({ icon: $r('sys.symbol.keyboard'), text: '键盘', onTap: () => this.setKeyboard(true) })
-      }
-      FmtBtn({ icon: $r('sys.symbol.square_root'), text: '公式', onTap: () => this.session.onFormulaTap('') })
-      FmtBtn({ icon: $r('sys.symbol.checkmark'), text: '完成', primary: true, onTap: () => this.onDone() })
-    }
-    .height(CARD_BAR_H)
-    .padding({ left: 4, right: 5 })
-    .borderRadius(Radius.pill)
-    .backgroundColor(Colors.bgContent)
-    .shadow({ radius: 14, color: Colors.shadowPop, offsetY: 3 })
   }
 
   build() {
-    Column({ space: CARD_BAR_GAP }) {
-      if (this.hasSel) {
-        this.formatBar()
-      } else {
-        this.miniBar()
-      }
-      RichEditor({ controller: this.session.controller })
-        .id(CARD_EDITOR_ID)
-        .placeholder('写标题；换行后写正文', { fontColor: Colors.textTertiary })
-        .width(this.editorW)
-        .constraintSize({ minHeight: this.minH, maxHeight: this.maxH })
-        .padding({ left: PAD_L, right: PAD_R, top: PAD_Y, bottom: PAD_Y })
-        .backgroundColor(Colors.bgContent)
-        .borderRadius(10)
-        .border({ width: 1.5, color: Colors.accent, radius: 10 })
-        .caretColor(Colors.accent)
-        .customKeyboard(this.useKeyboard ? undefined : this.padBuilder(), { supportAvoidance: true })
-        .onReady(() => {
-          this.load();
-        })
-        .onSelectionChange((r: RichEditorRange) => {
-          const s: CardTextSession = this.session;
-          let a: number = r.start ?? 0;
-          let b: number = r.end ?? a;
-          if (b < a) {
-            const t: number = a;
-            a = b;
-            b = t;
-          }
-          // 位置没变（重新获焦、弹出颜色面板后回来等）不跟随光标：否则刚点的“粗体 / 颜色”会被光标前那个字的样式盖掉
-          const moved: boolean = a !== s.selStart || b !== s.selEnd;
-          s.selStart = a;
-          s.selEnd = b;
-          this.hasSel = b > a;
-          if (moved) {
-            this.syncFromCaret();
-          }
-        })
-    }
-    .alignItems(HorizontalAlign.Start)
+    RichEditor({ controller: this.session.controller })
+      .id(CARD_EDITOR_ID)
+      .placeholder('写标题；换行后写正文', { fontColor: Colors.textTertiary })
+      .width(this.editorW)
+      .constraintSize({ minHeight: this.minH, maxHeight: this.maxH })
+      .padding({ left: PAD_L, right: PAD_R, top: PAD_Y, bottom: PAD_Y })
+      .backgroundColor(Colors.bgContent)
+      .borderRadius(10)
+      .border({ width: 1.5, color: Colors.accent, radius: 10 })
+      .caretColor(Colors.accent)
+      .scale({ x: this.zoom, y: this.zoom, centerX: 0, centerY: 0 })
+      .onReady(() => {
+        this.load();
+      })
+      .onSelectionChange((r: RichEditorRange) => {
+        const a: number = r.start ?? 0;
+        this.session.onSelection(a, r.end ?? a);
+      })
   }
 }

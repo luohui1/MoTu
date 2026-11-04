@@ -93,6 +93,8 @@ export class NodeRectInfo {
 
 export class CanvasState {
   sel_rev: number = 0;
+  /** 画布缩放（就地编辑框按它缩放，盖在卡片上） */
+  zoom: number = 1;
   sel?: SelInfo;
   nodes?: NodeRectInfo[];
   images_needed?: NeededImage[];

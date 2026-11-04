@@ -1600,6 +1600,88 @@ std::string CardCanvas::command(const Json &j, const CView &v, bool &changed)
         changed = true;
         return res;
     }
+    if (cmd == "card_style") {
+        // 整张卡片的文字样式（工具栏“开始”，没在编辑时）：标题和正文所有文字段一起改
+        //   op = size（value +1 / -1 一档）| color（"#RRGGBB"，空 = 默认）| font（空 = 默认）| bold / italic / underline（value true / false）
+        std::vector<std::string> ids = selCards;
+        if (j.get("node") != nullptr) {
+            ids = {resolve(j.str("node"))};
+        }
+        if (ids.empty()) {
+            return "{\"ok\":false,\"error\":\"no selection\",\"code\":-4}";
+        }
+        const std::string op = j.str("op");
+        static const float steps[] = {10, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28, 32, 40, 48};
+        auto step = [&](float cur, int dir) {
+            const int n = static_cast<int>(sizeof(steps) / sizeof(steps[0]));
+            if (dir > 0) {
+                for (int i = 0; i < n; ++i) {
+                    if (steps[i] > cur + 0.05f) {
+                        return steps[i];
+                    }
+                }
+                return steps[n - 1];
+            }
+            for (int i = n - 1; i >= 0; --i) {
+                if (steps[i] < cur - 0.05f) {
+                    return steps[i];
+                }
+            }
+            return steps[0];
+        };
+        touch();
+        for (const auto &id : ids) {
+            Card *c = card(id);
+            if (c == nullptr) {
+                continue;
+            }
+            std::vector<Run> runs = bodyRuns(*c);
+            if (op == "size") {
+                const int dir = j.num("value") > 0 ? 1 : -1;
+                const float t = step(fontOf(*c), dir);
+                c->font = std::fabs(t - kFont) < 0.01f ? 0 : t;
+                for (Run &r : runs) {
+                    if (!r.math) {
+                        const float ns = step(r.size > 0 ? r.size : kBodyFont, dir);
+                        r.size = std::fabs(ns - kBodyFont) < 0.01f ? 0 : ns;
+                    } else if (r.size > 0) {
+                        r.size = step(r.size, dir);
+                    }
+                }
+            } else if (op == "color") {
+                c->tcolor = j.str("value");
+                for (Run &r : runs) {
+                    r.color = j.str("value");
+                }
+            } else if (op == "font") {
+                c->tfamily = j.str("value");
+                for (Run &r : runs) {
+                    r.family = j.str("value");
+                }
+            } else if (op == "bold" || op == "italic" || op == "underline") {
+                const bool on = j.boolean("value");
+                if (op == "bold") {
+                    c->tbold = on;
+                }
+                for (Run &r : runs) {
+                    if (op == "bold") {
+                        r.bold = on;
+                    } else if (op == "italic") {
+                        r.italic = on;
+                    } else {
+                        r.underline = on;
+                    }
+                }
+            }
+            if (!runs.empty()) {
+                c->rich = runs;
+                c->body = plainOf(runs);
+            }
+        }
+        relayout();
+        changed = true;
+        return "{\"ok\":true}";
+    }
     if (cmd == "get_card") {
         // 就地编辑打开时取卡片的标题、标题样式、正文（不必等下一帧状态）
         const Card *c = card(resolve(j.str("node", "$selection")));

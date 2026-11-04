@@ -203,6 +203,25 @@ class FontFamiliesCmd {
   cmd: string = 'font_families';
 }
 
+class ZoomAtCmd {
+  cmd: string = 'zoom_at';
+  x: number = 0;
+  y: number = 0;
+  factor: number = 1;
+}
+
+class PanByCmd {
+  cmd: string = 'pan_by';
+  dx: number = 0;
+  dy: number = 0;
+}
+
+class CardStyleCmd {
+  cmd: string = 'card_style';
+  op: string = '';
+  value: string | number | boolean = '';
+}
+
 class GetCardCmd {
   cmd: string = 'get_card';
   node: string = '';
@@ -482,6 +501,31 @@ export class EngineCommands {
     c.title_font = font;
     c.title_bold = bold;
     c.rich = runs;
+    return JSON.stringify(c);
+  }
+
+  /** 以视图点 (x, y) 为中心缩放 factor 倍 */
+  static zoomAt(x: number, y: number, factor: number): string {
+    const c: ZoomAtCmd = new ZoomAtCmd();
+    c.x = x;
+    c.y = y;
+    c.factor = factor;
+    return JSON.stringify(c);
+  }
+
+  /** 平移视图（逻辑像素） */
+  static panBy(dx: number, dy: number): string {
+    const c: PanByCmd = new PanByCmd();
+    c.dx = dx;
+    c.dy = dy;
+    return JSON.stringify(c);
+  }
+
+  /** 选中卡片的全部文字样式（工具栏“开始”，没在编辑时）：size（+1 / -1）| color | font | bold / italic / underline */
+  static cardStyle(op: string, value: string | number | boolean): string {
+    const c: CardStyleCmd = new CardStyleCmd();
+    c.op = op;
+    c.value = value;
     return JSON.stringify(c);
   }
 
