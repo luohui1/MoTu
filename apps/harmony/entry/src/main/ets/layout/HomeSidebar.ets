@@ -110,11 +110,31 @@ export struct HomeSidebar {
 
   build() {
     Column({ space: 8 }) {
-      Row() {
-        Text('墨图')
-          .fontSize(24)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(Colors.textPrimary)
+      Row({ space: 10 }) {
+        // 品牌：应用图标（分层图标的底 + 前景）+ 名称 + 一句话
+        Stack() {
+          Image($r('app.media.background'))
+            .width('100%')
+            .height('100%')
+          Image($r('app.media.foreground'))
+            .width('100%')
+            .height('100%')
+        }
+        .width(34)
+        .height(34)
+        .borderRadius(10)
+        .clip(true)
+        .shadow(ShadowStyle.OUTER_DEFAULT_XS)
+        Column({ space: 0 }) {
+          Text('墨图')
+            .fontSize(22)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(Colors.textPrimary)
+          Text('读 · 写 · 想，连成一张图')
+            .fontSize(11)
+            .fontColor(Colors.textTertiary)
+        }
+        .alignItems(HorizontalAlign.Start)
         Blank()
         Button({ type: ButtonType.Circle, stateEffect: true }) {
           SymbolGlyph($r('sys.symbol.square_and_pencil'))
