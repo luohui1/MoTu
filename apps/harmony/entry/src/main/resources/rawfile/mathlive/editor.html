@@ -66,8 +66,36 @@
     }
   }
 
+  let keyboardOn = true;  // “手写”模式下收起数学键盘，输入框留给识别结果
   mf.addEventListener('input', sync);
-  mf.addEventListener('focusin', () => mathVirtualKeyboard.show());
+  mf.addEventListener('focusin', () => {
+    if (keyboardOn) {
+      mathVirtualKeyboard.show();
+    }
+  });
+
+  function setKeyboard(on) {
+    keyboardOn = !!on;
+    mf.mathVirtualKeyboardPolicy = keyboardOn ? 'auto' : 'manual';
+    if (keyboardOn) {
+      mf.focus();
+      mathVirtualKeyboard.show();
+    } else {
+      mathVirtualKeyboard.hide();
+    }
+    return 'ok';
+  }
+
+  /** 手写识别的结果：输入框空就替换，否则插到光标处 */
+  function insertLatex(tex) {
+    if (!mf.value) {
+      mf.value = tex;
+    } else {
+      mf.insert(tex);
+    }
+    sync();
+    return 'ok';
+  }
 
   function init(tex, groupsJson) {
     try {
