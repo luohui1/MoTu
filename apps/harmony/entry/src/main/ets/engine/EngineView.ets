@@ -19,7 +19,7 @@ import { CardToolbar } from '../design/CardToolbar';
 import { CanvasState, NeededImage, NodeRectInfo, RichRun, SelInfo } from './CanvasState';
 import { FormulaImage, FormulaPixels, FormulaService } from './FormulaService';
 import { FormulaEditor } from './FormulaEditor';
-import { RichBodyEditor, RichBodySession } from './RichBodyEditor';
+import { BODY_BAR_GAP, BODY_BAR_H, BODY_EDITOR_ID, InlineFormula, RichBodyEditor, RichBodySession } from './RichBodyEditor';
 import { TextStyles } from './TextStyles';
 import { TOOL_HAND, TOOL_SELECT } from '../design/PenDock';
 import { Log } from '../common/Log';
@@ -114,8 +114,13 @@ export struct EngineView {
   /** 笔工具下选中了卡片又接着在空白处写：卡片工具栏先让给手写，选中变了再出来 */
   @State private cardBarDismissed: boolean = false;
   @State private canvasW: number = 800;
-  // 卡片内容（正文）面板：RichEditor 富文本，文字和行内公式混排
-  @State private bodySheet: boolean = false;
+  // 卡片正文就地编辑：RichEditor 盖在卡片正文上 + 浮动格式栏，文字和行内公式混排
+  @State private bodyEditing: boolean = false;
+  @State private bodyX: number = 0;
+  @State private bodyY: number = 0;
+  @State private bodyW: number = 440;
+  @State private bodyH: number = 160;
+  @State private bodyBarBelow: boolean = false;
   @State private bodyInit: RichRun[] = [];
   private bodySession: RichBodySession = new RichBodySession();
   private bodyNode: string = '';
@@ -126,6 +131,9 @@ export struct EngineView {
   @State private formulaSheet: boolean = false;
   @State private formulaInit: string = '';
   private formulaNode: string = '';
+  /** 公式面板给谁用：card = 卡片公式块；inline = 正文就地编辑里的行内公式（formulaUri 非空 = 改那一个） */
+  private formulaTarget: string = 'card';
+  private formulaUri: string = '';
   /** 已在渲染 / 已交给引擎的公式图 key（images_needed 去重） */
   private imagesSent: Set<string> = new Set<string>();
   private selKey: string = '';
@@ -159,9 +167,8 @@ export struct EngineView {
   onNoteChanged(): void {
     // 同一个 EngineView 切到另一篇笔记：换引擎实例，XComponent / GPU 渲染线程复用
     this.editing = false;
-    // 内容面板开着就先把内容交给原来的笔记（面板关掉时 onWillDisappear 已没有可交的）
+    // 正文就地编辑开着就先把内容交给原来的笔记
     this.commitBody();
-    this.bodySheet = false;
     this.lastEditRev = 0;
     this.lastToastRev = 0;
     this.selKey = '';
@@ -260,6 +267,9 @@ export struct EngineView {
 
   /** 引擎请求编辑（双击 / 再点已选中的卡片）：点中标题 → 贴卡片的标题框；正文 / 公式 → 对应面板 */
   private beginEditPart(nodeId: string, part: string): void {
+    if (this.bodyEditing && part !== 'body') {
+      this.commitBody();
+    }
     const onSel: boolean = this.sel.kind === 'card' && this.sel.id === nodeId;
     if (part === 'formula' && onSel) {
       this.openFormula();
@@ -365,7 +375,7 @@ export struct EngineView {
   }
 
   private onKey(e: KeyEvent): boolean {
-    if (this.editing || this.handle === 0) {
+    if (this.editing || this.bodyEditing || this.handle === 0) {
       return false;
     }
     const mods: number = this.mods(e);
@@ -520,12 +530,19 @@ export struct EngineView {
       this.selKey = key;
       this.sel = s;
     }
+    // 点画布别处（选中离开了正在编辑正文的卡片）= 完成
+    if (this.bodyEditing && (s.kind !== 'card' || s.id !== this.bodyNode)) {
+      this.commitBody();
+    }
     this.selRect = s.rect;
     if (st.edit_req !== undefined && st.edit_req.rev !== this.lastEditRev) {
       this.lastEditRev = st.edit_req.rev;
       this.beginEditPart(st.edit_req.id, st.edit_req.part);
     } else if (this.editing) {
       this.followEditor(st);
+    }
+    if (this.bodyEditing) {
+      this.followBody(st);
     }
     // 打开笔记 / 复制卡片后引擎还没有的公式图：渲染（多半命中磁盘缓存）后交给引擎
     if (st.images_needed !== undefined) {
@@ -570,14 +587,41 @@ export struct EngineView {
     if (this.sel.kind !== 'card') {
       return;
     }
+    this.formulaTarget = 'card';
     this.formulaNode = this.sel.id;
     this.formulaInit = this.sel.formula ?? '';
     this.formulaSheet = true;
   }
 
+  /** 正文里点了公式（uri）/ 格式栏“公式”（空串）：弹公式面板，确定后回填到正文 */
+  private openInlineFormula(uri: string): void {
+    const f: InlineFormula | undefined = uri.length > 0 ? this.bodySession.formulaOf(uri) : undefined;
+    this.formulaTarget = 'inline';
+    this.formulaUri = f !== undefined ? uri : '';
+    this.formulaInit = f !== undefined ? f.tex : '';
+    this.formulaSheet = true;
+  }
+
+  private refocusBody(): void {
+    setTimeout(() => {
+      try {
+        this.getUIContext().getFocusController().requestFocus(BODY_EDITOR_ID);
+      } catch (e) {
+        Log.w('正文编辑框重新获取焦点失败');
+      }
+    }, 350);
+  }
+
   /** 插入 / 更新：先把图交给引擎，再给卡片挂上 LaTeX + 图键 + 尺寸 */
   private async applyFormula(tex: string, r: FormulaImage): Promise<void> {
     this.formulaSheet = false;
+    if (this.formulaTarget === 'inline') {
+      if (this.bodyEditing) {
+        await this.bodySession.insertFormula(tex, r, this.formulaUri);
+        this.refocusBody();
+      }
+      return;
+    }
     const px: FormulaPixels | undefined = await FormulaService.pixels(r);
     if (px === undefined || this.handle === 0) {
       this.actions?.showToast('公式图生成失败');
@@ -590,6 +634,13 @@ export struct EngineView {
 
   private removeFormula(): void {
     this.formulaSheet = false;
+    if (this.formulaTarget === 'inline') {
+      if (this.bodyEditing) {
+        this.bodySession.removeFormula(this.formulaUri);
+        this.refocusBody();
+      }
+      return;
+    }
     this.send(EngineCommands.setCardFormula(this.formulaNode, '', '', 0, 0));
   }
 
@@ -647,21 +698,68 @@ export struct EngineView {
     }
   }
 
+  /** 双击卡片正文 / 工具栏“内容”：编辑框就盖在卡片正文上，格式栏浮在旁边 */
   private openBody(): void {
-    if (this.sel.kind !== 'card') {
+    if (this.sel.kind !== 'card' || this.handle === 0) {
       return;
     }
+    if (this.bodyEditing) {
+      this.commitBody();
+    }
+    const raw: string = nativeEngine.nodeRect(this.handle, this.sel.id);
+    let r: NodeRectInfo;
+    try {
+      r = JSON.parse(raw) as NodeRectInfo;
+    } catch (e) {
+      Log.w(`nodeRect 解析失败 ${raw}`);
+      return;
+    }
+    if (r.rect.length < 4) {
+      return;
+    }
+    this.editing = false;
     this.askFonts();
     this.bodyNode = this.sel.id;
     this.bodyInit = this.sel.rich ?? [];
-    this.bodySession = new RichBodySession();
-    this.bodySheet = true;
+    const session: RichBodySession = new RichBodySession();
+    session.onFormulaTap = (uri: string) => this.openInlineFormula(uri);
+    this.bodySession = session;
+    this.placeBody(r.rect, r.title_h);
+    this.getUIContext().animateTo({ duration: Motion.fastMs, curve: Motion.fast() }, () => {
+      this.bodyEditing = true;
+    });
   }
 
-  /** 面板将要关闭：读回编辑器里的段交给引擎（没变不发，免得多一步撤销） */
+  /** 编辑框盖住卡片标题下面的部分（至少 440 宽、140 高）；格式栏在它上方，上方放不下就放下方 */
+  private placeBody(rect: number[], titleH: number): void {
+    const th: number = titleH > 0 ? titleH : Math.min(rect[3], 40);
+    const w: number = Math.min(Math.max(rect[2], 440), this.canvasW - 16);
+    const h: number = Math.min(Math.max(rect[3] - th, 140), Math.max(140, this.model.heightVp * 0.4));
+    const top: number = rect[1] + th;
+    this.bodyW = w;
+    this.bodyH = h;
+    this.bodyX = Math.max(8, Math.min(rect[0], this.canvasW - w - 8));
+    this.bodyBarBelow = top - BODY_BAR_H - BODY_BAR_GAP < this.topInset + 8;
+    this.bodyY = this.bodyBarBelow ? top : top - BODY_BAR_H - BODY_BAR_GAP;
+  }
+
+  private followBody(st: CanvasState): void {
+    if (st.nodes === undefined) {
+      return;
+    }
+    for (const n of st.nodes) {
+      if (n.id === this.bodyNode && n.rect.length >= 4) {
+        this.placeBody(n.rect, n.title_h);
+        return;
+      }
+    }
+  }
+
+  /** 完成 / 点别处：读回编辑器里的段交给引擎（没变不发，免得多一步撤销），收起编辑框 */
   private commitBody(): void {
     const node: string = this.bodyNode;
     this.bodyNode = '';
+    this.bodyEditing = false;
     if (node.length === 0 || !this.bodySession.loaded) {
       return;
     }
@@ -675,18 +773,6 @@ export struct EngineView {
     }
   }
 
-  @Builder
-  bodySheetContent() {
-    RichBodyEditor({
-      session: this.bodySession,
-      initial: this.bodyInit,
-      contentHeight: this.formulaSheetHeight() - 72,  // 减去面板标题栏
-      assetsRoot: this.actions === undefined ? '' : this.actions.assetsRoot(),
-      onDone: () => {
-        this.bodySheet = false;
-      }
-    })
-  }
 
   /**
    * 手写工具栏（Pen Kit 同款形式）。自身居中定位（left 50% 再左移半个自身宽），不用整行透明包裹：
@@ -879,6 +965,21 @@ export struct EngineView {
           .transition(TransitionEffect.OPACITY.animation({ duration: Motion.fastMs, curve: Curve.EaseOut }))
       }
 
+      if (this.bodyEditing) {
+        // 正文就地编辑：盖在卡片正文上，跟着卡片走；平移 / 缩放中先隐去（保持焦点）
+        RichBodyEditor({
+          session: this.bodySession,
+          initial: this.bodyInit,
+          editorW: this.bodyW,
+          editorH: this.bodyH,
+          barBelow: this.bodyBarBelow,
+          onDone: () => this.commitBody()
+        })
+          .position({ x: this.bodyX, y: this.bodyY })
+          .opacity(this.panning ? 0 : 1)
+          .transition(TransitionEffect.OPACITY.animation({ duration: Motion.fastMs, curve: Curve.EaseOut }))
+      }
+
       if (!this.preview && this.kind === NoteKind.Ink) {
         this.inkToolbar()
       } else if (!this.preview && this.isMap() && this.showCardBar()) {
@@ -901,14 +1002,6 @@ export struct EngineView {
     .width('100%')
     .layoutWeight(1)
     .backgroundColor(Colors.bgMap)
-    .bindSheet(this.bodySheet, this.bodySheetContent(), {
-      height: this.formulaSheetHeight(),
-      title: { title: '卡片内容' },
-      onWillDisappear: () => this.commitBody(),
-      onDisappear: () => {
-        this.bodySheet = false;
-      }
-    })
   }
 
   build() {
@@ -921,7 +1014,7 @@ export struct EngineView {
     .width('100%')
     .height('100%')
     .backgroundColor(Colors.bgContent)
-    // 公式面板挂在外层（内容面板已挂在画布 Stack 上，一个组件只挂一个 bindSheet）
+    // 公式面板（卡片公式块与正文行内公式共用）
     .bindSheet(this.formulaSheet, this.formulaSheetContent(), {
       height: this.formulaSheetHeight(),
       title: { title: '公式' },
