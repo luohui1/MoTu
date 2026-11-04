@@ -1043,8 +1043,17 @@ std::string applyOne(MotuEngine *e, const Json &j)
         if (it == e->canvas.rects.end()) {
             return fail("node not found", -4);
         }
-        e->panX = e->viewW / 2 - it->second.cx() * e->zoom;
-        e->panY = e->viewH / 2 - it->second.cy() * e->zoom;
+        // 可选 zoom：先缩放到这个比例；可选 x / y（视图逻辑坐标）：卡片左上角放到那里，否则居中
+        if (j.get("zoom") != nullptr) {
+            e->zoom = std::min(4.0f, std::max(0.25f, static_cast<float>(j.num("zoom", 1))));
+        }
+        if (j.get("x") != nullptr && j.get("y") != nullptr) {
+            e->panX = static_cast<float>(j.num("x")) - it->second.x * e->zoom;
+            e->panY = static_cast<float>(j.num("y")) - it->second.y * e->zoom;
+        } else {
+            e->panX = e->viewW / 2 - it->second.cx() * e->zoom;
+            e->panY = e->viewH / 2 - it->second.cy() * e->zoom;
+        }
         e->viewInit = true;
         ++e->rev;
         return ok();

@@ -25,6 +25,19 @@ export class RichRun {
   underline?: boolean;
 }
 
+/** get_card 的回复：就地编辑打开时用 */
+export class CardInfo {
+  ok: boolean = false;
+  id: string = '';
+  title: string = '';
+  color: string = '';
+  font_size: number = 15;
+  title_color: string = '';
+  title_font: string = '';
+  title_bold: boolean = false;
+  rich: RichRun[] = [];
+}
+
 /** 当前选中 */
 export class SelInfo {
   /** none | card | cards | link | frame */

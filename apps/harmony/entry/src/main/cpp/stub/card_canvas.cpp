@@ -1600,6 +1600,17 @@ std::string CardCanvas::command(const Json &j, const CView &v, bool &changed)
         changed = true;
         return res;
     }
+    if (cmd == "get_card") {
+        // 就地编辑打开时取卡片的标题、标题样式、正文（不必等下一帧状态）
+        const Card *c = card(resolve(j.str("node", "$selection")));
+        if (c == nullptr) {
+            return "{\"ok\":false,\"error\":\"node not found\",\"code\":-4}";
+        }
+        return "{\"ok\":true,\"id\":" + quote(c->id) + ",\"title\":" + quote(c->title) + ",\"color\":" + quote(c->color) +
+               ",\"font_size\":" + std::to_string(static_cast<int>(fontOf(*c))) + ",\"title_color\":" + quote(c->tcolor) +
+               ",\"title_font\":" + quote(c->tfamily) + ",\"title_bold\":" + (c->tbold ? "true" : "false") +
+               ",\"rich\":" + runsJson(bodyRuns(*c)) + "}";
+    }
     if (cmd == "set_title") {
         Card *c = card(resolve(j.str("node", "$selection")));
         if (c == nullptr) {
@@ -1670,6 +1681,9 @@ std::string CardCanvas::command(const Json &j, const CView &v, bool &changed)
             }
             if (j.get("color") != nullptr) {
                 c->color = j.str("color");
+            }
+            if (j.get("title") != nullptr) {
+                c->title = j.str("title");  // 就地编辑一次交回标题 + 正文 + 标题样式（一步撤销）
             }
             if (j.get("body") != nullptr) {
                 c->body = j.str("body");

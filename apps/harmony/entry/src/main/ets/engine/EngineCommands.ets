@@ -180,6 +180,7 @@ class SetCardCmd {
   cmd: string = 'set_card';
   node: string = '$selection';
   color?: string;
+  title?: string;
   body?: string;
   /** capsule | card | toggle */
   density?: string;
@@ -200,6 +201,19 @@ class SetCardCmd {
 
 class FontFamiliesCmd {
   cmd: string = 'font_families';
+}
+
+class GetCardCmd {
+  cmd: string = 'get_card';
+  node: string = '';
+}
+
+class FocusEditCmd {
+  cmd: string = 'focus';
+  node: string = '';
+  zoom: number = 1;
+  x: number = 0;
+  y: number = 0;
 }
 
 class LinkCardsCmd {
@@ -454,6 +468,37 @@ export class EngineCommands {
     const c: SetCardCmd = new SetCardCmd();
     c.node = node;
     c.rich = runs;
+    return JSON.stringify(c);
+  }
+
+  /** 就地编辑交回：标题 + 标题样式 + 正文一次发（一步撤销） */
+  static setCardText(node: string, title: string, size: number, color: string, font: string, bold: boolean,
+    runs: RichRun[]): string {
+    const c: SetCardCmd = new SetCardCmd();
+    c.node = node;
+    c.title = title;
+    c.font_size = size;
+    c.title_color = color;
+    c.title_font = font;
+    c.title_bold = bold;
+    c.rich = runs;
+    return JSON.stringify(c);
+  }
+
+  /** 取卡片的标题、标题样式、正文 → CardInfo */
+  static getCard(node: string): string {
+    const c: GetCardCmd = new GetCardCmd();
+    c.node = node;
+    return JSON.stringify(c);
+  }
+
+  /** 编辑前：画布缩放到 zoom，卡片左上角放到视图 (x, y) */
+  static focusEdit(node: string, zoom: number, x: number, y: number): string {
+    const c: FocusEditCmd = new FocusEditCmd();
+    c.node = node;
+    c.zoom = zoom;
+    c.x = x;
+    c.y = y;
     return JSON.stringify(c);
   }
 

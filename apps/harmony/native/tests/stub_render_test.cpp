@@ -647,6 +647,21 @@ int main(int argc, char **argv)
             const std::string saved = state(e);
             expect(saved.find("fk_test2") != std::string::npos, "富文本正文改了再改");
             expect(apply(e, R"({"cmd":"font_families"})").find("\"families\":[") != std::string::npos, "font_families 有回应");
+
+            // o. 就地编辑：标题 + 正文一次交回 = 一步撤销；编辑前把卡片放大到 100% 并挪到指定位置
+            apply(e, R"({"cmd":"set_card","node":"$selection","title":"合并标题","font_size":18,"rich":[{"t":"text","s":"一并交回"}]})");
+            expect(nodeByTitle(e, "合并标题").id == pa.id && state(e).find("\"body\":\"一并交回\"") != std::string::npos,
+                   "set_card 一次改标题和正文");
+            apply(e, R"({"cmd":"undo"})");
+            expect(nodeByTitle(e, "父甲").id == pa.id, "标题 + 正文一步撤销");
+            const std::string gc = apply(e, R"({"cmd":"get_card","node":"$selection"})");
+            expect(gc.find("\"title\":\"父甲\"") != std::string::npos && gc.find("\"rich\":[") != std::string::npos &&
+                       gc.find("\"font_size\":15") != std::string::npos,
+                   "get_card 返回标题、字号、正文");
+            apply(e, R"({"cmd":"focus","node":"$selection","zoom":1,"x":120,"y":96})");
+            const NodeInfo fz = nodeByTitle(e, "父甲");
+            expect(std::fabs(fz.x - 120) < 1 && std::fabs(fz.y - 96) < 1 && state(e).find("\"zoom\":1.0") != std::string::npos,
+                   "focus 带 zoom / x / y：100% 且卡片左上角到指定位置");
         }
         writePng(outDir + "/frame_cards.png", frame, W, H);
     }

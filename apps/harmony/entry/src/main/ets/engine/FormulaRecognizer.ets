@@ -94,7 +94,7 @@ export class FormulaRecognizer {
   }
 
   /** 笔画 → 白底黑线的图（只画笔迹外接矩形那一块，线宽 lineW vp），交给 recognize */
-  static strokesToPixelMap(strokes: PadPoint[][], lineW: number): image.PixelMap | undefined {
+  static strokesToPixelMap(strokes: PadPoint[][], lineW: number, margin: number = 0): image.PixelMap | undefined {
     let x0: number = Number.MAX_VALUE;
     let y0: number = Number.MAX_VALUE;
     let x1: number = -Number.MAX_VALUE;
@@ -110,7 +110,7 @@ export class FormulaRecognizer {
     if (x1 < x0) {
       return undefined;
     }
-    const m: number = lineW;
+    const m: number = Math.max(lineW, margin);
     const w: number = Math.ceil(x1 - x0 + 2 * m);
     const h: number = Math.ceil(y1 - y0 + 2 * m);
     const off: OffscreenCanvas = new OffscreenCanvas(w, h);
