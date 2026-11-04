@@ -5,6 +5,7 @@
  * 依据：KeyCode https://developer.huawei.com/consumer/cn/doc/harmonyos-references/js-apis-keycode
  */
 import { KeyCode } from '@kit.InputKit';
+import { RichRun } from './CanvasState';
 
 export const MOD_SHIFT: number = 1;
 export const MOD_CTRL: number = 2;
@@ -189,6 +190,22 @@ class SetCardCmd {
   formula_h?: number;
   /** 标题字号（逻辑像素，15 = 默认） */
   font_size?: number;
+  /** 正文富文本（文字样式段 + 行内公式）；引擎同时更新纯文字 body */
+  rich?: RichRun[];
+  /** 标题颜色 "#RRGGBB"（空串 = 默认）、字体族（空串 = 默认）、加粗 */
+  title_color?: string;
+  title_font?: string;
+  title_bold?: boolean;
+}
+
+class FontFamiliesCmd {
+  cmd: string = 'font_families';
+}
+
+class LinkCardsCmd {
+  cmd: string = 'link_cards';
+  from: string = '';
+  to: string = '';
 }
 
 class SetLinkCmd {
@@ -422,6 +439,37 @@ export class EngineCommands {
     c.formula_w = Math.round(w * 100) / 100;
     c.formula_h = Math.round(h * 100) / 100;
     return JSON.stringify(c);
+  }
+
+  /** 工具栏“连线”：from 连到 to（默认层级线，成环 / 已有上游时引擎自动改关系线） */
+  static linkCards(from: string, to: string): string {
+    const c: LinkCardsCmd = new LinkCardsCmd();
+    c.from = from;
+    c.to = to;
+    return JSON.stringify(c);
+  }
+
+  /** 卡片正文富文本：行内公式的图先用 setImage(key) 交给引擎（不交也行，引擎会在 images_needed 里要） */
+  static setCardRich(node: string, runs: RichRun[]): string {
+    const c: SetCardCmd = new SetCardCmd();
+    c.node = node;
+    c.rich = runs;
+    return JSON.stringify(c);
+  }
+
+  /** 卡片标题样式：只发要改的项 */
+  static setCardTitleStyle(node: string, color?: string, font?: string, bold?: boolean): string {
+    const c: SetCardCmd = new SetCardCmd();
+    c.node = node;
+    c.title_color = color;
+    c.title_font = font;
+    c.title_bold = bold;
+    return JSON.stringify(c);
+  }
+
+  /** 系统字体配置里的字体族名 → {"ok":true,"families":[...]} */
+  static fontFamilies(): string {
+    return JSON.stringify(new FontFamiliesCmd());
   }
 
   static setCardFontSize(node: string, size: number): string {

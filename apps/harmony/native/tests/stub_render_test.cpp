@@ -391,17 +391,29 @@ int main(int argc, char **argv)
             motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
         }
 
-        // c. 画面底部空白处新建 P → 子卡片 Q，再新建 R；从 R 的连接点拉到 Q（已有上游）：自动降为关系线 + Toast
+        // c. 画面底部空白处新建 P → 子卡片 Q，再新建 R；从 R 的右边缘拖：只是移动 R，不再引出线（四边连接点已不能拖）；
+        //    工具栏“连线”（link_cards）把 R 连到 Q（已有上游）：自动降为关系线 + Toast
         apply(e, R"({"cmd":"add_card","x":40,"y":440,"title":"P"})");
         apply(e, R"({"cmd":"add_child","parent":"$selection","title":"Q"})");
         apply(e, R"({"cmd":"add_card","x":40,"y":380,"title":"R"})");
         motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
         NodeInfo rr = nodeByTitle(e, "R"), q = nodeByTitle(e, "Q");
         const double links1 = stateNum(e, "link_count");
-        dragLine(e, "finger", rr.x + rr.w, rr.y + rr.h / 2, q.x + q.w / 2, q.y + q.h / 2, 12);
+        dragLine(e, "finger", rr.x + rr.w - 2, rr.y + rr.h / 2, rr.x + rr.w + 40, rr.y + rr.h / 2 + 30, 8);
+        const NodeInfo rr2 = nodeByTitle(e, "R");
+        expect(stateNum(e, "link_count") == links1 && std::fabs(rr2.x - rr.x) > 20, "按住卡片右边缘拖 = 移动卡片，不引出线");
+        {
+            char lc[160];
+            std::snprintf(lc, sizeof(lc), R"({"cmd":"link_cards","from":"%s","to":"%s"})", rr.id.c_str(), q.id.c_str());
+            apply(e, lc);
+        }
         expect(state(e).find("已有上游，已改为关系线") != std::string::npos, "第二条层级线进来自动变关系线（Toast）");
-        expect(stateNum(e, "link_count") == links1 + 1, "关系线已建立");
-        apply(e, R"({"cmd":"delete_node","node":"$selection"})");
+        expect(stateNum(e, "link_count") == links1 + 1, "工具栏连线：关系线已建立");
+        {
+            char dn[120];
+            std::snprintf(dn, sizeof(dn), R"({"cmd":"delete_node","node":"%s"})", rr.id.c_str());
+            apply(e, dn);
+        }
 
         // d. 点连线 = 选中连线，切换层级 / 关系，再删除
         motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
@@ -601,6 +613,40 @@ int main(int argc, char **argv)
             expect(f1.h > f0.h + 10 && state(e).find("\"font_size\":28") != std::string::npos, "字号 28：卡片变高、选中信息带字号");
             apply(e, R"({"cmd":"set_card","node":"$selection","font_size":15})");
             expect(std::fabs(nodeByTitle(e, "父甲").h - f0.h) < 1, "字号改回 15 = 恢复默认");
+
+            // n. 正文富文本：文字和行内公式混排，文字可设字号 / 颜色 / 字体 / 粗斜体；标题颜色 / 字体 / 加粗
+            apply(e, R"({"cmd":"set_card","node":"$selection","rich":[{"t":"text","s":"速度 "},)"
+                     R"({"t":"math","tex":"v=\\frac{s}{t}","key":"fk_test1","w":60,"h":40},)"
+                     R"({"t":"text","s":" 很重要","size":20,"color":"#E5484D","bold":true,"font":"Noto Serif CJK SC"}]})");
+            motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+            const NodeInfo r1 = nodeByTitle(e, "父甲");
+            const std::string st = state(e);
+            expect(r1.h > f0.h + 30, "正文里有行内公式：卡片按公式和大字号变高");
+            expect(st.find("\"t\":\"math\",\"tex\":\"v=\\\\frac{s}{t}\"") != std::string::npos &&
+                       st.find("\"color\":\"#E5484D\"") != std::string::npos && st.find("\"bold\":true") != std::string::npos,
+                   "选中信息带富文本段（公式、颜色、加粗）");
+            expect(st.find("\"body\":\"速度 $v=\\\\frac{s}{t}$ 很重要\"") != std::string::npos, "纯文字正文里公式写成 $LaTeX$");
+            expect(st.find("\"key\":\"fk_test1\",\"tex\"") != std::string::npos, "行内公式的图进 images_needed");
+            const std::string rgba(64, '\x80');
+            motu_engine_set_image(e, "fk_test1", reinterpret_cast<const uint8_t *>(rgba.data()), rgba.size(), 4, 4);
+            expect(state(e).find("\"key\":\"fk_test1\",\"tex\"") == std::string::npos, "交图后不再要");
+            apply(e, R"({"cmd":"set_card","node":"$selection","title_color":"#2F80ED","title_font":"Noto Sans CJK SC","title_bold":true})");
+            expect(state(e).find("\"title_color\":\"#2F80ED\",\"title_font\":\"Noto Sans CJK SC\",\"title_bold\":true") !=
+                       std::string::npos,
+                   "标题颜色 / 字体 / 加粗");
+            // 只剩一段默认样式的文字 = 存成纯文字
+            apply(e, R"({"cmd":"set_card","node":"$selection","rich":[{"t":"text","s":"普通内容"}]})");
+            expect(state(e).find("\"rich\":[{\"t\":\"text\",\"s\":\"普通内容\"}]") != std::string::npos &&
+                       state(e).find("\"body\":\"普通内容\"") != std::string::npos,
+                   "一段默认样式 = 纯文字正文");
+            apply(e, R"({"cmd":"set_card","node":"$selection","rich":[{"t":"text","s":"甲","italic":true},{"t":"text","s":"乙","italic":true},{"t":"text","s":"丙"}]})");
+            expect(state(e).find("[{\"t\":\"text\",\"s\":\"甲乙\",\"italic\":true},{\"t\":\"text\",\"s\":\"丙\"}]") !=
+                       std::string::npos,
+                   "相邻同样式的段合并");
+            apply(e, R"({"cmd":"set_card","node":"$selection","rich":[{"t":"text","s":"长"},{"t":"math","tex":"x^2","key":"fk_test2","w":30,"h":20}]})");
+            const std::string saved = state(e);
+            expect(saved.find("fk_test2") != std::string::npos, "富文本正文改了再改");
+            expect(apply(e, R"({"cmd":"font_families"})").find("\"families\":[") != std::string::npos, "font_families 有回应");
         }
         writePng(outDir + "/frame_cards.png", frame, W, H);
     }
@@ -612,10 +658,13 @@ int main(int argc, char **argv)
         motu_engine_open_map_note(e2, note.c_str());
         apply(e2, R"({"cmd":"add_child","parent":"$root","title":"甲"})");
         apply(e2, R"({"cmd":"add_child","parent":"$root","title":"乙"})");
+        apply(e2, R"({"cmd":"set_card","node":"$selection","title_color":"#E5484D","rich":[{"t":"text","s":"混排 "},)"
+                  R"({"t":"math","tex":"a^2","key":"fk_save","w":20,"h":16},{"t":"text","s":"后","size":18}]})");
         motu_engine_free(e2);
         MotuEngine *e3 = motu_engine_new(assets.empty() ? nullptr : assets.c_str());
         motu_engine_open_map_note(e3, note.c_str());
         expect(stateNum(e3, "card_count") == 3 && stateNum(e3, "link_count") == 2, "存盘后读回：3 张卡片 2 条线");
+        expect(state(e3).find("\"key\":\"fk_save\",\"tex\":\"a^2\"") != std::string::npos, "读回后正文行内公式要图");
         motu_engine_free(e3);
         const std::string legacy = outDir + "/legacy_note";
 #ifdef _WIN32

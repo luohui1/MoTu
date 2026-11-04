@@ -3,6 +3,28 @@
  * ArkTS 不允许无类型对象字面量，JSON.parse 的结果按这些类取字段。
  */
 
+/** 卡片正文富文本的一段（字段见 card_canvas.cpp runsJson）：带样式的文字，或一条行内公式 */
+export class RichRun {
+  /** text | math */
+  t: string = 'text';
+  /** 文字 */
+  s?: string;
+  /** 公式 LaTeX、图键、15 号字下的显示尺寸（逻辑像素） */
+  tex?: string;
+  key?: string;
+  w?: number;
+  h?: number;
+  /** 字号（逻辑像素），没有 = 正文默认 13 */
+  size?: number;
+  /** "#RRGGBB"，没有 = 主题文字色 */
+  color?: string;
+  /** 字体族，没有 = 系统默认 */
+  font?: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+}
+
 /** 当前选中 */
 export class SelInfo {
   /** none | card | cards | link | frame */
@@ -24,6 +46,12 @@ export class SelInfo {
   formula: string = '';
   /** 卡片标题字号（默认 15） */
   font_size: number = 15;
+  /** 卡片正文（富文本段；纯文字正文为一段） */
+  rich: RichRun[] = [];
+  /** 标题颜色 "#RRGGBB"（空 = 默认）、字体族（空 = 默认）、加粗 */
+  title_color: string = '';
+  title_font: string = '';
+  title_bold: boolean = false;
 }
 
 /** 还没拿到图的公式：外壳渲染后 setImage */

@@ -170,6 +170,14 @@ void bindCanvas(MotuEngine *e)
 {
     e->canvas.d = &e->m.doc;
     e->canvas.beforeChange = [e]() { snapshot(e); };
+    // 正文富文本：鸿蒙上系统排版（文字样式段 + 公式占位），其他平台返回 false 走近似排版
+    e->canvas.richText = [](const std::vector<motu::Run> &runs, float defSize, Rgba defColor, float scale, float maxW,
+                            motu::Raster *paint, float x, float y, motu::RichLayout &out) {
+        const uint32_t pw = paint != nullptr ? static_cast<uint32_t>(paint->width()) : 0;
+        const uint32_t ph = paint != nullptr ? static_cast<uint32_t>(paint->height()) : 0;
+        return motu::stubRichText(paint != nullptr ? paint->data() : nullptr, pw, ph, runs, defSize, defColor, scale, maxW,
+                                  x, y, out);
+    };
 }
 
 void resetMap(MotuEngine *e, const std::string &title)
@@ -673,7 +681,6 @@ std::string onPointer(MotuEngine *e, const Json &j)
         e->downMs = tMs;
         e->erasedThisDrag = false;
         const bool penLike = device == "pen" || device == "mouse";
-        int side = 0;
         MiniMap mm;
         if (isMap && miniMap(e, mm) && x >= mm.x && y >= mm.y && x <= mm.x + mm.w && y <= mm.y + mm.h) {
             e->drag = MotuEngine::Drag::Mini;  // 缩略图：点按 / 拖动定位
@@ -697,10 +704,9 @@ std::string onPointer(MotuEngine *e, const Json &j)
                 e->drag = MotuEngine::Drag::Lasso;
             }
         } else if (isMap && penLike && e->tool == "pen" &&
-                   (!e->canvas.hitPort(cx, cy, e->zoom, side).empty() || e->canvas.hitMoveHandle(cx, cy, e->zoom) ||
-                    e->canvas.hitResize(cx, cy, e->zoom)) &&
+                   (e->canvas.hitMoveHandle(cx, cy, e->zoom) || e->canvas.hitResize(cx, cy, e->zoom)) &&
                    e->canvas.down(cx, cy, device, e->tool, tMs, e->zoom)) {
-            e->drag = MotuEngine::Drag::Canvas;  // 笔落在连接点上拉线、移动把手上移动卡片、四角把手上改大小，不写字
+            e->drag = MotuEngine::Drag::Canvas;  // 笔落在移动把手上移动卡片、四角把手上改大小，不写字（连接点已不能拖）
         } else if (penLike && e->tool == "pen") {
             inkBegin(e);
             inkAdd(e, x, y, pressure);
@@ -1043,6 +1049,10 @@ std::string applyOne(MotuEngine *e, const Json &j)
         ++e->rev;
         return ok();
     }
+    if (cmd == "font_families") {
+        // 系统字体配置里的字体族（外壳据此决定字体菜单里哪些可选）
+        return "{\"ok\":true,\"families\":" + motu::stubFontFamiliesJson() + "}";
+    }
     if (cmd == "set_minimap") {
         e->minimap = j.boolean("on", !e->minimap);
         ++e->rev;
@@ -1374,8 +1384,9 @@ void renderScene(MotuEngine *e, uint8_t *buf, uint32_t width, uint32_t height, f
         }
     }
     if (isMap) {
-        const motu::TextFn text = [&](const std::string &s, float x, float yc, float fs, Rgba c, bool bold) {
-            return motu::stubDrawText(buf, width, height, s, x, yc, fs, c, bold);
+        const motu::TextFn text = [&](const std::string &s, float x, float yc, float fs, Rgba c, bool bold,
+                                      const std::string &family) {
+            return motu::stubDrawText(buf, width, height, s, x, yc, fs, c, bold, family);
         };
         e->canvas.render(r, viewOf(e, scale), cardTheme(e), text, layer);
     }

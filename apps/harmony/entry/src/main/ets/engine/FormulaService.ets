@@ -12,7 +12,7 @@
 import { webview } from '@kit.ArkWeb';
 import { image } from '@kit.ImageKit';
 import { util } from '@kit.ArkTS';
-import { fileIo as fs } from '@kit.CoreFileKit';
+import { fileIo as fs, fileUri } from '@kit.CoreFileKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { Log } from '../common/Log';
 
@@ -280,6 +280,39 @@ export class FormulaService {
       fs.closeSync(g);
     } catch (e) {
       Log.w(`写公式缓存 ${r.key} 失败 ${JSON.stringify(e)}`);
+    }
+  }
+
+  /**
+   * 已渲染公式的 PNG（cacheDir/formula/<key>.png）的文件 URI，给 RichEditor 的行内图片段用；
+   * 文件不在（缓存被系统清掉）时先 render 一次再取。
+   */
+  static async ensureFile(tex: string): Promise<FormulaImage | undefined> {
+    const r: FormulaImage = await FormulaService.render(tex);
+    if (!r.ok || FormulaService.dir.length === 0) {
+      return undefined;
+    }
+    const path: string = `${FormulaService.dir}/${r.key}.png`;
+    try {
+      if (!fs.accessSync(path)) {
+        FormulaService.saveDisk(r);
+      }
+    } catch (e) {
+      Log.w(`公式缓存检查失败 ${JSON.stringify(e)}`);
+    }
+    return r;
+  }
+
+  /** key → 文件 URI（file://<包名>/data/storage/...，系统图片组件认的沙箱 URI） */
+  static fileUriOf(key: string): string {
+    if (FormulaService.dir.length === 0) {
+      return '';
+    }
+    try {
+      return fileUri.getUriFromPath(`${FormulaService.dir}/${key}.png`);
+    } catch (e) {
+      Log.w(`公式图 URI 失败 ${JSON.stringify(e)}`);
+      return '';
     }
   }
 

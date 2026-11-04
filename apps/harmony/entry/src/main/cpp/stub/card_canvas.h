@@ -8,24 +8,30 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "common/mini_json.h"
 #include "stub/raster.h"
+#include "stub/rich_run.h"
 
 namespace motu {
 
 struct Card {
     std::string id;
     std::string title;
-    std::string body;       // 正文第一块（摘要文字）；“卡片”密度下显示一行
+    std::string body;       // 正文纯文字（行内公式写成 $LaTeX$）；大纲 / 导出 / 搜索用；没有 rich 时按它显示
+    std::vector<Run> rich;  // 正文富文本（文字样式段 + 行内公式）；空 = 用 body 的纯文字
     std::string color;      // 语义色名（主题 branchColors 的键）
     std::string frame;      // 所属容器
     float x = 0, y = 0;     // 左上角（内容坐标）
     float w = 0;            // 0 = 按标题自动（120–360）
     float h = 0;            // 0 = 按内容自动；拖四角把手拉高后为卡片高度（给卡片里手写留地方，不低于内容）
     float font = 0;         // 标题字号（逻辑像素）；0 = 默认 15
+    std::string tcolor;     // 标题颜色 "#RRGGBB"；空 = 主题文字色
+    std::string tfamily;    // 标题字体族；空 = 系统默认
+    bool tbold = false;     // 标题加粗
     int density = 1;        // 0 胶囊（只标题）| 1 卡片（标题 + 第一块内容）
     bool collapsed = false; // 折叠层级下游
     // 公式（文档/04 3.1：外壳用 MathJax 渲染成图，经 motu_engine_set_image 按 fkey 交给引擎）
@@ -81,7 +87,14 @@ struct CardTheme {
 };
 
 /** 系统字体画单行文字（鸿蒙上 Native Drawing Typography）；返回 false 时由画布画文字条兜底 */
-using TextFn = std::function<bool(const std::string &text, float x, float yCenter, float fontPx, Rgba color, bool bold)>;
+using TextFn = std::function<bool(const std::string &text, float x, float yCenter, float fontPx, Rgba color, bool bold,
+                                  const std::string &family)>;
+/**
+ * 系统排版一段富文本（鸿蒙上 Native Drawing Typography + 公式占位）：字号 / 公式尺寸 / maxW 乘 scale；
+ * paint 为空只量不画；返回 false 时画布用近似排版兜底（Windows 本地测试）
+ */
+using RichFn = std::function<bool(const std::vector<Run> &runs, float defSize, Rgba defColor, float scale, float maxW,
+                                  Raster *paint, float x, float y, RichLayout &out)>;
 
 class CardCanvas {
 public:
@@ -101,6 +114,8 @@ public:
     bool withDownstream = false;     // 拖卡片时层级下游跟随（“连带下游”开关）
     /** 修改文档前回调（引擎在这里打撤销快照） */
     std::function<void()> beforeChange;
+    /** 正文富文本排版（引擎创建时设好；没设 / 返回 false 用近似排版） */
+    RichFn richText;
     /** 公式图：fkey → 图 */
     std::map<std::string, CardImage> images;
     /** 外壳交来一张图（预乘 RGBA，转成 BGRA 存） */
@@ -110,6 +125,13 @@ public:
     std::map<std::string, CRect> rects;  // 可见卡片的内容矩形
     std::map<std::string, float> autoH;  // 卡片按内容的高度（拉高度时的下限）
     std::map<std::string, std::vector<std::string>> lines;  // 卡片标题折行
+    std::map<std::string, RichLayout> bodyLay;               // 卡片正文排版（内容坐标，相对正文左上）
+    /** 卡片正文要显示的段：有 rich 用 rich，否则 body 纯文字当一段 */
+    static std::vector<Run> bodyRuns(const Card &c);
+    /** 富文本 → 纯文字（公式写成 $LaTeX$） */
+    static std::string plainOf(const std::vector<Run> &runs);
+    static std::string runsJson(const std::vector<Run> &runs);
+    static std::vector<Run> runsFromJson(const Json *arr);
 
     void relayout();
     Card *card(const std::string &id);
@@ -220,6 +242,14 @@ private:
     void autoPorts(const CRect &a, const CRect &b, int &sa, int &sb, bool tree = false) const;
     void curve(const CRect &a, int sa, const CRect &b, int sb, float p[8]) const;
     void assignFrame(const std::string &cardId);
+    /** 正文排版（内容坐标，scale 1），按内容签名缓存 */
+    RichLayout layoutBody(const Card &c, float maxW);
+    struct BodyCache {
+        size_t sig = 0;
+        RichLayout lay;
+    };
+    std::map<std::string, BodyCache> bodyCache_;
+    std::set<std::string> bodyUsed_;  // 本次 relayout 用到的缓存项（其余清掉）
 };
 
 }  // namespace motu

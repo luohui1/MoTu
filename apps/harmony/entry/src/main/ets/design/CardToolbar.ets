@@ -1,7 +1,7 @@
 /*
  * 导图卡片工具栏：与手写工具栏（InkToolbar）同一形式——底部居中白色圆角浮层，两行。
  *   上一行常用：撤销 / 重做 · 新卡片 / 下游 / 同级 / 容器 · 整理 / 适应全图；
- *   下一行随选中变化：卡片（颜色 · 密度 · 内容 · 标题 · 字号 · 公式 · 折叠 · 复制 · 删除）、多选（对齐 / 等距 / 等宽 · 删除）、
+ *   下一行随选中变化：卡片（颜色 · 密度 · 内容 · 标题 · 文字（标题字号 / 颜色 / 字体 / 加粗） · 公式 · 连线 · 折叠 · 复制 · 删除）、多选（对齐 / 等距 / 等宽 · 删除）、
  *   连线（层级 / 关系 · 无箭头 / 单向 / 双向 · 标签 · 删除）、容器（颜色 · 重命名 · 解散 · 删除）、
  *   没选中（网格吸附 · 带下游 · 操作提示）。
  * 取代原来浮在卡片上方的气泡（用户反馈：要一个工具栏做精细控制）。
@@ -9,7 +9,8 @@
  */
 import { SelInfo } from '../engine/CanvasState';
 import { EngineCommands } from '../engine/EngineCommands';
-import { Colors } from './Tokens';
+import { Colors, Radius } from './Tokens';
+import { ColorChoice, DEFAULT_FAMILY, FontChoice, TEXT_COLORS, TextStyles } from '../engine/TextStyles';
 
 class CardColor {
   name: string;
@@ -102,6 +103,29 @@ struct ToolBtn {
   }
 }
 
+/** “文字”面板里的一个选项块 */
+@Component
+struct StyleChip {
+  @Prop text: string = '';
+  @Prop active: boolean = false;
+  @Prop fontFamily: string = '';
+  @Prop bold: boolean = false;
+  onTap: () => void = () => {
+  };
+
+  build() {
+    Text(this.text)
+      .fontSize(14)
+      .fontFamily(this.fontFamily.length > 0 ? this.fontFamily : DEFAULT_FAMILY)
+      .fontWeight(this.bold ? FontWeight.Bold : FontWeight.Normal)
+      .fontColor(this.active ? Colors.accent : Colors.textPrimary)
+      .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+      .borderRadius(Radius.pill)
+      .backgroundColor(this.active ? Colors.accentSoft : Colors.glassFill)
+      .onClick(() => this.onTap())
+  }
+}
+
 @Component
 export struct CardToolbar {
   @Prop sel: SelInfo = new SelInfo();
@@ -128,23 +152,69 @@ export struct CardToolbar {
   /** 打开公式编辑面板（文档/04 3.2） */
   onFormula: () => void = () => {
   };
+  /** 连线：点一下进入“选目标卡片”，再点一下取消 */
+  @Prop linking: boolean = false;
+  onLink: () => void = () => {
+  };
   onFit: () => void = () => {
   };
-  /** 字号菜单（bindMenu 受控显示，API 12） */
-  @State private fontMenu: boolean = false;
+  /** 打开“文字”面板前（外层借机读系统字体表） */
+  onTextStyle: () => void = () => {
+  };
+  /** 标题“文字”面板（字号 / 颜色 / 字体 / 加粗；bindPopup 受控显示） */
+  @State private textPop: boolean = false;
 
-  private fontItems(): Array<MenuElement> {
-    const out: Array<MenuElement> = [];
-    FONT_SIZES.forEach((f: FontSize) => {
-      out.push({
-        value: (this.sel.font_size === f.size ? '✓ ' : '') + `${f.label}  ${f.size}`,
-        action: () => {
-          this.fontMenu = false;
-          this.send(EngineCommands.setCardFontSize(this.sel.id, f.size));
-        }
-      });
-    });
-    return out;
+  /** 标题“文字”面板：改了立刻生效，面板不关，可以连着调 */
+  @Builder
+  titleTextPanel() {
+    Column({ space: 10 }) {
+      Text('标题文字')
+        .fontSize(13)
+        .fontColor(Colors.textSecondary)
+      Row({ space: 6 }) {
+        ForEach(FONT_SIZES, (f: FontSize) => {
+          StyleChip({
+            text: f.label, active: this.sel.font_size === f.size,
+            onTap: () => this.send(EngineCommands.setCardFontSize(this.sel.id, f.size))
+          })
+        }, (f: FontSize) => f.label)
+      }
+      Row({ space: 4 }) {
+        ForEach(TEXT_COLORS, (c: ColorChoice) => {
+          Stack() {
+            Circle()
+              .width(26)
+              .height(26)
+              .fill(c.hex.length > 0 ? c.hex : Colors.textPrimary)
+            if (this.sel.title_color === c.hex) {
+              SymbolGlyph($r('sys.symbol.checkmark'))
+                .fontSize(15)
+                .fontColor([Color.White])
+            }
+          }
+          .padding(3)
+          .accessibilityText(`标题颜色 ${c.label}`)
+          .onClick(() => this.send(EngineCommands.setCardTitleStyle(this.sel.id, c.hex)))
+        }, (c: ColorChoice) => c.label)
+      }
+      Row({ space: 6 }) {
+        ForEach(TextStyles.fonts(), (f: FontChoice) => {
+          StyleChip({
+            text: f.label, active: this.sel.title_font === f.family, fontFamily: f.family,
+            onTap: () => this.send(EngineCommands.setCardTitleStyle(this.sel.id, undefined, f.family))
+          })
+        }, (f: FontChoice) => f.label)
+        StyleChip({
+          text: '加粗', active: this.sel.title_bold, bold: true,
+          onTap: () => this.send(EngineCommands.setCardTitleStyle(this.sel.id, undefined, undefined, !this.sel.title_bold))
+        })
+      }
+      Text('正文的样式在“内容”里改：选中文字后用格式栏')
+        .fontSize(11)
+        .fontColor(Colors.textTertiary)
+    }
+    .alignItems(HorizontalAlign.Start)
+    .padding(14)
   }
 
   @Builder
@@ -188,20 +258,31 @@ export struct CardToolbar {
     ToolBtn({ icon: $r('sys.symbol.square_and_pencil'), label: '标题', onTap: () => this.onEdit() })
     Column() {
       ToolBtn({
-        icon: $r('sys.symbol.textformat_size_square'), label: '字号', active: this.sel.font_size !== 15,
+        icon: $r('sys.symbol.textformat_size_square'), label: '文字',
+        active: this.sel.font_size !== 15 || this.sel.title_color.length > 0 || this.sel.title_font.length > 0 ||
+          this.sel.title_bold,
         onTap: () => {
-          this.fontMenu = true;
+          this.onTextStyle();
+          this.textPop = true;
         }
       })
     }
-    .bindMenu(this.fontMenu, this.fontItems(), {
-      onDisappear: () => {
-        this.fontMenu = false;
+    .bindPopup(this.textPop, {
+      builder: this.titleTextPanel(),
+      placement: Placement.Top,
+      onStateChange: (e) => {
+        if (!e.isVisible) {
+          this.textPop = false;
+        }
       }
     })
     ToolBtn({
       icon: $r('sys.symbol.square_root'), label: '公式', active: (this.sel.formula ?? '').length > 0,
       onTap: () => this.onFormula()
+    })
+    ToolBtn({
+      icon: $r('sys.symbol.line_diagonal_arrow'), label: this.linking ? '点目标' : '连线', active: this.linking,
+      onTap: () => this.onLink()
     })
     if (this.sel.has_children) {
       ToolBtn({

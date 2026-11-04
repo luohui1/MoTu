@@ -597,7 +597,7 @@ bool NativeView::nearPortCached(float x, float y)
     float wx = 0, wy = 0;
     liveVp_.toContent(x * scale_, y * scale_, wx, wy);
     const float z = std::max(liveVp_.zoom, 0.01f);
-    // 与引擎同一阈值：连接点视图 14 逻辑像素，移动把手 20
+    // 与引擎同一阈值：四角把手视图 14 逻辑像素（state.ports 只剩四角，四边连接点已不能拖），移动把手 20
     if (hasHandle_ && std::hypot(wx - handleX_, wy - handleY_) <= 20 / z) {
         return true;
     }

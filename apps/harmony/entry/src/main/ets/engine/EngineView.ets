@@ -16,9 +16,11 @@ import { Colors, Motion, Radius } from '../design/Tokens';
 import { InkToolbar } from '../design/InkToolbar';
 import { MapTool, MapToolbar } from '../design/MapToolbar';
 import { CardToolbar } from '../design/CardToolbar';
-import { CanvasState, NeededImage, NodeRectInfo, SelInfo } from './CanvasState';
+import { CanvasState, NeededImage, NodeRectInfo, RichRun, SelInfo } from './CanvasState';
 import { FormulaImage, FormulaPixels, FormulaService } from './FormulaService';
 import { FormulaEditor } from './FormulaEditor';
+import { RichBodyEditor, RichBodySession } from './RichBodyEditor';
+import { TextStyles } from './TextStyles';
 import { TOOL_HAND, TOOL_SELECT } from '../design/PenDock';
 import { Log } from '../common/Log';
 import { EngineSink } from './EngineSink';
@@ -112,10 +114,14 @@ export struct EngineView {
   /** 笔工具下选中了卡片又接着在空白处写：卡片工具栏先让给手写，选中变了再出来 */
   @State private cardBarDismissed: boolean = false;
   @State private canvasW: number = 800;
-  // 卡片内容（正文）面板
+  // 卡片内容（正文）面板：RichEditor 富文本，文字和行内公式混排
   @State private bodySheet: boolean = false;
-  @State private bodyText: string = '';
+  @State private bodyInit: RichRun[] = [];
+  private bodySession: RichBodySession = new RichBodySession();
   private bodyNode: string = '';
+  private fontsAsked: boolean = false;
+  /** 工具栏“连线”：起点卡片 id；非空时下一次点中的另一张卡片就是终点（四边连接点已不能拖着拉线） */
+  @State private linkFrom: string = '';
   // 卡片公式面板（文档/04 3.2）
   @State private formulaSheet: boolean = false;
   @State private formulaInit: string = '';
@@ -153,6 +159,8 @@ export struct EngineView {
   onNoteChanged(): void {
     // 同一个 EngineView 切到另一篇笔记：换引擎实例，XComponent / GPU 渲染线程复用
     this.editing = false;
+    // 内容面板开着就先把内容交给原来的笔记（面板关掉时 onWillDisappear 已没有可交的）
+    this.commitBody();
     this.bodySheet = false;
     this.lastEditRev = 0;
     this.lastToastRev = 0;
@@ -492,11 +500,22 @@ export struct EngineView {
     }
     const s: SelInfo = st.sel !== undefined ? st.sel : new SelInfo();
     const key: string = `${s.kind}|${s.id}|${s.count}|${s.color}|${s.density}|${s.collapsed}|${s.has_children}|` +
-      `${s.link_kind}|${s.arrow}|${s.label}|${s.frame_title}|${s.body}|${s.formula}|${s.font_size}`;
+      `${s.link_kind}|${s.arrow}|${s.label}|${s.frame_title}|${s.body}|${s.formula}|${s.font_size}|` +
+      `${s.title_color}|${s.title_font}|${s.title_bold}|${JSON.stringify(s.rich ?? [])}`;
     // 只有内容变了才换 @State（拖动时每帧都来 state，不必每帧刷新工具栏）
     if (key !== this.selKey) {
       if (s.kind !== this.sel.kind || s.id !== this.sel.id) {
         this.cardBarDismissed = false;
+        // “连线”选目标：点中另一张卡片就连上；点空白 / 连线 / 容器就取消
+        if (this.linkFrom.length > 0) {
+          const from: string = this.linkFrom;
+          this.linkFrom = '';
+          if (s.kind === 'card' && s.id !== from) {
+            this.send(EngineCommands.linkCards(from, s.id));
+          } else if (s.kind !== 'card') {
+            this.actions?.showToast('已取消连线');
+          }
+        }
       }
       this.selKey = key;
       this.sel = s;
@@ -528,6 +547,21 @@ export struct EngineView {
     if (px !== undefined && this.handle !== 0) {
       nativeEngine.setImage(this.handle, r.key, px.buf, px.w, px.h);
     }
+  }
+
+  // ---------------- 连线（工具栏按钮） ----------------
+
+  private toggleLink(): void {
+    if (this.linkFrom.length > 0) {
+      this.linkFrom = '';
+      this.actions?.showToast('已取消连线');
+      return;
+    }
+    if (this.sel.kind !== 'card') {
+      return;
+    }
+    this.linkFrom = this.sel.id;
+    this.actions?.showToast('点要连到的那张卡片');
   }
 
   // ---------------- 卡片公式 ----------------
@@ -605,32 +639,53 @@ export struct EngineView {
 
   // ---------------- 卡片内容（正文）面板 ----------------
 
+  /** 字体菜单只列系统里真有的字体（引擎读系统字体配置） */
+  private askFonts(): void {
+    if (!this.fontsAsked && this.handle !== 0) {
+      this.fontsAsked = true;
+      TextStyles.setFamilies(this.send(EngineCommands.fontFamilies()));
+    }
+  }
+
   private openBody(): void {
+    if (this.sel.kind !== 'card') {
+      return;
+    }
+    this.askFonts();
     this.bodyNode = this.sel.id;
-    this.bodyText = this.sel.body;
+    this.bodyInit = this.sel.rich ?? [];
+    this.bodySession = new RichBodySession();
     this.bodySheet = true;
   }
 
+  /** 面板将要关闭：读回编辑器里的段交给引擎（没变不发，免得多一步撤销） */
   private commitBody(): void {
-    this.bodySheet = false;
-    if (this.bodyNode.length > 0) {
-      this.send(EngineCommands.setCardBody(this.bodyNode, this.bodyText.trim()));
-      this.bodyNode = '';
+    const node: string = this.bodyNode;
+    this.bodyNode = '';
+    if (node.length === 0 || !this.bodySession.loaded) {
+      return;
+    }
+    try {
+      const runs: RichRun[] = this.bodySession.collect();
+      if (JSON.stringify(runs) !== this.bodySession.initialJson) {
+        this.send(EngineCommands.setCardRich(node, runs));
+      }
+    } catch (e) {
+      Log.e(`读回卡片内容失败 ${JSON.stringify(e)}`);
     }
   }
 
   @Builder
   bodySheetContent() {
-    Column() {
-      TextArea({ text: this.bodyText, placeholder: '写在卡片标题下面的内容' })
-        .width('100%')
-        .height(220)
-        .fontSize(15)
-        .onChange((v: string) => {
-          this.bodyText = v;
-        })
-    }
-    .padding({ left: 16, right: 16, top: 8, bottom: 16 })
+    RichBodyEditor({
+      session: this.bodySession,
+      initial: this.bodyInit,
+      contentHeight: this.formulaSheetHeight() - 72,  // 减去面板标题栏
+      assetsRoot: this.actions === undefined ? '' : this.actions.assetsRoot(),
+      onDone: () => {
+        this.bodySheet = false;
+      }
+    })
   }
 
   /**
@@ -669,6 +724,9 @@ export struct EngineView {
       onEdit: () => this.editSelection(),
       onBody: () => this.openBody(),
       onFormula: () => this.openFormula(),
+      onTextStyle: () => this.askFonts(),
+      linking: this.linkFrom.length > 0,
+      onLink: () => this.toggleLink(),
       onFit: () => {
         this.send(EngineCommands.fit(0, 0));
       }
@@ -844,9 +902,12 @@ export struct EngineView {
     .layoutWeight(1)
     .backgroundColor(Colors.bgMap)
     .bindSheet(this.bodySheet, this.bodySheetContent(), {
-      height: SheetSize.MEDIUM,
+      height: this.formulaSheetHeight(),
       title: { title: '卡片内容' },
-      onDisappear: () => this.commitBody()
+      onWillDisappear: () => this.commitBody(),
+      onDisappear: () => {
+        this.bodySheet = false;
+      }
     })
   }
 

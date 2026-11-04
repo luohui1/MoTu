@@ -123,6 +123,7 @@ public:
 
     int width() const { return w_; }
     int height() const { return h_; }
+    uint8_t *data() const { return px_; }
 
     void clear(Rgba c)
     {
