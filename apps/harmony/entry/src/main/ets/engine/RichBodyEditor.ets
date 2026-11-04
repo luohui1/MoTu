@@ -551,14 +551,20 @@ export struct RichBodyEditor {
       })
       .onSelectionChange((r: RichEditorRange) => {
         const s: RichBodySession = this.session;
-        s.selStart = r.start ?? 0;
-        s.selEnd = r.end ?? s.selStart;
-        if (s.selEnd < s.selStart) {
-          const t: number = s.selStart;
-          s.selStart = s.selEnd;
-          s.selEnd = t;
+        let a: number = r.start ?? 0;
+        let b: number = r.end ?? a;
+        if (b < a) {
+          const t: number = a;
+          a = b;
+          b = t;
         }
-        this.syncFromCaret();
+        // 位置没变（重新获焦、弹出颜色面板后回来等）不跟随光标：否则刚点的“粗体 / 颜色”会被光标前那个字的样式盖掉
+        const moved: boolean = a !== s.selStart || b !== s.selEnd;
+        s.selStart = a;
+        s.selEnd = b;
+        if (moved) {
+          this.syncFromCaret();
+        }
       })
   }
 

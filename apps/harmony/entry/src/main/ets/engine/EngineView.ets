@@ -730,10 +730,10 @@ export struct EngineView {
     });
   }
 
-  /** 编辑框盖住卡片标题下面的部分（至少 440 宽、140 高）；格式栏在它上方，上方放不下就放下方 */
+  /** 编辑框盖住卡片标题下面的部分（至少 580 宽，格式栏一行放得下；至少 140 高）；格式栏在它上方，上方放不下就放下方 */
   private placeBody(rect: number[], titleH: number): void {
     const th: number = titleH > 0 ? titleH : Math.min(rect[3], 40);
-    const w: number = Math.min(Math.max(rect[2], 440), this.canvasW - 16);
+    const w: number = Math.min(Math.max(rect[2], 580), this.canvasW - 16);
     const h: number = Math.min(Math.max(rect[3] - th, 140), Math.max(140, this.model.heightVp * 0.4));
     const top: number = rect[1] + th;
     this.bodyW = w;
