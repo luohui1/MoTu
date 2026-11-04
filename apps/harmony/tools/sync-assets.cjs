@@ -1,12 +1,15 @@
 // 素材同步（仓库 素材/ 是唯一来源，鸿蒙外壳不自带任何模板 / 主题 / 纸张 / 图形 / 图标）
 //
-// 做三件事：
-//   1. 整个 素材/ 镜像到 entry/src/main/resources/rawfile/motu-assets/（.gitignore 忽略，不进仓）；
+// 做四件事：
+//   1. 整个 素材/（除 图片/）镜像到 entry/src/main/resources/rawfile/motu-assets/（.gitignore 忽略，不进仓）；
 //      应用启动时再由 AssetsInstaller 拷到沙盒 filesDir/motu-assets/，把绝对路径交给引擎 motu_engine_new(assets_root)；
 //   2. 按 素材/图标/index.json 把图标 SVG 复制为 resources/base/media/ic_<id>.svg（描边改 1.5，设计规范 2.5）；
 //   3. 生成 entry/src/main/ets/design/IconData.ets（$r 只接受字面量，所以把 id → 资源 的映射写成代码；
 //      另附 SVG path 数据，供 MotuIcon 的 Path 回退渲染）。
-// 第 2、3 步产物由脚本生成、入库，便于 IDE / Previewer 直接打开；请勿手改。
+//   4. 素材/图片/<用途>/<名>-light|-dark.<jpg|png|webp> → resources/base/media/il_<名>.<ext>（浅色）与
+//      resources/dark/media/il_<名>.<ext>（深色，系统按深浅色自动切换）；只有 -light 的图深色模式也用它（如笔记本封面）。
+//      界面用 $r('app.media.il_<名>') 引用。图片 / 插画只在 素材/图片 维护一份（CLAUDE.md“原创图片素材”）。
+// 第 2、3、4 步产物由脚本生成、入库，便于 IDE / Previewer 直接打开；请勿手改。
 //
 // 用法：
 //   node apps/harmony/tools/sync-assets.cjs                 # 同步源码树（素材默认取 <仓库>/素材）
@@ -99,6 +102,7 @@ function syncAssets(opts) {
   const raw = path.join(res, 'rawfile', 'motu-assets');
   rmrf(raw);
   copyDir(assetsSrc, raw);
+  rmrf(path.join(raw, '图片'));  // 插画走 media（第 4 步），不在 rawfile 里再放一份
   log(`[motu] 素材已同步到 ${raw}`);
 
   // 2. 图标 → media
@@ -123,6 +127,33 @@ function syncAssets(opts) {
     cases.push(`    case '${icon.id}':\n      return $r('app.media.${name}');`);
   }
   log(`[motu] 图标 ${index.length} 个已写入 ${media}`);
+
+  // 4. 插画 → media（深色放 dark/media）
+  const picDir = path.join(assetsSrc, '图片');
+  const darkMedia = path.join(res, 'dark', 'media');
+  fs.mkdirSync(darkMedia, { recursive: true });
+  for (const dir of [media, darkMedia]) {
+    for (const old of fs.readdirSync(dir)) {
+      if (/^il_/.test(old)) fs.unlinkSync(path.join(dir, old));
+    }
+  }
+  let pics = 0;
+  const walkPics = (d) => {
+    for (const ent of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, ent.name);
+      if (ent.isDirectory()) {
+        walkPics(p);
+        continue;
+      }
+      const m = ent.name.match(/^([a-z0-9_]+)-(light|dark)\.(jpg|jpeg|png|webp)$/);
+      if (m) {
+        fs.copyFileSync(p, path.join(m[2] === 'dark' ? darkMedia : media, `il_${m[1]}.${m[3]}`));
+        pics++;
+      }
+    }
+  };
+  if (fs.existsSync(picDir)) walkPics(picDir);
+  log(`[motu] 插画 ${pics} 张已写入 ${media} / ${darkMedia}`);
 
   // 3. IconData.ets
   const ets = `/*

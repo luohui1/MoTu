@@ -85,6 +85,12 @@ export enum NameDialogKind {
   RenameNote = 5
 }
 
+/**
+ * 平板侧栏嵌入 / 浮层的分界宽度（vp）：与 TabletLayout 的 SideBarContainer(AUTO) 一致，
+ * = minSideBarWidth 260 + minContentWidth 560；窄于它（平板竖屏约 736vp）侧栏浮在内容上。
+ */
+export const SIDEBAR_EMBED_MIN: number = 820;
+
 @Observed
 export class AppModel {
   // —— 布局 ——
@@ -126,7 +132,10 @@ export class AppModel {
   splitRatio: number = 0.5;
 
   // —— 面板 ——
-  /** 平板左侧栏：首页默认展开（笔记本列表），打开笔记时收起，返回时再展开 */
+  /**
+   * 平板左侧栏：宽屏首页默认展开（笔记本列表），打开笔记时收起，返回时再展开；
+   * 窄屏（竖屏）侧栏是浮层，默认收起，选完条目就收起（见 sidebarFloats）。
+   */
   sidebarOpen: boolean = true;
   /** PC 列表栏 */
   listColumnOpen: boolean = true;
@@ -189,6 +198,11 @@ export class AppModel {
       }
     }
     return undefined;
+  }
+
+  /** 平板侧栏此时是否浮在内容上（窄屏 / 竖屏） */
+  sidebarFloats(): boolean {
+    return this.widthVp > 0 && this.widthVp < SIDEBAR_EMBED_MIN;
   }
 
   notebook(id: string): NotebookInfo | undefined {

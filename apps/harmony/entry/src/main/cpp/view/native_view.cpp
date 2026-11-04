@@ -903,6 +903,9 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
                 }
                 p.r = strokeRadius(pressure);
                 live_.pts.push_back(p);
+                lastPressure_ = pressure;
+                inkStats_ = InkStats();
+                inkStats_.addMain(pressure);
                 predictHist_.clear();
                 predictHist_.push_back({ev.x, ev.y, ev.timeStamp, pressure});
                 strokeCmds_.clear();
@@ -919,18 +922,35 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
         }
         if (ev.type == OH_NATIVEXCOMPONENT_MOVE) {
             std::string co;
-            // 历史点压力与当前点同样处理（夹到 0–1；手指书写没有压力按 0.5），书写中显示和交给引擎的是同一组数
-            auto histPressure = [&](float f) -> float {
-                return fingerAsPen && f <= 0 ? 0.5f : std::min(1.0f, std::max(0.0f, f));
-            };
+            // 历史点压力：与当前点同样夹到 0–1；手指书写没有压力按 0.5；真笔历史点没报压力（≤0）时
+            // 在上一个点和当前点之间按顺序插值，不让一帧里的几个点忽粗忽细。书写中显示和交给引擎的是同一组数。
+            std::vector<float> hp(history.size());
+            for (size_t i = 0; i < history.size(); ++i) {
+                float f = history[i].force;
+                if (f <= 0) {
+                    if (fingerAsPen) {
+                        f = 0.5f;
+                    } else if (stylus && pressure > 0) {
+                        f = lastPressure_ + (pressure - lastPressure_) * static_cast<float>(i + 1) /
+                                                static_cast<float>(history.size() + 1);
+                    }
+                }
+                hp[i] = std::min(1.0f, std::max(0.0f, f));
+                if (mode_ == Mode::Ink) {
+                    inkStats_.addHist(history[i].force, hp[i]);
+                }
+            }
             if (mode_ == Mode::Ink) {
                 std::lock_guard<std::mutex> lk(vpMu_);
-                for (const auto &h : history) {
+                for (size_t i = 0; i < history.size(); ++i) {
+                    const auto &h = history[i];
                     InkPoint p;
                     liveVp_.toContent(h.x, h.y, p.x, p.y);
-                    p.r = strokeRadius(histPressure(h.force));
+                    p.r = strokeRadius(hp[i]);
                     live_.pts.push_back(p);
                 }
+                inkStats_.addMain(pressure);
+                lastPressure_ = pressure;
                 InkPoint p;
                 liveVp_.toContent(ev.x, ev.y, p.x, p.y);
                 p.r = strokeRadius(pressure);
@@ -944,11 +964,11 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
                                        predictHist_.begin() + static_cast<long>(predictHist_.size() - kPredictHistory));
                 }
             }
-            for (const auto &h : history) {
+            for (size_t i = 0; i < history.size(); ++i) {
+                const auto &h = history[i];
                 char b[128];
                 std::snprintf(b, sizeof(b), "%s{\"x\":%.2f,\"y\":%.2f,\"pressure\":%.3f,\"t_ms\":%.3f}",
-                              co.empty() ? "" : ",", h.x / scale_, h.y / scale_, histPressure(h.force),
-                              h.timeStamp / 1e6);
+                              co.empty() ? "" : ",", h.x / scale_, h.y / scale_, hp[i], h.timeStamp / 1e6);
                 co += b;
             }
             const std::string cmd = pointerJson("move", ev.id, toolName, x, y, pressure, tiltX, tiltY, tMs, co);
@@ -991,6 +1011,11 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
                 gl_.clearLiveStroke();
                 enqueue(std::move(strokeCmds_), true, 0);
             } else {
+                // 每笔一行压力统计（手写方案.md 5.4 真笔复现用）：主点 / 历史点 / 历史点里没报压力的个数
+                LOGI("[笔迹] 工具类型=%{public}d 主点 %{public}d 压力 %{public}.2f/%{public}.2f/%{public}.2f，"
+                     "历史点 %{public}d（无压力 %{public}d）压力 %{public}.2f/%{public}.2f/%{public}.2f（最小/平均/最大）",
+                     static_cast<int>(toolType), inkStats_.mainN, inkStats_.mainMin, inkStats_.mainAvg(), inkStats_.mainMax,
+                     inkStats_.histN, inkStats_.histMissing, inkStats_.histMin, inkStats_.histAvg(), inkStats_.histMax);
                 lastInkUpNs_ = ev.timeStamp;
                 const uint64_t seq = nextSeq_++;
                 live_.seq = seq;

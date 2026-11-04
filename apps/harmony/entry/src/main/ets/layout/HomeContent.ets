@@ -1,8 +1,10 @@
 /*
  * 首页内容区（文档/04 2.1–2.2；没打开笔记时显示）：
- *   首页：笔记本封面网格 + 最近；笔记本内页：面包屑 + 文件夹 + 笔记卡片；最近 / 收藏；回收站（恢复 / 彻底删除）。
+ *   首页：笔记本书架 + 最近；笔记本内页：面包屑 + 文件夹 + 笔记卡片；最近 / 收藏；回收站（恢复 / 彻底删除）。
  * 右下角浮动"+"新建（落在当前笔记本 / 文件夹）。分组标题用高级组件 SubHeader，长按菜单用 bindContextMenu + Menu。
  * 卡片用 Flex 折行排列（放在 Scroll 里，比 Grid 不用算高度）。
+ * 笔记本区是“书架”（参考同机华为笔记首页）：竖版实体本封面（左侧书脊、右侧圆角、封面图案来自 素材/图片/笔记本封面），
+ * 每排下面一条白色搁板，书名 / 篇数写在搁板下；第一格是空白本“新建笔记本”。每排几本按区域宽度算。
  */
 import { OperationType, SubHeader } from '@kit.ArkUI';
 import { AppActions } from '../model/AppActions';
@@ -11,8 +13,9 @@ import { namedColor } from '../design/Palette';
 import { Colors, Radius } from '../design/Tokens';
 import { DEFAULT_NOTEBOOK } from '../workspace/NoteStore';
 import { FolderInfo, formatTime, NotebookInfo, NoteKind, NoteKinds, NoteMeta } from '../workspace/NoteMeta';
+import { coverArt } from '../design/Illustrations';
 
-/** 笔记类型 → 系统 Symbol 图标 */
+/** 笔记类型 → 系统 Symbol 图标（导图：两点曲线相连，与 MotuIcon 的 network 一致） */
 function kindSymbol(kind: NoteKind): Resource {
   switch (kind) {
     case NoteKind.Ink:
@@ -24,7 +27,7 @@ function kindSymbol(kind: NoteKind): Resource {
     case NoteKind.StudySet:
       return $r('sys.symbol.book_pages');
     default:
-      return $r('sys.symbol.rectangle_3_group');
+      return $r('sys.symbol.point_bottomleft_forward_to_point_topright_scurvepath');
   }
 }
 
@@ -44,15 +47,30 @@ function kindColor(kind: NoteKind): string {
   }
 }
 
-const COVER_W: number = 150;
-const COVER_H: number = 188;
-const CARD_W: number = 200;
+/** 书架：封面宽 / 高（3:4 竖版）、间距、两侧留白 */
+const COVER_W: number = 132;
+const COVER_H: number = 176;
+const SHELF_GAP: number = 36;
+const SHELF_PAD: number = 32;
+/** 书架外层左右内边距 */
+const SHELF_OUTER: number = 16;
+/** 书脊折痕位置（封面图书脊色带约占宽 6%） */
+const SPINE_X: number = 8;
+/** 书架第一格“新建笔记本”的占位 id */
+const NEW_SLOT: string = '__new__';
+/** 笔记 / 文件夹卡片的最小宽度与间距：每排张数按内容区宽度算，卡片均分整排 */
+const CARD_MIN_W: number = 200;
+const CARD_GAP: number = 16;
 
-/** 笔记本封面卡（封面色渐变 + 书本图标 + 名称 + 数量） */
+/** 书架上的一本：竖版实体本封面（封面图案 + 左侧书脊阴影 + 右侧圆角），第一格是空白“新建笔记本” */
 @Component
 struct NotebookCover {
   @Prop nb: NotebookInfo = new NotebookInfo();
   actions?: AppActions;
+
+  private isNew(): boolean {
+    return this.nb.id === NEW_SLOT;
+  }
 
   @Builder
   menu() {
@@ -68,41 +86,81 @@ struct NotebookCover {
     }
   }
 
+  @Builder
+  newCover() {
+    Column() {
+      SymbolGlyph($r('sys.symbol.plus'))
+        .fontSize(36)
+        .fontColor([Colors.textTertiary])
+    }
+    .width(COVER_W)
+    .height(COVER_H)
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(Colors.bgContent)
+    .borderRadius({ topLeft: 4, bottomLeft: 4, topRight: 12, bottomRight: 12 })
+    .border({ width: 1, color: Colors.lineSubtle, radius: { topLeft: 4, bottomLeft: 4, topRight: 12, bottomRight: 12 } })
+    .shadow(ShadowStyle.OUTER_DEFAULT_XS)
+    .onClick(() => this.actions?.askName(NameDialogKind.NewNotebook, ''))
+  }
+
+  @Builder
+  bookCover() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      // 封面图案（按封面色）；加载前显示该色柔和底
+      Image(coverArt(this.nb.cover))
+        .width('100%')
+        .height('100%')
+        .objectFit(ImageFit.Cover)
+        .draggable(false)
+      // 封面图左侧已画书脊色带（约 6% 宽），这里只在书脊与封面交界加一道细高光，像硬壳本的装订折痕
+      Row()
+        .width(1)
+        .height('100%')
+        .backgroundColor('#4DFFFFFF')
+        .position({ x: SPINE_X, y: 0 })
+    }
+    .width(COVER_W)
+    .height(COVER_H)
+    .backgroundColor(namedColor(this.nb.cover).soft)
+    .borderRadius({ topLeft: 4, bottomLeft: 4, topRight: 12, bottomRight: 12 })
+    .clip(true)
+    .shadow({ radius: 10, color: '#26000000', offsetX: 2, offsetY: 4 })
+    .onClick(() => this.actions?.openNotebook(this.nb.id, ''))
+    .bindContextMenu(this.menu(), ResponseType.LongPress)
+  }
+
   build() {
-    Column({ space: 8 }) {
-      Stack({ alignContent: Alignment.BottomStart }) {
-        SymbolGlyph($r('sys.symbol.book'))
-          .fontSize(40)
-          .fontColor(['#FFFFFF'])
-          .opacity(0.9)
-          .margin({ left: 14, bottom: 14 })
-      }
-      .width(COVER_W)
-      .height(COVER_H - 46)
-      .borderRadius({ topLeft: 6, topRight: Radius.md, bottomLeft: 6, bottomRight: Radius.md })
-      .linearGradient({
-        angle: 160,
-        colors: [[namedColor(this.nb.cover).soft, 0], [namedColor(this.nb.cover).hex, 1]]
-      })
-      .shadow(ShadowStyle.OUTER_DEFAULT_XS)
-      Column({ space: 2 }) {
-        Text(this.nb.name)
-          .fontSize(14)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(Colors.textPrimary)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
+    if (this.isNew()) {
+      this.newCover()
+    } else {
+      this.bookCover()
+    }
+  }
+}
+
+/** 搁板下的书名 + 篇数（与上面的封面同宽对齐） */
+@Component
+struct NotebookLabel {
+  @Prop nb: NotebookInfo = new NotebookInfo();
+
+  build() {
+    Column({ space: 2 }) {
+      Text(this.nb.id === NEW_SLOT ? '新建笔记本' : this.nb.name)
+        .fontSize(14)
+        .fontWeight(this.nb.id === NEW_SLOT ? FontWeight.Normal : FontWeight.Medium)
+        .fontColor(this.nb.id === NEW_SLOT ? Colors.textSecondary : Colors.textPrimary)
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .textAlign(this.nb.id === NEW_SLOT ? TextAlign.Center : TextAlign.Start)
+        .width('100%')
+      if (this.nb.id !== NEW_SLOT) {
         Text(`${this.nb.count} 篇`)
           .fontSize(12)
           .fontColor(Colors.textTertiary)
       }
-      .alignItems(HorizontalAlign.Start)
-      .width(COVER_W)
     }
     .width(COVER_W)
-    .margin({ right: 20, bottom: 20 })
-    .onClick(() => this.actions?.openNotebook(this.nb.id, ''))
-    .bindContextMenu(this.menu(), ResponseType.LongPress)
+    .alignItems(HorizontalAlign.Start)
   }
 }
 
@@ -111,6 +169,7 @@ struct NotebookCover {
 struct FolderCard {
   @Prop folder: FolderInfo = new FolderInfo();
   @Prop count: number = 0;
+  @Prop cardW: number = CARD_MIN_W;
   actions?: AppActions;
 
   @Builder
@@ -142,10 +201,10 @@ struct FolderCard {
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
     }
-    .width(CARD_W)
+    .width(this.cardW)
     .height(60)
     .padding({ left: 14, right: 14 })
-    .margin({ right: 16, bottom: 16 })
+    .margin({ right: CARD_GAP, bottom: CARD_GAP })
     .borderRadius(Radius.md)
     .backgroundColor(Colors.bgContent)
     .border({ width: 1, color: Colors.lineSubtle, radius: Radius.md })
@@ -162,6 +221,7 @@ struct NoteCard {
   @Prop inTrash: boolean = false;
   /** 在首页 / 最近 / 收藏里显示所在笔记本名 */
   @Prop place: string = '';
+  @Prop cardW: number = CARD_MIN_W;
   actions?: AppActions;
 
   @Builder
@@ -216,7 +276,7 @@ struct NoteCard {
         .padding(8)
       }
       .width('100%')
-      .height(96)
+      .height(Math.round(this.cardW * 0.42))
       Column({ space: 3 }) {
         Text(this.note.title.length > 0 ? this.note.title : '未命名')
           .fontSize(14)
@@ -235,8 +295,8 @@ struct NoteCard {
       .width('100%')
       .padding({ left: 12, right: 12, top: 10, bottom: 10 })
     }
-    .width(CARD_W)
-    .margin({ right: 16, bottom: 16 })
+    .width(this.cardW)
+    .margin({ right: CARD_GAP, bottom: CARD_GAP })
     .borderRadius(Radius.md)
     .clip(true)
     .backgroundColor(Colors.bgContent)
@@ -254,6 +314,8 @@ struct NoteCard {
 export struct HomeContent {
   @Consume('app') model: AppModel;
   actions?: AppActions;
+  /** 内容区宽度（vp），书架每排本数、卡片宽按它算 */
+  @State private areaW: number = 0;
 
   private notebookName(id: string): string {
     const nb: NotebookInfo | undefined = this.model.notebook(id);
@@ -348,6 +410,7 @@ export struct HomeContent {
             note: n,
             inTrash: this.trashMode(),
             place: this.inNotebook() ? '' : this.notebookName(n.notebookId),
+            cardW: this.cardW(),
             actions: this.actions
           })
         }, (n: NoteMeta) => `${n.id}:${n.title}:${n.updated}:${n.starred}:${n.pinned}:${n.notebookId}:${n.folderId}`)
@@ -357,16 +420,79 @@ export struct HomeContent {
     }
   }
 
+  /** 卡片宽：一排（左内边距 16，每张右边距 CARD_GAP）按最小宽 CARD_MIN_W 放下几张，再均分 */
+  private cardW(): number {
+    const w: number = (this.areaW > 0 ? this.areaW : 800) - 16;
+    const cols: number = Math.max(2, Math.floor(w / (CARD_MIN_W + CARD_GAP)));
+    return Math.floor(w / cols) - CARD_GAP;
+  }
+
+  /** 书架每排几本（按内容区宽度） */
+  private shelfCols(): number {
+    const w: number = this.areaW > 0 ? this.areaW : 800;
+    return Math.max(2, Math.floor((w - SHELF_OUTER * 2 - SHELF_PAD * 2 + SHELF_GAP) / (COVER_W + SHELF_GAP)));
+  }
+
+  /** 第一格“新建笔记本” + 全部笔记本，按每排本数切成几排 */
+  private shelfRows(): NotebookInfo[][] {
+    const slot: NotebookInfo = new NotebookInfo();
+    slot.id = NEW_SLOT;
+    const all: NotebookInfo[] = [slot];
+    for (const nb of this.model.notebooks) {
+      all.push(nb);
+    }
+    const cols: number = this.shelfCols();
+    const rows: NotebookInfo[][] = [];
+    for (let i = 0; i < all.length; i += cols) {
+      rows.push(all.slice(i, i + cols));
+    }
+    return rows;
+  }
+
   @Builder
-  homeSection() {
-    this.header('笔记本', '新建笔记本', () => this.actions?.askName(NameDialogKind.NewNotebook, ''))
-    Flex({ wrap: FlexWrap.Wrap }) {
-      ForEach(this.model.notebooks, (nb: NotebookInfo) => {
-        NotebookCover({ nb: nb, actions: this.actions })
-      }, (nb: NotebookInfo) => `${nb.id}:${nb.name}:${nb.cover}:${nb.count}`)
+  shelf() {
+    Column({ space: 0 }) {
+      ForEach(this.shelfRows(), (row: NotebookInfo[], ri: number) => {
+        Column({ space: 0 }) {
+          // 一排封面，底边站在搁板上
+          Row({ space: SHELF_GAP }) {
+            ForEach(row, (nb: NotebookInfo) => {
+              NotebookCover({ nb: nb, actions: this.actions })
+            }, (nb: NotebookInfo) => `${nb.id}:${nb.name}:${nb.cover}:${nb.count}`)
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Bottom)
+          .padding({ left: SHELF_PAD, right: SHELF_PAD })
+          // 搁板：白色圆角长条 + 柔和投影
+          Row()
+            .width('100%')
+            .height(12)
+            .borderRadius(6)
+            .backgroundColor(Colors.bgContent)
+            .shadow({ radius: 12, color: '#1F0F172A', offsetY: 6 })
+          // 搁板下的书名
+          Row({ space: SHELF_GAP }) {
+            ForEach(row, (nb: NotebookInfo) => {
+              NotebookLabel({ nb: nb })
+            }, (nb: NotebookInfo) => `${nb.id}:${nb.name}:${nb.count}`)
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Top)
+          .padding({ left: SHELF_PAD, right: SHELF_PAD, top: 12, bottom: 28 })
+        }
+        .width('100%')
+      }, (row: NotebookInfo[], ri: number) => `${ri}:${row.map((n: NotebookInfo) => `${n.id}:${n.name}:${n.cover}:${n.count}`).join('|')}`)
     }
     .width('100%')
-    .padding({ left: 16 })
+    .padding({ left: SHELF_OUTER, right: SHELF_OUTER, top: 8 })
+  }
+
+  @Builder
+  homeSection() {
+    // 新建入口是书架第一格空白本，标题不再重复放按钮
+    this.header('笔记本', '', () => {
+    })
+    this.shelf()
     this.header('最近', '全部', () => this.actions?.openSection(HomeSection.Recent))
     this.noteCards()
   }
@@ -417,7 +543,7 @@ export struct HomeContent {
       })
       Flex({ wrap: FlexWrap.Wrap }) {
         ForEach(this.model.childFolders(this.model.notebookId, this.model.folderId), (f: FolderInfo) => {
-          FolderCard({ folder: f, count: this.countIn(f), actions: this.actions })
+          FolderCard({ folder: f, count: this.countIn(f), cardW: this.cardW(), actions: this.actions })
         }, (f: FolderInfo) => `${f.id}:${f.name}:${this.countIn(f)}`)
       }
       .width('100%')
@@ -461,6 +587,9 @@ export struct HomeContent {
         .width('100%')
         .alignItems(HorizontalAlign.Start)
         .padding({ top: 8, bottom: 96 })
+        .onAreaChange((o: Area, n: Area) => {
+          this.areaW = Number(n.width);
+        })
       }
       .width('100%')
       .height('100%')

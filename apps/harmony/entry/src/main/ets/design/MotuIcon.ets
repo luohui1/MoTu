@@ -21,6 +21,8 @@ import { ICON_PATHS, iconMedia } from './IconData';
 /**
  * Lucide 图标名 → 系统 Symbol 图标（HarmonyOS Symbol，名称取自 SDK ets-loader/sysResource.js；$r 只接受字面量，逐个写）。
  * 有对应的一律用 SymbolGlyph（系统字形，随系统字重 / 深浅色，真机清晰）；没有的才回退到 素材/图标 的 Lucide 路径。
+ * 导图（network）用“两点曲线相连”的 point_bottomleft_forward_to_point_topright_scurvepath：原来的 rectangle_3_group
+ * 在卡片上看着像数字“80”（字形对照用 SDK previewer/fonts/HMSymbolVF.ttf 渲染比较过）。
  */
 function symbolOf(name: string): Resource | undefined {
   switch (name) {
@@ -67,7 +69,7 @@ function symbolOf(name: string): Resource | undefined {
     case 'calendar-days':
       return $r('sys.symbol.calendar');
     case 'network':
-      return $r('sys.symbol.rectangle_3_group');
+      return $r('sys.symbol.point_bottomleft_forward_to_point_topright_scurvepath');
     case 'notebook-pen':
       return $r('sys.symbol.square_and_pencil');
     case 'file-text':

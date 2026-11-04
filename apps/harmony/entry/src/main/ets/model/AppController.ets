@@ -457,7 +457,7 @@ export class AppController implements AppActions {
       this.store?.touch(this.model.openedId);
     }
     this.model.openedId = '';
-    this.model.sidebarOpen = true;
+    this.model.sidebarOpen = !this.model.sidebarFloats();
     this.storage.set<string>(StoreKeys.CURRENT_NOTE, '');
     this.reloadNotes();
   }
@@ -512,6 +512,14 @@ export class AppController implements AppActions {
     if (section === HomeSection.Trash) {
       this.reloadNotes();
     }
+    this.closeFloatingSidebar();
+  }
+
+  /** 竖屏侧栏是浮层：在里面选完分区 / 笔记本就收起，露出内容 */
+  private closeFloatingSidebar(): void {
+    if (this.model.sidebarFloats()) {
+      this.model.sidebarOpen = false;
+    }
   }
 
   openNotebook(notebookId: string, folderId: string): void {
@@ -521,6 +529,7 @@ export class AppController implements AppActions {
     this.model.section = HomeSection.Notebook;
     this.model.notebookId = notebookId;
     this.model.folderId = folderId;
+    this.closeFloatingSidebar();
   }
 
   askName(kind: NameDialogKind, targetId: string): void {
