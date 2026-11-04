@@ -105,9 +105,15 @@ struct Index {
   }
 
   private relayout(widthVp: number, heightVp: number): void {
+    const floated: boolean = this.model.sidebarFloats();
     this.model.widthVp = widthVp;
     this.model.heightVp = heightVp;
     this.model.layout = Breakpoint.mode(widthVp, this.model.layoutOverride);
+    // 横竖屏切换跨过侧栏嵌入 / 浮层分界：竖屏收起浮层侧栏（不压住内容），回到横屏且在首页时再展开
+    const floats: boolean = this.model.sidebarFloats();
+    if (floats !== floated) {
+      this.model.sidebarOpen = !floats && this.model.openedId.length === 0;
+    }
   }
 
   build() {

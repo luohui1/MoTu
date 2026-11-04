@@ -9,7 +9,7 @@
  *   SymbolGlyph https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-basic-components-symbolglyph
  */
 import { AppActions } from '../model/AppActions';
-import { AppModel, HomeSection } from '../model/AppModel';
+import { AppModel, HomeSection, SIDEBAR_EMBED_MIN } from '../model/AppModel';
 import { Colors } from '../design/Tokens';
 import { ContentArea } from './ContentArea';
 import { HomeSidebar } from './HomeSidebar';
@@ -18,6 +18,8 @@ import { NoteMeta } from '../workspace/NoteMeta';
 
 const TOOLBAR_HEIGHT: number = 56;
 const SIDEBAR_WIDTH: number = 300;
+/** 侧栏最小宽度；加上内容区最小宽度 = SIDEBAR_EMBED_MIN（AUTO 嵌入 / 浮层分界） */
+const MIN_SIDEBAR_WIDTH: number = 260;
 
 @Component
 export struct TabletLayout {
@@ -97,35 +99,59 @@ export struct TabletLayout {
     .alignItems(VerticalAlign.Center)
   }
 
+  /**
+   * 竖屏侧栏浮在内容上时，内容区盖一层灰色蒙层（颜色同系统 SideBarContainerType.DISPLACE 的 #33000000），
+   * 点蒙层收起侧栏；宽屏嵌入时没有蒙层。
+   */
+  @Builder
+  scrim() {
+    if (this.model.sidebarOpen && this.model.sidebarFloats()) {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#33000000')
+        .transition(TransitionEffect.OPACITY.animation({ duration: 200 }))
+        .onClick(() => {
+          this.model.sidebarOpen = false;
+        })
+    }
+  }
+
   build() {
     SideBarContainer(SideBarContainerType.AUTO) {
       HomeSidebar({ actions: this.actions })
 
-      Column() {
+      Stack() {
         Column() {
-          this.topToolbar()
-        }
-        .width('100%')
-        .padding({ top: this.model.safeTop })
-        .backgroundColor(Colors.bgContent)
-        .border({ width: { bottom: 0.5 }, color: Colors.lineSubtle })
+          Column() {
+            this.topToolbar()
+          }
+          .width('100%')
+          .padding({ top: this.model.safeTop })
+          .backgroundColor(Colors.bgContent)
+          .border({ width: { bottom: 0.5 }, color: Colors.lineSubtle })
 
-        Stack({ alignContent: Alignment.Bottom }) {
-          ContentArea({ actions: this.actions, portrait: this.portrait(), topInset: 0 })
+          Stack({ alignContent: Alignment.Bottom }) {
+            ContentArea({ actions: this.actions, portrait: this.portrait(), topInset: 0 })
+          }
+          .width('100%')
+          .layoutWeight(1)
         }
         .width('100%')
-        .layoutWeight(1)
+        .height('100%')
+        .backgroundColor(Colors.bgContent)
+
+        this.scrim()
       }
       .width('100%')
       .height('100%')
-      .backgroundColor(Colors.bgContent)
     }
     .showSideBar(this.model.sidebarOpen)
     .showControlButton(false)
     .sideBarWidth(SIDEBAR_WIDTH)
-    .minSideBarWidth(260)
+    .minSideBarWidth(MIN_SIDEBAR_WIDTH)
     .maxSideBarWidth(360)
-    .minContentWidth(560)
+    .minContentWidth(SIDEBAR_EMBED_MIN - MIN_SIDEBAR_WIDTH)
     .divider({ strokeWidth: 0.5, color: Colors.lineSubtle })
     .onChange((open: boolean) => {
       if (this.model.sidebarOpen !== open) {

@@ -15,7 +15,7 @@ import { DEFAULT_NOTEBOOK } from '../workspace/NoteStore';
 import { FolderInfo, formatTime, NotebookInfo, NoteKind, NoteKinds, NoteMeta } from '../workspace/NoteMeta';
 import { coverArt } from '../design/Illustrations';
 
-/** 笔记类型 → 系统 Symbol 图标 */
+/** 笔记类型 → 系统 Symbol 图标（导图：两点曲线相连，与 MotuIcon 的 network 一致） */
 function kindSymbol(kind: NoteKind): Resource {
   switch (kind) {
     case NoteKind.Ink:
@@ -27,7 +27,7 @@ function kindSymbol(kind: NoteKind): Resource {
     case NoteKind.StudySet:
       return $r('sys.symbol.book_pages');
     default:
-      return $r('sys.symbol.rectangle_3_group');
+      return $r('sys.symbol.point_bottomleft_forward_to_point_topright_scurvepath');
   }
 }
 
@@ -58,7 +58,9 @@ const SHELF_OUTER: number = 16;
 const SPINE_X: number = 8;
 /** 书架第一格“新建笔记本”的占位 id */
 const NEW_SLOT: string = '__new__';
-const CARD_W: number = 200;
+/** 笔记 / 文件夹卡片的最小宽度与间距：每排张数按内容区宽度算，卡片均分整排 */
+const CARD_MIN_W: number = 200;
+const CARD_GAP: number = 16;
 
 /** 书架上的一本：竖版实体本封面（封面图案 + 左侧书脊阴影 + 右侧圆角），第一格是空白“新建笔记本” */
 @Component
@@ -167,6 +169,7 @@ struct NotebookLabel {
 struct FolderCard {
   @Prop folder: FolderInfo = new FolderInfo();
   @Prop count: number = 0;
+  @Prop cardW: number = CARD_MIN_W;
   actions?: AppActions;
 
   @Builder
@@ -198,10 +201,10 @@ struct FolderCard {
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
     }
-    .width(CARD_W)
+    .width(this.cardW)
     .height(60)
     .padding({ left: 14, right: 14 })
-    .margin({ right: 16, bottom: 16 })
+    .margin({ right: CARD_GAP, bottom: CARD_GAP })
     .borderRadius(Radius.md)
     .backgroundColor(Colors.bgContent)
     .border({ width: 1, color: Colors.lineSubtle, radius: Radius.md })
@@ -218,6 +221,7 @@ struct NoteCard {
   @Prop inTrash: boolean = false;
   /** 在首页 / 最近 / 收藏里显示所在笔记本名 */
   @Prop place: string = '';
+  @Prop cardW: number = CARD_MIN_W;
   actions?: AppActions;
 
   @Builder
@@ -272,7 +276,7 @@ struct NoteCard {
         .padding(8)
       }
       .width('100%')
-      .height(96)
+      .height(Math.round(this.cardW * 0.42))
       Column({ space: 3 }) {
         Text(this.note.title.length > 0 ? this.note.title : '未命名')
           .fontSize(14)
@@ -291,8 +295,8 @@ struct NoteCard {
       .width('100%')
       .padding({ left: 12, right: 12, top: 10, bottom: 10 })
     }
-    .width(CARD_W)
-    .margin({ right: 16, bottom: 16 })
+    .width(this.cardW)
+    .margin({ right: CARD_GAP, bottom: CARD_GAP })
     .borderRadius(Radius.md)
     .clip(true)
     .backgroundColor(Colors.bgContent)
@@ -310,7 +314,7 @@ struct NoteCard {
 export struct HomeContent {
   @Consume('app') model: AppModel;
   actions?: AppActions;
-  /** 内容区宽度（vp），书架每排本数按它算 */
+  /** 内容区宽度（vp），书架每排本数、卡片宽按它算 */
   @State private areaW: number = 0;
 
   private notebookName(id: string): string {
@@ -406,6 +410,7 @@ export struct HomeContent {
             note: n,
             inTrash: this.trashMode(),
             place: this.inNotebook() ? '' : this.notebookName(n.notebookId),
+            cardW: this.cardW(),
             actions: this.actions
           })
         }, (n: NoteMeta) => `${n.id}:${n.title}:${n.updated}:${n.starred}:${n.pinned}:${n.notebookId}:${n.folderId}`)
@@ -413,6 +418,13 @@ export struct HomeContent {
       .width('100%')
       .padding({ left: 16 })
     }
+  }
+
+  /** 卡片宽：一排（左内边距 16，每张右边距 CARD_GAP）按最小宽 CARD_MIN_W 放下几张，再均分 */
+  private cardW(): number {
+    const w: number = (this.areaW > 0 ? this.areaW : 800) - 16;
+    const cols: number = Math.max(2, Math.floor(w / (CARD_MIN_W + CARD_GAP)));
+    return Math.floor(w / cols) - CARD_GAP;
   }
 
   /** 书架每排几本（按内容区宽度） */
@@ -473,9 +485,6 @@ export struct HomeContent {
     }
     .width('100%')
     .padding({ left: SHELF_OUTER, right: SHELF_OUTER, top: 8 })
-    .onAreaChange((o: Area, n: Area) => {
-      this.areaW = Number(n.width);
-    })
   }
 
   @Builder
@@ -534,7 +543,7 @@ export struct HomeContent {
       })
       Flex({ wrap: FlexWrap.Wrap }) {
         ForEach(this.model.childFolders(this.model.notebookId, this.model.folderId), (f: FolderInfo) => {
-          FolderCard({ folder: f, count: this.countIn(f), actions: this.actions })
+          FolderCard({ folder: f, count: this.countIn(f), cardW: this.cardW(), actions: this.actions })
         }, (f: FolderInfo) => `${f.id}:${f.name}:${this.countIn(f)}`)
       }
       .width('100%')
@@ -578,6 +587,9 @@ export struct HomeContent {
         .width('100%')
         .alignItems(HorizontalAlign.Start)
         .padding({ top: 8, bottom: 96 })
+        .onAreaChange((o: Area, n: Area) => {
+          this.areaW = Number(n.width);
+        })
       }
       .width('100%')
       .height('100%')

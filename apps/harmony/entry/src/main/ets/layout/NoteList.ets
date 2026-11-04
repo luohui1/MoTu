@@ -22,7 +22,7 @@ function kindSymbol(kind: NoteKind): Resource {
     case NoteKind.StudySet:
       return $r('sys.symbol.book_pages');
     default:
-      return $r('sys.symbol.rectangle_3_group');
+      return $r('sys.symbol.point_bottomleft_forward_to_point_topright_scurvepath');
   }
 }
 
