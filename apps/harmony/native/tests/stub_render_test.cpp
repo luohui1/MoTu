@@ -741,6 +741,18 @@ cd"}]})");
                        "编辑中在文字上拖：选中正文 [0,5)，卡片不动");
                 apply(e, R"({"cmd":"set_text_sel","node":"","start":-1,"end":-1})");
                 expect(state(e).find("\"text_sel\":{\"id\":\"\"") != std::string::npos, "set_text_sel 取消选区");
+                // u. 点中正文里的公式：编辑请求带上公式的位置（ab + 公式 + cd → 公式在第 2 位）
+                apply(e, R"({"cmd":"set_card","node":"$selection","rich":[{"t":"text","s":"ab"},{"t":"math","tex":"x","key":"fk_u","w":20,"h":12},{"t":"text","s":"cd"}]})");
+                motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+                const NodeInfo p2 = nodeByTitle(e, "光标甲");
+                // 公式框：x 从 a b 之后（2 × 13 × 0.56）开始、宽 20 × 13 / 15；行高 13 × 1.35，公式垂直居中
+                pointer(e, "down", "finger", p2.x + 15 + 22, p2.y + 36 + 9);
+                pointer(e, "up", "finger", p2.x + 15 + 22, p2.y + 36 + 9);
+                expect(state(e).find("\"math\":2,") != std::string::npos, "点中公式：edit_req.math = 2");
+                pointer(e, "down", "finger", p2.x + 15 + 3, p2.y + 36 + 9);
+                pointer(e, "up", "finger", p2.x + 15 + 3, p2.y + 36 + 9);
+                expect(state(e).find("\"math\":-1,") != std::string::npos, "点文字：edit_req.math = -1");
+                apply(e, R"({"cmd":"undo"})");
             }
             apply(e, R"({"cmd":"set_caret","node":"","index":-1})");
             expect(state(e).find("\"caret\":") == std::string::npos, "set_caret -1 收起光标");

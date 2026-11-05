@@ -189,6 +189,8 @@ export struct EngineView {
   private lastTsRev: number = 0;
   @State private hasTextSel: boolean = false;
   @State private textSelStyle: RichRun = new RichRun();
+  /** 每新选中一次 +1：工具栏据此自动弹出文字样式面板 */
+  @State private textSelRev: number = 0;
   /** 打开手写面板时从“笔”切到了“选择”（在卡片上拖要能选字），收起时切回 */
   private inkRestorePen: boolean = false;
   private fontsAsked: boolean = false;
@@ -330,13 +332,16 @@ export struct EngineView {
    * 引擎请求编辑（双击 / 再点已选中的卡片）：卡片 → 手写面板，光标放在点中的字位（学 Word / Visio：在文字里点一下定位）；
    * 点中旧版的卡片公式块 → 公式面板
    */
-  private beginEditPart(nodeId: string, part: string, index: number = -1): void {
+  private beginEditPart(nodeId: string, part: string, index: number = -1, math: number = -1): void {
     const onSel: boolean = this.sel.kind === 'card' && this.sel.id === nodeId;
     if (part === 'formula' && onSel && (this.sel.formula ?? '').length > 0) {
       this.closeInk();
       this.openFormula();
     } else {
       this.openInk(nodeId, this.inking ? this.inkMode : (part === 'formula' ? MODE_MATH : MODE_TEXT), part, index);
+      if (math >= 0 && this.inking && this.inkNode === nodeId) {
+        this.selectInk('body', math, math + 1);  // 点中公式 = 选中这个公式（可以单独改大小）
+      }
     }
   }
 
@@ -612,7 +617,7 @@ export struct EngineView {
     }
     if (st.edit_req !== undefined && st.edit_req.rev !== this.lastEditRev) {
       this.lastEditRev = st.edit_req.rev;
-      this.beginEditPart(st.edit_req.id, st.edit_req.part, st.edit_req.index ?? -1);
+      this.beginEditPart(st.edit_req.id, st.edit_req.part, st.edit_req.index ?? -1, st.edit_req.math ?? -1);
     } else if (this.editing) {
       this.followEditor(st);
     }
@@ -1138,17 +1143,42 @@ export struct EngineView {
     this.finishInkLine();
     const part: string = ts.part === 'title' ? 'title' : 'body';
     if (ts.end > ts.start) {
-      this.inkSelPart = part;
-      this.inkSelA = ts.start;
-      this.inkSelB = ts.end;
-      this.setInkCaret(part, ts.end);
-      this.hasTextSel = true;
-      this.textSelStyle = this.selStyleOf();
+      this.selectInk(part, ts.start, ts.end, false);
     } else {
       this.clearInkSel();
       this.setInkCaret(part, ts.start);
+      this.pushCaret();
+    }
+  }
+
+  /** 选中 [a, b)：光标放在末尾，引擎画高亮，工具栏自动弹出文字样式面板 */
+  private selectInk(part: string, a: number, b: number, tellEngine: boolean = true): void {
+    this.inkSelPart = part === 'title' ? 'title' : 'body';
+    this.inkSelA = a;
+    this.inkSelB = b;
+    this.setInkCaret(this.inkSelPart, b);
+    this.hasTextSel = true;
+    this.textSelStyle = this.selStyleOf();
+    if (tellEngine) {
+      this.send(EngineCommands.setTextSel(this.inkNode, this.inkSelPart, a, b));
     }
     this.pushCaret();
+    this.textSelRev++;
+  }
+
+  /**
+   * 行内公式没设字号时跟着前面那段文字的字号走（引擎排版规则）。改字号前先把每个公式现在的大小固定下来，
+   * 改文字时公式就不跟着变（用户：改文字大小公式也跟着改了）
+   */
+  private pinMathSizes(): void {
+    let last: number = 13;
+    for (const r of this.inkRuns) {
+      if (r.t === 'text') {
+        last = r.size ?? 13;
+      } else if (r.size === undefined) {
+        r.size = last;
+      }
+    }
   }
 
   /** 选区里第一段文字的样式（标题选区 = 标题样式），给工具栏“文字”显示 */
@@ -1157,12 +1187,16 @@ export struct EngineView {
       return copyRun(this.inkTitleStyle);
     }
     let pos: number = 0;
+    let last: number = 13;
     for (const r of this.inkRuns) {
       const n: number = runLen(r);
-      if (pos + n > this.inkSelA && r.t === 'text') {
+      if (pos + n > this.inkSelA && pos < this.inkSelB) {
         const st: RichRun = copyRun(r);
-        st.size = r.size ?? 13;
+        st.size = r.size ?? last;  // 没设字号的公式按前面文字的字号显示
         return st;
+      }
+      if (r.t === 'text') {
+        last = r.size ?? 13;
       }
       pos += n;
     }
@@ -1247,13 +1281,16 @@ export struct EngineView {
       this.textSelStyle = copyRun(ts);
       return;
     }
+    if (op === 'size') {
+      this.pinMathSizes();
+    }
     const i0: number = splitRuns(this.inkRuns, this.inkSelA);
     const i1: number = splitRuns(this.inkRuns, this.inkSelB);
     for (let i = i0; i < i1; i++) {
       const r: RichRun = this.inkRuns[i];
       if (op === 'size') {
         if (r.t === 'math') {
-          r.size = r.size !== undefined ? this.stepSize(r.size, Number(value)) : undefined;
+          r.size = this.stepSize(r.size ?? 13, Number(value));
         } else {
           const ns: number = this.stepSize(r.size ?? 13, Number(value));
           r.size = Math.abs(ns - 13) < 0.01 ? undefined : ns;
@@ -1355,6 +1392,7 @@ export struct EngineView {
       inkMode: this.inkMode,
       textSel: this.hasTextSel,
       selStyle: this.textSelStyle,
+      selRev: this.textSelRev,
       send: (json: string) => {
         this.send(json);
       },

@@ -109,6 +109,7 @@ public:
     std::string editPart = "title";  // 编辑哪一块：title（标题框）/ body（正文面板）/ formula（公式面板）
     int editRev = 0;
     int editIndex = -1;              // 点中的字位（UTF-16，公式算 1；-1 = 不知道）
+    int editMath = -1;               // 点中的是正文里的公式：它的位置（-1 = 没点中公式）
     // 手写编辑时卡片上的光标（外壳 set_caret / set_card 设；不进撤销、不存盘）
     std::string caretCard, caretPart;
     int caretIdx = -1;
@@ -181,6 +182,8 @@ public:
     static float cornerThr(const CRect &r, float zoom);
     /** 内容点 (cx, cy) 落在卡片标题 / 正文的第几个字前（UTF-16，公式算 1） */
     int caretAt(const std::string &id, const std::string &part, float cx, float cy) const;
+    /** 内容点落在正文哪个行内公式上：返回它的位置（UTF-16，公式算 1），没点中返回 -1 */
+    int mathAt(const std::string &id, float cx, float cy) const;
     /** 标题第几行从第几个字开始（UTF-16） */
     static std::vector<int> lineStarts(const std::string &title, const std::vector<std::string> &ls);
 

@@ -132,6 +132,8 @@ export struct NoteToolbar {
   /** 手写编辑中选中了一段字：“文字”只改这一段，显示的也是这一段的样式（selStyle） */
   @Prop textSel: boolean = false;
   @Prop selStyle: RichRun = new RichRun();
+  /** 每选中一次 +1：自动弹出文字样式面板（用户：选中后应该自动弹出来格式） */
+  @Prop @Watch('onSelRev') selRev: number = 0;
   send: (json: string) => void = (json: string) => {
   };
   onSelect: () => void = () => {
@@ -172,6 +174,13 @@ export struct NoteToolbar {
   @State private kindMenu: boolean = false;
   @State private arrowMenu: boolean = false;
   @State private moreMenu: boolean = false;
+
+  onSelRev(): void {
+    if (this.textSel) {
+      this.onFonts();
+      this.stylePop = true;
+    }
+  }
 
   private isCard(): boolean {
     return this.sel.kind === 'card';
@@ -367,7 +376,8 @@ export struct NoteToolbar {
   @Builder
   stylePanel() {
     Column({ space: 12 }) {
-      Text(this.textSel ? '改选中的字' : '改整张卡片（在卡片文字上拖一下可只选一段）')
+      Text(this.textSel ? (this.selStyle.t === 'math' ? '改选中的公式（只能改大小）' : '改选中的字') :
+        '改整张卡片（在卡片文字上拖一下可只选一段，点公式可单独改公式）')
         .fontSize(12)
         .fontColor(this.textSel ? Colors.accent : Colors.textSecondary)
         .width('100%')

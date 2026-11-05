@@ -80,6 +80,8 @@ export class RevItem {
   part: string = '';
   /** edit_req：点中的字位（UTF-16，公式算 1；-1 = 不知道） */
   index?: number;
+  /** edit_req：点中了正文里的公式 —— 它的位置（-1 = 没点中公式） */
+  math?: number;
   text: string = '';
   rev: number = 0;
 }

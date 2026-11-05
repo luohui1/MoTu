@@ -633,6 +633,36 @@ int CardCanvas::caretAt(const std::string &id, const std::string &part, float cx
     return st[static_cast<size_t>(li)] + std::max(0, std::min(u16Len(line), q.hitIdx));
 }
 
+int CardCanvas::mathAt(const std::string &id, float cx, float cy) const
+{
+    const Card *c = card(id);
+    auto ri = rects.find(id);
+    auto bl = bodyLay.find(id);
+    if (c == nullptr || ri == rects.end() || bl == bodyLay.end()) {
+        return -1;
+    }
+    const CRect &r = ri->second;
+    const CardParts p = parts(*c);
+    const float lx = cx - (r.x + kBar + kPadL), ly = cy - (r.y + p.bodyY + kBodyGap);
+    // 正文排版的第 i 个公式框对应第 i 个（有尺寸的）公式段；位置按 UTF-16 计、公式算 1
+    int unit = 0;
+    size_t bi = 0;
+    for (const Run &run : bodyRuns(*c)) {
+        if (!run.math) {
+            unit += u16Len(run.s);
+            continue;
+        }
+        if (run.w > 0 && run.h > 0 && bi < bl->second.boxes.size()) {
+            const RichBox &b = bl->second.boxes[bi++];
+            if (lx >= b.x - 2 && lx <= b.x + b.w + 2 && ly >= b.y - 2 && ly <= b.y + b.h + 2) {
+                return unit;
+            }
+        }
+        unit += 1;
+    }
+    return -1;
+}
+
 void CardCanvas::setImage(const std::string &key, const uint8_t *rgba, int w, int h)
 {
     if (key.empty() || rgba == nullptr || w <= 0 || h <= 0) {
@@ -1610,6 +1640,7 @@ void CardCanvas::tapCard(const std::string &id, float cx, float cy)
         editCard = id;
         editPart = partAt(id, cx, cy);
         editIndex = caretAt(id, editPart, cx, cy);
+        editMath = editPart == "body" ? mathAt(id, cx, cy) : -1;
         ++editRev;
         return;
     }
@@ -1633,6 +1664,7 @@ bool CardCanvas::tapEmpty(float cx, float cy, double tMs)
         editCard = id;
         editPart = "title";
         editIndex = 0;
+        editMath = -1;
         ++editRev;
         return true;
     }
@@ -2981,7 +3013,7 @@ std::string CardCanvas::stateJson(const CView &v) const
     }
     o += "]";
     o += ",\"edit_req\":{\"id\":" + quote(editCard) + ",\"part\":" + quote(editPart) + ",\"index\":" +
-         std::to_string(editIndex) + ",\"rev\":" + std::to_string(editRev) + "}";
+         std::to_string(editIndex) + ",\"math\":" + std::to_string(editMath) + ",\"rev\":" + std::to_string(editRev) + "}";
     if (!caretCard.empty() && caretIdx >= 0) {
         o += ",\"caret\":{\"id\":" + quote(caretCard) + ",\"part\":" + quote(caretPart) + ",\"index\":" +
              std::to_string(caretIdx) + "}";
