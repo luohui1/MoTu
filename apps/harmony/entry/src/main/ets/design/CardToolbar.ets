@@ -7,11 +7,11 @@
  *     卡片：一排卡片颜色 · 胶囊 / 折叠下游 · 复制 / 删除；多选：对齐 / 等距 / 等宽 · 复制 / 删除；
  *     连线：层级线 / 关系线 · 无箭头 / 单向 / 双向 · 标签 · 删除；容器：一排颜色 · 重命名 / 解散 · 删除；
  *     绘图：一排 8 种笔（钢笔 / 圆珠笔 / 铅笔 / 荧光笔 / 针管笔 / 毛笔 / 书法笔 / 马克笔）· 橡皮 / 套索 ·
- *           当前笔的粗细（− 档位 + 与三个常用档）· 一排颜色 · 压感（学 Word 的“绘图”选项卡，取代画布底部浮着的笔刷条）；
+ *           当前笔的粗细（− 档位 + 与三个常用档）· 压感 · 一排颜色（学 Word 的“绘图”选项卡，取代画布底部浮着的笔刷条）；
  *     视图：整理 / 适应全图 · 网格吸附 / 带下游 / 批注 · 导出。
  *   渐进式：选中文字 / 点中公式 / 打开手写面板 → 自动切到“开始”；选中连线 / 容器 / 多张卡片 → 自动切到对应选项卡；
  *   点“笔” → 自动切到“绘图”。
- * 按钮是系统 Button + SymbolGlyph + Text。
+ * 按钮是系统 Button + SymbolGlyph + Text；绘图选项卡的笔按钮画一小段该笔的笔迹（BrushPreview），颜色圆点选中时外加一圈同色描边。
  */
 import { SelInfo, RichRun } from '../engine/CanvasState';
 import { EngineCommands } from '../engine/EngineCommands';
@@ -21,6 +21,7 @@ import { ColorChoice, FontChoice, TEXT_COLORS, TextStyles } from '../engine/Text
 import { AppModel } from '../model/AppModel';
 import { AppActions } from '../model/AppActions';
 import { BrushKind, PenSlot, TOOL_ERASER, TOOL_LASSO } from './PenDock';
+import { BrushPreview } from './BrushPreview';
 import {
   DRAW_COLORS, DRAW_HIGHLIGHT_COLORS, levelToWidth, PenGroup, penSpec, PenSpec, quickLevels, widthToLevel
 } from './PenCatalog';
@@ -71,28 +72,6 @@ const TAB_CTX: string = 'ctx';
 const TAB_VIEW: string = 'view';
 const TAB_DRAW: string = 'draw';
 
-/** 笔型图标（系统 SymbolGlyph） */
-function brushSymbol(kind: BrushKind): Resource {
-  switch (kind) {
-    case BrushKind.Ballpoint:
-      return $r('sys.symbol.ballpointpen_tip');
-    case BrushKind.Pencil:
-      return $r('sys.symbol.pencil_tip');
-    case BrushKind.Highlighter:
-      return $r('sys.symbol.highlighter_tip');
-    case BrushKind.Marker:
-      return $r('sys.symbol.marker_tip');
-    case BrushKind.Fineliner:
-      return $r('sys.symbol.pencil_line');
-    case BrushKind.Brush:
-      return $r('sys.symbol.paintbrush');
-    case BrushKind.Calligraphy:
-      return $r('sys.symbol.beautiful_pen_tip_fill');
-    default:
-      return $r('sys.symbol.pen_tip');
-  }
-}
-
 const BTN_W: number = 46;
 const BTN_H: number = 44;
 const TAB_ROW_H: number = 38;
@@ -137,40 +116,71 @@ struct BarBtn {
   }
 }
 
-/** 一支笔：图标 + 名字，底下一条当前颜色（选中时抬起一点，底色高亮） */
+/** 一支笔：上面一小段它自己的笔迹（颜色、粗细变化一眼看出是哪种笔），下面名字；选中时底色高亮 */
 @Component
 struct PenBtn {
-  @Prop icon: Resource;
+  @Prop kind: BrushKind = BrushKind.Fountain;
   @Prop label: string = '';
-  @Prop color: string = '#2C2F36';
-  @Prop alpha: number = 1;
+  @Prop ink: string = '#2C2F36';
+  @Prop inkAlpha: number = 1;
+  @Prop pressureOn: boolean = true;
   @Prop active: boolean = false;
   onTap: () => void = () => {
   };
 
   build() {
-    Column({ space: 2 }) {
-      SymbolGlyph(this.icon)
-        .fontSize(21)
-        .fontColor([this.active ? Colors.accent : Colors.textPrimary])
+    Column({ space: 3 }) {
+      BrushPreview({ kind: this.kind, ink: this.ink, inkAlpha: this.inkAlpha, pressureOn: this.pressureOn })
       Text(this.label)
         .fontSize(10)
         .maxLines(1)
+        .fontWeight(this.active ? FontWeight.Medium : FontWeight.Normal)
         .fontColor(this.active ? Colors.accent : Colors.textSecondary)
-      Row()
-        .width(18)
-        .height(3)
-        .borderRadius(1.5)
-        .backgroundColor(this.color)
-        .opacity(this.alpha)
     }
-    .width(50)
+    .width(52)
     .height(BTN_H + 2)
     .justifyContent(FlexAlign.Center)
     .borderRadius(10)
     .backgroundColor(this.active ? Colors.accentSoft : Color.Transparent)
-    .translate({ y: this.active ? -1 : 0 })
-    .animation({ duration: 150, curve: Curve.EaseOut })
+    .accessibilityText(this.label)
+    .onClick(() => this.onTap())
+  }
+}
+
+/**
+ * 一个颜色圆点：选中时外面一圈同色描边（原来是白勾，黄色、浅绿上看不清；学 iOS / Goodnotes 选色）。
+ * hex 为空 = 默认文字色。
+ */
+@Component
+struct Swatch {
+  @Prop hex: string = '';
+  @Prop picked: boolean = false;
+  @Prop on: boolean = true;
+  @Prop dot: number = 22;
+  @Prop label: string = '';
+  onTap: () => void = () => {
+  };
+
+  build() {
+    Stack() {
+      Circle()
+        .width(this.dot + 9)
+        .height(this.dot + 9)
+        .fillOpacity(0)
+        .stroke(this.hex.length > 0 ? this.hex : Colors.textPrimary)
+        .strokeWidth(2)
+        .opacity(this.picked ? 1 : 0)
+      Circle()
+        .width(this.dot)
+        .height(this.dot)
+        .fill(this.hex.length > 0 ? this.hex : Colors.textPrimary)
+        .stroke(Colors.lineSubtle)
+        .strokeWidth(1)
+    }
+    .width(this.dot + 12)
+    .height(BTN_H)
+    .opacity(this.on ? 1 : 0.35)
+    .enabled(this.on)
     .accessibilityText(this.label)
     .onClick(() => this.onTap())
   }
@@ -437,21 +447,10 @@ export struct NoteToolbar {
   @Builder
   swatches() {
     ForEach(CARD_COLORS, (c: CardColor) => {
-      Stack() {
-        Circle()
-          .width(24)
-          .height(24)
-          .fill(c.hex)
-        if (this.sel.color === c.name) {
-          SymbolGlyph($r('sys.symbol.checkmark'))
-            .fontSize(13)
-            .fontColor([Color.White])
-        }
-      }
-      .width(32)
-      .height(BTN_H)
-      .accessibilityText(`颜色 ${c.name}`)
-      .onClick(() => this.pickSwatch(c.name))
+      Swatch({
+        hex: c.hex, dot: 24, picked: this.sel.color === c.name, label: `颜色 ${c.name}`,
+        onTap: () => this.pickSwatch(c.name)
+      })
     }, (c: CardColor) => c.name)
   }
 
@@ -488,23 +487,10 @@ export struct NoteToolbar {
       })
       this.divider()
       ForEach(TEXT_COLORS, (c: ColorChoice) => {
-        Stack() {
-          Circle()
-            .width(22)
-            .height(22)
-            .fill(c.hex.length > 0 ? c.hex : Colors.textPrimary)
-            .opacity(this.canStyle() ? 1 : 0.35)
-          if (this.dispColor() === c.hex && this.canStyle()) {
-            SymbolGlyph($r('sys.symbol.checkmark'))
-              .fontSize(12)
-              .fontColor([Color.White])
-          }
-        }
-        .width(30)
-        .height(BTN_H)
-        .accessibilityText(c.label)
-        .enabled(this.canStyle())
-        .onClick(() => this.onTextStyle('color', c.hex))
+        Swatch({
+          hex: c.hex, picked: this.canStyle() && this.dispColor() === c.hex, on: this.canStyle(), label: c.label,
+          onTap: () => this.onTextStyle('color', c.hex)
+        })
       }, (c: ColorChoice) => c.label)
       this.divider()
       ForEach(TextStyles.fonts(), (f: FontChoice) => {
@@ -649,8 +635,16 @@ export struct NoteToolbar {
     this.actions?.setSlotWidth(i, levelToWidth(v, sp));
   }
 
+  /** 当前笔的色板；当前色不在色板里（默认色 / 以前选的颜色）时放在最前面，好看出选的是哪个 */
   private penColors(i: number): string[] {
-    return this.penSpecOf(i).group === PenGroup.Highlight ? DRAW_HIGHLIGHT_COLORS : DRAW_COLORS;
+    const list: string[] = this.penSpecOf(i).group === PenGroup.Highlight ? DRAW_HIGHLIGHT_COLORS : DRAW_COLORS;
+    const cur: string = this.model.penSlots[i].color.toUpperCase();
+    for (const c of list) {
+      if (c.toUpperCase() === cur) {
+        return list;
+      }
+    }
+    return [this.model.penSlots[i].color].concat(list);
   }
 
   /** 选一支笔：同时切到笔工具（选择 / 橡皮 / 套索时也一样） */
@@ -658,15 +652,15 @@ export struct NoteToolbar {
     this.actions?.selectTool(i);
   }
 
-  /** 绘图：8 种笔 · 橡皮 / 套索 · 当前笔的粗细 / 颜色 / 压感，全部直接在栏里 */
+  /** 绘图：8 种笔 · 橡皮 / 套索 · 当前笔的粗细 / 压感 / 颜色，全部直接在栏里 */
   @Builder
   drawRow() {
     ForEach(this.model.penSlots, (s: PenSlot, i: number) => {
       PenBtn({
-        icon: brushSymbol(s.kind), label: penSpec(s.kind).name, color: s.color, alpha: s.opacity,
+        kind: s.kind, label: penSpec(s.kind).name, ink: s.color, inkAlpha: s.opacity, pressureOn: s.pressure,
         active: this.model.penTool === i, onTap: () => this.pickPen(i)
       })
-    }, (s: PenSlot, i: number) => `${i}-${s.kind}`)
+    }, (s: PenSlot, i: number) => `${i}-${s.kind}-${s.color}-${s.opacity}-${s.pressure}`)
     this.divider()
     BarBtn({
       icon: $r('sys.symbol.eraser_line'), label: '橡皮', active: this.model.penTool === TOOL_ERASER,
@@ -703,31 +697,20 @@ export struct NoteToolbar {
         .accessibilityText(`粗细 ${lv}`)
         .onClick(() => this.setPenLevel(this.curPen(), lv))
       }, (lv: number, k: number) => `${k}-${lv}`)
-      this.divider()
-      ForEach(this.penColors(this.curPen()), (c: string) => {
-        Stack() {
-          Circle()
-            .width(22)
-            .height(22)
-            .fill(c)
-          if (this.model.penSlots[this.curPen()].color.toUpperCase() === c.toUpperCase()) {
-            SymbolGlyph($r('sys.symbol.checkmark'))
-              .fontSize(12)
-              .fontColor([Color.White])
-          }
-        }
-        .width(30)
-        .height(BTN_H)
-        .accessibilityText(`颜色 ${c}`)
-        .onClick(() => this.actions?.selectColor(c))
-      }, (c: string) => c)
+      // 压感紧跟粗细（都是“这支笔怎么出墨”），放在颜色前面，免得被一排颜色挤出屏幕
       if (this.penSpecOf(this.curPen()).pressure) {
-        this.divider()
         TextBtn({
           text: '压感', active: this.model.penSlots[this.curPen()].pressure, minW: 0,
           onTap: () => this.actions?.setSlotPressure(this.curPen(), !this.model.penSlots[this.curPen()].pressure)
         })
       }
+      this.divider()
+      ForEach(this.penColors(this.curPen()), (c: string) => {
+        Swatch({
+          hex: c, picked: this.model.penSlots[this.curPen()].color.toUpperCase() === c.toUpperCase(),
+          label: `颜色 ${c}`, onTap: () => this.actions?.selectColor(c)
+        })
+      }, (c: string) => c)
     }
   }
 
