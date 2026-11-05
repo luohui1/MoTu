@@ -182,6 +182,9 @@ export struct TabletLayout {
             })
           }, (n: NoteMeta) => `${n.id}:${n.title}:${n.kind}:${n.id === this.model.openedId}`)
         }
+        // 标签少时靠左紧跟“首页”（Scroll 内容比视口窄时默认居中）
+        .constraintSize({ minWidth: '100%' })
+        .justifyContent(FlexAlign.Start)
       }
       .scrollable(ScrollDirection.Horizontal)
       .scrollBar(BarState.Off)
