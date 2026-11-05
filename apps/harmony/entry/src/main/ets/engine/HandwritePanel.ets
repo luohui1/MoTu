@@ -1,6 +1,8 @@
 /*
  * 手写面板：双击卡片 / 工具栏“手写”“公式”时从画布下方升起（我们自己做，不用系统输入法，也不再有悬浮编辑框）。
- *   - 手写页：用笔写字。停笔 0.6 秒把板上整行一起识别（华为端侧文字识别 Core Vision Kit textRecognition，
+ *   - 手写页：书写区是系统输入框，用笔直接写，系统全局手写（HiWrite，与输入法手写同一套，按笔顺 + 上下文）识别，
+ *     预上屏的字实时显示在卡片里、定下来的字插进卡片；系统手写没开时自动退回自己的画板：
+ *     停笔 0.6 秒把板上整行一起识别（华为端侧文字识别 Core Vision Kit textRecognition，
  *     不联网、不收费），结果实时显示在卡片里；再写会连同前面的字重新识别（整行上下文比单字准得多）；
  *     停笔 1.5 秒或写满一板就定下来、清板接着写。
  *   - 公式页：写完手动点“插入”才识别（端侧 Pix2Text-MFR，见 FormulaRecognizer），插到卡片正文末尾。
@@ -25,6 +27,20 @@ const LIVE_MS: number = 600;
 const COMMIT_MS: number = 1500;
 /** 写满一板（笔迹到了右边 / 底边）后多快定下来 */
 const FULL_COMMIT_MS: number = 350;
+/**
+ * 手写页用系统全局手写（HiWrite，com.huawei.hmos.hiwrite）识别：书写区是一个系统 TextArea，用笔直接在里面写，
+ * 系统按笔顺 + 上下文识别（与输入法手写同一套，比把笔迹画成图片再 OCR 准得多），识别结果插进卡片后清空。
+ * 系统手写没接管（设置里没开“全局手写输入”）时笔迹会直接送到应用：一笔里收到 3 次以上移动就判定没接管，
+ * 这一笔转交自己的画板，本次运行改用画板 + Core Vision OCR。
+ */
+const USE_SYS_HANDWRITING: boolean = true;
+const PAD_ID: string = 'motuHandwritePad';
+/** 一笔里应用收到这么多次移动 = 系统手写没接管 */
+const SYS_MISS_MOVES: number = 3;
+/** 系统接管了笔迹（应用收不到移动），但落笔后这么久还没送回任何文字（含预上屏）= 系统手写不出字，改用画板 */
+const SYS_NO_TEXT_MS: number = 10000;
+/** 本次运行里系统手写没接管过：之后打开面板直接用画板 */
+let sysHandwritingMissed: boolean = false;
 
 export const MODE_TEXT: number = 0;
 export const MODE_MATH: number = 1;
@@ -100,6 +116,15 @@ export struct HandwritePanel {
   private chain: Promise<void> = Promise.resolve();
   private padW: number = 0;
   private padH: number = 0;
+  /** 系统手写书写区（TextArea）：识别结果进来后马上交给卡片并清空 */
+  @State private sysText: string = '';
+  private ta: TextAreaController = new TextAreaController();
+  /** 系统手写没接管，改用画板 + OCR */
+  @State private sysOff: boolean = sysHandwritingMissed;
+  /** 书写区当前这一笔应用收到的移动次数 */
+  private sysMoves: number = 0;
+  /** 等系统手写送回文字的计时（落笔开始，收到文字清掉） */
+  private sysWaitTimer: number = -1;
 
   aboutToAppear(): void {
     if (this.mode !== MODE_TEXT) {
@@ -149,6 +174,8 @@ export struct HandwritePanel {
   }
 
   private clearTimers(): void {
+    clearTimeout(this.sysWaitTimer);
+    this.sysWaitTimer = -1;
     clearTimeout(this.liveTimer);
     clearTimeout(this.commitTimer);
     this.liveTimer = -1;
@@ -330,6 +357,106 @@ export struct HandwritePanel {
     }
   }
 
+  /** 文字页用系统手写（没接管过、开关开着） */
+  private useSys(): boolean {
+    return USE_SYS_HANDWRITING && !this.sysOff && !this.isMath();
+  }
+
+  /**
+   * 书写区（TextArea）收到的笔事件：系统手写接管时应用只收到落笔（随后是取消），收不到移动；
+   * 一笔里收到 SYS_MISS_MOVES 次以上移动 = 没接管 —— 这一笔交给画板识别，之后改用画板。
+   */
+  private onSysTouch(e: TouchEvent): void {
+    if (e.sourceTool !== SourceTool.Pen) {
+      return;
+    }
+    const t: TouchObject = e.changedTouches.length > 0 ? e.changedTouches[0] : e.touches[0];
+    if (e.type === TouchType.Down) {
+      this.sysMoves = 0;
+      this.curId = t.id;
+      this.cur = [new PadPoint(t.x, t.y)];
+      Log.i('[系统手写] 落笔');
+      if (this.sysWaitTimer < 0) {
+        this.sysWaitTimer = setTimeout(() => this.sysNoText(), SYS_NO_TEXT_MS);
+      }
+      return;
+    }
+    if (t.id !== this.curId) {
+      return;
+    }
+    if (e.type === TouchType.Move) {
+      for (const h of e.getHistoricalPoints()) {
+        this.cur.push(new PadPoint(h.touchObject.x, h.touchObject.y));
+      }
+      this.cur.push(new PadPoint(t.x, t.y));
+      this.sysMoves++;
+      return;
+    }
+    if (e.type === TouchType.Up || e.type === TouchType.Cancel) {
+      const missed: boolean = this.sysMoves >= SYS_MISS_MOVES && this.cur.length > 1;
+      Log.i(`[系统手写] 抬笔 ${e.type} 移动 ${this.sysMoves} 次${missed ? '：系统手写没接管，改用画板识别' : ''}`);
+      if (missed) {
+        clearTimeout(this.sysWaitTimer);
+        this.sysWaitTimer = -1;
+        sysHandwritingMissed = true;
+        this.strokes.push(this.cur);
+        this.seq++;
+        this.padEmpty = false;
+        this.sysOff = true;  // 换成画板（onReady 时把这一笔画出来）
+        this.hint = '系统手写没开，已改用图片识别；在 设置 › 手写笔 打开“全局手写输入”会准很多';
+        this.schedule();
+      }
+      this.cur = [];
+      this.curId = -1;
+      this.sysMoves = 0;
+    }
+  }
+
+  /** 系统接管了笔迹却一直没送回文字：改用画板（这次写的要重写） */
+  private sysNoText(): void {
+    this.sysWaitTimer = -1;
+    if (!this.useSys()) {
+      return;
+    }
+    Log.w(`[系统手写] 落笔 ${SYS_NO_TEXT_MS} ms 没收到文字，改用画板识别`);
+    sysHandwritingMissed = true;
+    this.sysOff = true;
+    this.hint = '系统手写没有返回文字，已改用图片识别，请再写一次';
+  }
+
+  /** 系统手写的书写区获得焦点（有光标系统才接管笔迹），不弹键盘 */
+  private focusPad(): void {
+    try {
+      this.getUIContext().getFocusController().requestFocus(PAD_ID);
+    } catch (e) {
+      Log.w(`[系统手写] 聚焦失败 ${JSON.stringify(e)}`);
+    }
+  }
+
+  /**
+   * 系统手写写进来的字：预上屏（还在识别）实时显示在卡片里；定下来的字插进卡片、清空书写区。
+   * value 里含预上屏文字时按 previewText 的位置去掉，只交定下来的部分。
+   */
+  private onSysChange(value: string, preview?: PreviewText): void {
+    const pv: string = preview !== undefined && preview.value !== undefined ? preview.value : '';
+    Log.i(`[系统手写] value=「${value}」 preview=「${pv}」@${preview?.offset ?? -1}`);
+    clearTimeout(this.sysWaitTimer);
+    this.sysWaitTimer = -1;
+    let done: string = value;
+    if (pv.length > 0 && preview !== undefined && preview.offset >= 0 &&
+      value.substring(preview.offset, preview.offset + pv.length) === pv) {
+      done = value.substring(0, preview.offset) + value.substring(preview.offset + pv.length);
+    }
+    if (done.length > 0) {
+      this.onText(done, true);
+      this.sysText = pv;  // 只留还在识别的那部分
+      this.hint = '';
+    } else if (pv.length > 0) {
+      this.onText(pv, false);
+      this.hint = `识别：${pv}`;
+    }
+  }
+
   /** 去掉识别结果里的换行和汉字之间的空格 */
   static clean(v: string): string {
     return v.replace(/\s*\n\s*/g, '')
@@ -428,19 +555,49 @@ export struct HandwritePanel {
       .padding({ left: 12, right: 12 })
 
       Stack() {
-        if (this.padEmpty) {
-          Text(this.isMath() ? '在这里写公式，写完点“插入”' : '用笔在这里写字，停笔自动识别进卡片')
-            .fontSize(16)
-            .fontColor(Colors.textTertiary)
+        if (this.useSys()) {
+          // 系统全局手写：用笔直接在框里写，系统识别后写进来（onSysChange 转交卡片）
+          // text 双向绑定：输入框里的字随时同步到 sysText，交给卡片后置空才会真的清掉输入框
+          TextArea({ text: $$this.sysText, placeholder: '用笔直接在这里写字，系统手写识别后进卡片', controller: this.ta })
+            .id(PAD_ID)
+            .width('100%')
+            .height('100%')
+            .fontSize(24)
+            .fontColor(Colors.textPrimary)
+            .placeholderColor(Colors.textTertiary)
+            .placeholderFont({ size: 16 })
+            .caretColor(Colors.accent)
+            .backgroundColor(Color.Transparent)
+            .borderRadius(14)
+            .enablePreviewText(true)
+            .enableKeyboardOnFocus(false)
+            .selectionMenuHidden(true)
+            .barState(BarState.Off)
+            .defaultFocus(true)
+            .onAppear(() => this.focusPad())
+            .onChange((value: string, preview?: PreviewText) => this.onSysChange(value, preview))
+            .onEditChange((editing: boolean) => {
+              Log.i(`[系统手写] 编辑状态 ${editing}`);
+            })
+            // 手指 / 手掌不点进输入框（免得弹键盘），只认笔
+            .onTouchIntercept((e: TouchEvent) => e.sourceTool === SourceTool.Pen ? HitTestMode.Default : HitTestMode.None)
+            .onTouch((e: TouchEvent) => this.onSysTouch(e))
+        } else {
+          if (this.padEmpty) {
+            Text(this.isMath() ? '在这里写公式，写完点“插入”' : '用笔在这里写字，停笔自动识别进卡片')
+              .fontSize(16)
+              .fontColor(Colors.textTertiary)
+          }
+          Canvas(this.g)
+            .width('100%')
+            .height('100%')
+            .onReady(() => this.redraw())
+            .onAreaChange((o: Area, n: Area) => {
+              this.padW = Number(n.width);
+              this.padH = Number(n.height);
+            })
+            .onTouch((e: TouchEvent) => this.onPadTouch(e))
         }
-        Canvas(this.g)
-          .width('100%')
-          .height('100%')
-          .onAreaChange((o: Area, n: Area) => {
-            this.padW = Number(n.width);
-            this.padH = Number(n.height);
-          })
-          .onTouch((e: TouchEvent) => this.onPadTouch(e))
       }
       .width('100%')
       .layoutWeight(1)
