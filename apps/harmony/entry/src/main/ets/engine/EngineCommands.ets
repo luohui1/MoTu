@@ -89,6 +89,13 @@ class ToolCmd {
   eraser: string = 'stroke';
 }
 
+/** 橡皮模式：point 精准擦（方块擦头）/ lasso 圈擦 / stroke 整笔擦；size = 擦头边长（屏幕 vp） */
+class EraserCmd {
+  cmd: string = 'set_eraser';
+  mode: string = 'point';
+  size: number = 24;
+}
+
 class BrushCmd {
   cmd: string = 'set_brush';
   brush: string = 'pen';
@@ -352,6 +359,13 @@ export class EngineCommands {
   static setTool(tool: string): string {
     const c: ToolCmd = new ToolCmd();
     c.tool = tool;
+    return JSON.stringify(c);
+  }
+
+  static setEraser(mode: string, size: number): string {
+    const c: EraserCmd = new EraserCmd();
+    c.mode = mode;
+    c.size = size;
     return JSON.stringify(c);
   }
 

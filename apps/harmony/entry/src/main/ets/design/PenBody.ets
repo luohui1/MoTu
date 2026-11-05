@@ -3,7 +3,8 @@
  * 墨图自己的笔：白色笔杆 + 柔和的圆柱高光；笔杆靠笔尖一端套一圈当前墨色的色环；笔尖按笔型各画各的：
  *   钢笔：金属笔尖 + 中缝 + 透气孔（墨色）；圆珠笔：锥形笔头 + 金属尖 + 墨色小珠；铅笔：削开的木头 + 墨色笔芯；
  *   荧光笔：斜切毡头（半透明墨色）；马克笔：圆头毡尖（墨色）；针管笔：细金属管 + 墨色针尖；
- *   毛笔：金属笔箍 + 墨色渐变的笔毫；书法笔：平头宽笔尖，尖端一道墨色；橡皮：粉色橡皮头；套索：锥形笔头 + 虚线圈。
+ *   毛笔：金属笔箍 + 墨色渐变的笔毫；书法笔：平头宽笔尖，尖端一道墨色；套索：锥形笔头 + 虚线圈；
+ *   橡皮：一块方形橡皮（用户 2026-11-05：“橡皮擦做成方块”）——粉色橡皮块 + 蓝色纸套。
  * 画法：Canvas 2D，按“笔尖朝上”的坐标画（宽 W、长 L），朝左 / 朝右时整体旋转；笔杆比显示区长，由笔栏裁掉，
  * 看起来像笔从笔栏边缘伸出来（选中的笔伸得更多，由笔栏用 translate 控制）。
  * 依据：Canvas / CanvasRenderingContext2D https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-components-canvas-canvas
@@ -331,20 +332,36 @@ export struct PenBody {
     g.fill();
   }
 
+  /** 方形橡皮：宽的粉色橡皮块，后半截套着纸套（纸套延伸到画布末端，被笔栏裁掉） */
   private drawEraser(): void {
     const g: CanvasRenderingContext2D = this.g;
-    this.body(31, 8, false);
-    this.poly([CX - 8, 26.5, CX + 8, 26.5, CX + 8, 31.5, CX - 8, 31.5]);
-    g.fillStyle = this.metalFill(CX - 8, CX + 8);
-    g.fill();
-    this.roundRect(CX - 7.5, 5, 15, 22, 5.5);
-    const gr: CanvasGradient = g.createLinearGradient(CX - 7.5, 0, CX + 7.5, 0);
-    gr.addColorStop(0, '#EE97A2');
-    gr.addColorStop(0.42, '#FBD5DA');
-    gr.addColorStop(1, '#E78894');
-    g.fillStyle = gr;
+    const half: number = 13;
+    // 橡皮块（略带倒角）
+    this.roundRect(CX - half, 4, half * 2, PEN_L, 4);
+    const rubber: CanvasGradient = g.createLinearGradient(CX - half, 0, CX + half, 0);
+    rubber.addColorStop(0, '#EE9AA6');
+    rubber.addColorStop(0.35, '#FBD6DC');
+    rubber.addColorStop(1, '#E58A97');
+    g.fillStyle = rubber;
     g.fill();
     this.edge();
+    // 擦过的那一头：浅一点的斜面
+    this.poly([CX - half + 1, 5, CX + half - 1, 5, CX + half - 1, 9, CX - half + 1, 9]);
+    g.fillStyle = 'rgba(255,255,255,0.35)';
+    g.fill();
+    // 纸套
+    this.poly([CX - half - 0.5, 24, CX + half + 0.5, 24, CX + half + 0.5, PEN_L + 2, CX - half - 0.5, PEN_L + 2]);
+    const sleeve: CanvasGradient = g.createLinearGradient(CX - half, 0, CX + half, 0);
+    sleeve.addColorStop(0, '#3E78D6');
+    sleeve.addColorStop(0.4, '#6FA2F0');
+    sleeve.addColorStop(1, '#3569C2');
+    g.fillStyle = sleeve;
+    g.fill();
+    this.edge();
+    // 纸套上的白色细条
+    this.poly([CX - half - 0.5, 29, CX + half + 0.5, 29, CX + half + 0.5, 31, CX - half - 0.5, 31]);
+    g.fillStyle = 'rgba(255,255,255,0.85)';
+    g.fill();
   }
 
   private drawLasso(): void {

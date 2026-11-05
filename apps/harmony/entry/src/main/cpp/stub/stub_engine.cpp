@@ -108,7 +108,7 @@ struct MotuEngine {
     std::string paper = "blank";
     bool annotations = true;  // 批注层显示 / 隐藏
     // 指针状态
-    enum class Drag { None, Ink, Pan, Erase, Tap, Canvas, Lasso, MoveSel, Mini } drag = Drag::None;
+    enum class Drag { None, Ink, Pan, Erase, EraseLasso, Tap, Canvas, Lasso, MoveSel, Mini } drag = Drag::None;
     Stroke cur;
     std::vector<Pt> lasso;                 // 套索路径（内容坐标）
     std::vector<size_t> selStrokes;        // 套索选中的笔迹下标
@@ -118,6 +118,12 @@ struct MotuEngine {
     double downMs = 0;          // 本次按下的时间
     double lastInkEndMs = -1e9; // 上一笔落盘的时间（书写中的点是墨点，不当点选）
     bool erasedThisDrag = false;
+    // 橡皮（set_eraser）：point 精准擦（方块擦头，只擦掉擦头下面的那一段，笔迹从断口切开）/
+    // lasso 圈擦（画一圈，圈里的部分擦掉）/ stroke 整笔擦（碰到哪笔删哪笔）
+    std::string eraseMode = "point";
+    float eraseSize = 24;            // 擦头边长（屏幕逻辑像素，与缩放无关）
+    bool eraserShown = false;        // 擦头方块显示中（按下到抬起）
+    float eraserX = 0, eraserY = 0;  // 擦头中心（内容坐标）
     float pinchLast = 1, pinchDx = 0, pinchDy = 0;
     Theme theme;
     std::string lastError;
@@ -471,6 +477,156 @@ void eraseAt(MotuEngine *e, float cx, float cy, float radius)
     }
 }
 
+/** 把笔迹加密到相邻点间距不超过 step（只用于被擦到的笔迹，切口才准）；压力线性插值 */
+std::vector<Pt> densify(const std::vector<Pt> &pts, float step)
+{
+    std::vector<Pt> out;
+    if (pts.empty()) {
+        return out;
+    }
+    out.reserve(pts.size() * 2);
+    out.push_back(pts[0]);
+    for (size_t i = 1; i < pts.size(); ++i) {
+        const Pt &a = pts[i - 1];
+        const Pt &b = pts[i];
+        const float d = std::hypot(b.x - a.x, b.y - a.y);
+        const int n = std::max(1, static_cast<int>(std::ceil(d / step)));
+        for (int k = 1; k <= n; ++k) {
+            const float t = static_cast<float>(k) / static_cast<float>(n);
+            Pt q;
+            q.x = a.x + (b.x - a.x) * t;
+            q.y = a.y + (b.y - a.y) * t;
+            q.p = a.p + (b.p - a.p) * t;
+            out.push_back(q);
+        }
+    }
+    return out;
+}
+
+/**
+ * 按“哪些点要擦掉”切开笔迹：区域外框（内容坐标）碰不到的笔迹原样保留；碰到的先加密，再把要擦的点去掉，
+ * 留下的每一段连续点各成一笔（同色、同宽、同笔型、同附着卡片）。返回有没有擦到东西。
+ * inside(x, y, halfWidth)：内容坐标下这个点（算上笔迹半宽）是否在擦除区域里。
+ */
+template <typename F>
+bool cutStrokes(MotuEngine *e, float rx0, float ry0, float rx1, float ry1, float step, F inside)
+{
+    e->canvas.relayout();
+    std::vector<Stroke> out;
+    out.reserve(e->m.strokes.size() + 4);
+    bool any = false;
+    for (const auto &st : e->m.strokes) {
+        float ox = 0, oy = 0;
+        if (!strokeOrigin(e, st, ox, oy) || st.pts.empty()) {
+            out.push_back(st);
+            continue;
+        }
+        const float hw = st.width * 0.5f;
+        float bx0 = st.pts[0].x, by0 = st.pts[0].y, bx1 = bx0, by1 = by0;
+        for (const auto &q : st.pts) {
+            bx0 = std::min(bx0, q.x);
+            by0 = std::min(by0, q.y);
+            bx1 = std::max(bx1, q.x);
+            by1 = std::max(by1, q.y);
+        }
+        if (bx1 + ox + hw < rx0 || bx0 + ox - hw > rx1 || by1 + oy + hw < ry0 || by0 + oy - hw > ry1) {
+            out.push_back(st);
+            continue;
+        }
+        const std::vector<Pt> dense = densify(st.pts, step);
+        std::vector<bool> gone(dense.size(), false);
+        bool hit = false;
+        for (size_t i = 0; i < dense.size(); ++i) {
+            if (inside(dense[i].x + ox, dense[i].y + oy, hw)) {
+                gone[i] = true;
+                hit = true;
+            }
+        }
+        if (!hit) {
+            out.push_back(st);
+            continue;
+        }
+        any = true;
+        Stroke piece = st;
+        piece.pts.clear();
+        for (size_t i = 0; i <= dense.size(); ++i) {
+            if (i == dense.size() || gone[i]) {
+                // 切剩的单个点（断口边上的残点）不留
+                if (piece.pts.size() >= 2) {
+                    out.push_back(piece);
+                }
+                piece.pts.clear();
+            } else {
+                piece.pts.push_back(dense[i]);
+            }
+        }
+    }
+    if (any) {
+        if (!e->erasedThisDrag) {
+            snapshot(e);
+            e->erasedThisDrag = true;
+        }
+        e->m.strokes.swap(out);
+        e->selStrokes.clear();
+    }
+    return any;
+}
+
+/** 精准擦：方块擦头（边长 eraseSize 屏幕像素）盖住的墨迹擦掉 */
+bool erasePoint(MotuEngine *e, float cx, float cy)
+{
+    const float half = e->eraseSize * 0.5f / e->zoom;
+    return cutStrokes(e, cx - half, cy - half, cx + half, cy + half, 1.5f / e->zoom,
+                      [&](float x, float y, float hw) {
+                          return std::fabs(x - cx) <= half + hw && std::fabs(y - cy) <= half + hw;
+                      });
+}
+
+/** 擦头落在一点：按模式精准擦或整笔擦 */
+void eraseHere(MotuEngine *e, float cx, float cy)
+{
+    if (e->eraseMode == "stroke") {
+        eraseAt(e, cx, cy, e->eraseSize * 0.5f / e->zoom);
+    } else {
+        erasePoint(e, cx, cy);
+    }
+}
+
+/** 擦头从上一位置扫到 (cx, cy)：按半个擦头的间距补点，快速划过也不漏 */
+void eraseSweep(MotuEngine *e, float cx, float cy)
+{
+    const float half = std::max(0.5f, e->eraseSize * 0.5f / e->zoom);
+    const float d = std::hypot(cx - e->eraserX, cy - e->eraserY);
+    const int n = std::max(1, static_cast<int>(std::ceil(d / half)));
+    const float x0 = e->eraserX, y0 = e->eraserY;
+    for (int k = 1; k <= n; ++k) {
+        const float t = static_cast<float>(k) / static_cast<float>(n);
+        eraseHere(e, x0 + (cx - x0) * t, y0 + (cy - y0) * t);
+    }
+    e->eraserX = cx;
+    e->eraserY = cy;
+}
+
+bool pointInPolygon(const std::vector<Pt> &poly, float x, float y);
+
+/** 圈擦：圈里的墨迹擦掉（跨在圈上的笔迹从圈边切开，圈外的部分留着） */
+bool eraseInLasso(MotuEngine *e)
+{
+    if (e->lasso.size() < 3) {
+        return false;
+    }
+    float x0 = e->lasso[0].x, y0 = e->lasso[0].y, x1 = x0, y1 = y0;
+    for (const auto &q : e->lasso) {
+        x0 = std::min(x0, q.x);
+        y0 = std::min(y0, q.y);
+        x1 = std::max(x1, q.x);
+        y1 = std::max(y1, q.y);
+    }
+    const std::vector<Pt> &poly = e->lasso;
+    return cutStrokes(e, x0, y0, x1, y1, 1.5f / e->zoom,
+                      [&](float x, float y, float) { return pointInPolygon(poly, x, y); });
+}
+
 void inkAdd(MotuEngine *e, float vx, float vy, float pressure)
 {
     Pt p;
@@ -688,8 +844,21 @@ std::string onPointer(MotuEngine *e, const Json &j)
             e->drag = MotuEngine::Drag::Mini;  // 缩略图：点按 / 拖动定位
             miniNavigate(e, x, y);
         } else if (device == "eraser" || (penLike && e->tool == "eraser")) {
-            e->drag = MotuEngine::Drag::Erase;
-            eraseAt(e, cx, cy, 8);
+            if (e->eraseMode == "lasso") {
+                e->drag = MotuEngine::Drag::EraseLasso;  // 圈擦：先画圈，抬笔时擦掉圈里的
+                e->selStrokes.clear();
+                e->lasso.clear();
+                Pt q;
+                q.x = cx;
+                q.y = cy;
+                e->lasso.push_back(q);
+            } else {
+                e->drag = MotuEngine::Drag::Erase;
+                e->eraserShown = true;
+                e->eraserX = cx;
+                e->eraserY = cy;
+                eraseHere(e, cx, cy);
+            }
         } else if (penLike && e->tool == "lasso") {
             float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
             if (!e->selStrokes.empty() && selectionBounds(e, x0, y0, x1, y1) && cx >= x0 - 10 && cx <= x1 + 10 &&
@@ -750,7 +919,12 @@ std::string onPointer(MotuEngine *e, const Json &j)
                 }
             }
         } else if (e->drag == MotuEngine::Drag::Erase) {
-            eraseAt(e, cx, cy, 8);
+            eraseSweep(e, cx, cy);
+        } else if (e->drag == MotuEngine::Drag::EraseLasso) {
+            Pt q;
+            q.x = cx;
+            q.y = cy;
+            e->lasso.push_back(q);
         } else if (e->drag == MotuEngine::Drag::Mini) {
             miniNavigate(e, x, y);
         } else if (e->drag == MotuEngine::Drag::Lasso) {
@@ -830,8 +1004,21 @@ std::string onPointer(MotuEngine *e, const Json &j)
                 e->selStrokes.clear();
                 ++e->rev;
             }
-        } else if (drag == MotuEngine::Drag::Erase && e->erasedThisDrag) {
-            changed(e);
+        } else if (drag == MotuEngine::Drag::Erase) {
+            e->eraserShown = false;
+            if (e->erasedThisDrag) {
+                changed(e);
+            } else {
+                ++e->rev;
+            }
+        } else if (drag == MotuEngine::Drag::EraseLasso) {
+            const bool cut = up && eraseInLasso(e);
+            e->lasso.clear();
+            if (cut) {
+                changed(e);
+            } else {
+                ++e->rev;
+            }
         } else if (drag == MotuEngine::Drag::Lasso) {
             lassoSelect(e);
             e->lasso.clear();
@@ -960,6 +1147,12 @@ std::string applyOne(MotuEngine *e, const Json &j)
     }
     if (cmd == "set_tool") {
         e->tool = j.str("tool", "pen");
+        return ok();
+    }
+    if (cmd == "set_eraser") {
+        const std::string mode = j.str("mode", e->eraseMode);
+        e->eraseMode = mode == "lasso" || mode == "stroke" ? mode : "point";
+        e->eraseSize = std::max(6.0f, std::min(120.0f, static_cast<float>(j.num("size", e->eraseSize))));
         return ok();
     }
     if (cmd == "set_brush") {
@@ -1281,13 +1474,24 @@ void drawSelection(MotuEngine *e, motu::Raster &r, float scale)
     const Rgba ac = e->theme.selection;
     auto X = [&](float cx) { return (cx * e->zoom + e->panX) * scale; };
     auto Y = [&](float cy) { return (cy * e->zoom + e->panY) * scale; };
-    if (e->drag == MotuEngine::Drag::Lasso && e->lasso.size() > 1) {
+    const bool eraseLasso = e->drag == MotuEngine::Drag::EraseLasso;
+    if ((e->drag == MotuEngine::Drag::Lasso || eraseLasso) && e->lasso.size() > 1) {
+        // 圈擦的圈用暖红色，和选择套索区分开
+        const Rgba lc = eraseLasso ? motu::rgbaFromHex("#F0586A", ac) : ac;
         for (size_t i = 1; i < e->lasso.size(); ++i) {
             r.segment(X(e->lasso[i - 1].x), Y(e->lasso[i - 1].y), X(e->lasso[i].x), Y(e->lasso[i].y), 1.5f * scale,
-                      1.5f * scale, ac);
+                      1.5f * scale, lc);
         }
         r.segment(X(e->lasso.back().x), Y(e->lasso.back().y), X(e->lasso[0].x), Y(e->lasso[0].y), 1.0f * scale,
-                  1.0f * scale, motu::withAlpha(ac, 0.4f));
+                  1.0f * scale, motu::withAlpha(lc, 0.4f));
+    }
+    if (e->eraserShown && e->drag == MotuEngine::Drag::Erase) {
+        // 擦头：白色方块 + 描边（精准擦灰边、整笔擦红边），中心在笔尖
+        const float hs = e->eraseSize * 0.5f * scale;
+        const float ex = X(e->eraserX), ey = Y(e->eraserY);
+        r.fillRoundRect(ex - hs, ey - hs, hs * 2, hs * 2, 3 * scale, motu::withAlpha(motu::rgbaFromHex("#FFFFFF", ac), 0.7f));
+        r.strokeRoundRect(ex - hs, ey - hs, hs * 2, hs * 2, 3 * scale, 1.2f * scale,
+                          motu::rgbaFromHex(e->eraseMode == "stroke" ? "#F0586A" : "#8A94A6", ac));
     }
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     if (!e->selStrokes.empty() && selectionBounds(e, x0, y0, x1, y1)) {

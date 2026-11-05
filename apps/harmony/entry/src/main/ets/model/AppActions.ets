@@ -20,6 +20,8 @@ export interface AppActions {
   /** 鸿蒙电脑：在新窗口打开（specified 多实例） */
   openInNewWindow(id: string): void;
   closeNote(): void;
+  /** 顶栏标签：关掉一个打开着的笔记（关的是当前笔记时切到相邻标签，没有了就回首页） */
+  closeTab(id: string): void;
   renameNote(id: string, title: string): void;
   deleteNote(id: string): void;
   reloadNotes(): void;
@@ -48,6 +50,8 @@ export interface AppActions {
   selectColor(color: string): void;
   setSlotWidth(slot: number, width: number): void;
   setSlotPressure(slot: number, on: boolean): void;
+  /** 橡皮模式（point / lasso / stroke）与擦头大小（vp），同时拿起橡皮 */
+  setEraser(mode: string, size: number): void;
   /** 笔参数面板：不透明度 0.1–1 */
   setSlotOpacity(slot: number, opacity: number): void;
   /** 笔参数面板：切换同组笔身（圆珠笔 / 钢笔、马克笔 / 荧光笔） */

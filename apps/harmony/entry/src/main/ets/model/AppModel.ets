@@ -90,6 +90,8 @@ export enum NameDialogKind {
  * = minSideBarWidth 260 + minContentWidth 560；窄于它（平板竖屏约 736vp）侧栏浮在内容上。
  */
 export const SIDEBAR_EMBED_MIN: number = 820;
+/** 顶栏最多留几个打开的笔记标签 */
+export const OPEN_TABS_MAX: number = 8;
 
 @Observed
 export class AppModel {
@@ -123,6 +125,8 @@ export class AppModel {
   movingNoteId: string = '';
   /** 当前打开的笔记 id（空 = 未打开） */
   openedId: string = '';
+  /** 顶栏标签：打开过的笔记（按打开顺序，最多 OPEN_TABS_MAX 个），点标签快速切换 */
+  openTabs: string[] = [];
   /** 列表里高亮的笔记 id（PC 单击选中、双击打开） */
   selectedId: string = '';
 
@@ -165,6 +169,10 @@ export class AppModel {
   // —— 书写工具 ——
   penSlots: PenSlot[] = defaultPenSlots();
   penTool: number = 0;
+  /** 橡皮：point 精准擦 / lasso 圈擦 / stroke 整笔擦（用户 2026-11-05） */
+  eraserMode: string = 'point';
+  /** 擦头边长（vp） */
+  eraserSize: number = 24;
   penColor: string = '#2C2F36';
   /** 内容区左下角显示帧率 / 落笔延迟（⋯ 菜单开关，实测用） */
   showStats: boolean = false;

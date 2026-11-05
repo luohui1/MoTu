@@ -10,7 +10,7 @@ import nativeEngine from 'libmotu_native.so';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { promptAction } from '@kit.ArkUI';
 import { AppActions } from './AppActions';
-import { AppModel, HomeSection, NameDialogKind, NewFlowStage, PickerKind, ViewMode } from './AppModel';
+import { AppModel, HomeSection, NameDialogKind, NewFlowStage, OPEN_TABS_MAX, PickerKind, ViewMode } from './AppModel';
 import { DocRef, FolderInfo, NotebookInfo, NoteKind, NoteMeta } from '../workspace/NoteMeta';
 import { Workspace } from '../workspace/Workspace';
 import { DEFAULT_NOTEBOOK, NoteStore } from '../workspace/NoteStore';
@@ -182,6 +182,12 @@ export class AppController implements AppActions {
     });
   }
 
+  setEraser(mode: string, size: number): void {
+    this.model.eraserMode = mode;
+    this.model.eraserSize = Math.round(Math.min(80, Math.max(8, size)));
+    this.selectTool(TOOL_ERASER);
+  }
+
   setSlotPressure(slot: number, on: boolean): void {
     this.updateSlot(slot, (old: PenSlot) => {
       const next: PenSlot = cloneSlot(old);
@@ -230,6 +236,7 @@ export class AppController implements AppActions {
       nativeEngine.applyCommand(handle, EngineCommands.setTool('select'));
     } else if (t === TOOL_ERASER) {
       nativeEngine.applyCommand(handle, EngineCommands.setTool('eraser'));
+      nativeEngine.applyCommand(handle, EngineCommands.setEraser(this.model.eraserMode, this.model.eraserSize));
     } else if (t === TOOL_LASSO) {
       nativeEngine.applyCommand(handle, EngineCommands.setTool('lasso'));
     } else if (t < this.model.penSlots.length) {
@@ -419,6 +426,7 @@ export class AppController implements AppActions {
     this.model.viewMode = ViewMode.Map;
     this.model.splitRatio = note.docs.length > 0 ? 0.5 : this.model.splitRatio;
     this.model.openedId = id;
+    this.addTab(id);
     this.storage.set<string>(StoreKeys.CURRENT_NOTE, id);
     if (note.docs.length > 0) {
       this.activateDocs(note);
@@ -449,6 +457,38 @@ export class AppController implements AppActions {
     });
   }
 
+  /** 记进顶栏标签：已在就不动；超出上限时去掉最早打开、且不是当前的那个 */
+  private addTab(id: string): void {
+    if (this.model.openTabs.indexOf(id) >= 0) {
+      return;
+    }
+    const tabs: string[] = this.model.openTabs.slice();
+    tabs.push(id);
+    while (tabs.length > OPEN_TABS_MAX) {
+      const drop: number = tabs[0] === id ? 1 : 0;
+      tabs.splice(drop, 1);
+    }
+    this.model.openTabs = tabs;
+  }
+
+  closeTab(id: string): void {
+    const i: number = this.model.openTabs.indexOf(id);
+    if (i < 0) {
+      return;
+    }
+    const tabs: string[] = this.model.openTabs.slice();
+    tabs.splice(i, 1);
+    this.model.openTabs = tabs;
+    if (this.model.openedId !== id) {
+      return;
+    }
+    if (tabs.length > 0) {
+      this.openNote(tabs[Math.min(i, tabs.length - 1)]);
+    } else {
+      this.closeNote();
+    }
+  }
+
   closeNote(): void {
     this.flushAll();
     // 回到笔记所在的位置：改动过的笔记排到"最近"前面
@@ -477,6 +517,9 @@ export class AppController implements AppActions {
   deleteNote(id: string): void {
     if (this.model.openedId === id) {
       this.closeNote();
+    }
+    if (this.model.openTabs.indexOf(id) >= 0) {
+      this.model.openTabs = this.model.openTabs.filter((t: string) => t !== id);
     }
     this.store?.softDelete(id);
     this.reloadNotes();

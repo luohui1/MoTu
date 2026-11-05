@@ -6,6 +6,8 @@
  *     笔从笔栏边缘伸出来，选中的笔伸得更多（右侧停靠时笔尖朝左，左侧朝右，底部朝上）。
  *   - 停靠：默认右侧竖排；按住笔栏空白处拖到哪边松手就吸附过去（左侧竖排 / 右侧竖排 / 底部横排）；
  *     收起后只剩一个圆钮（露出当前笔的笔尖），点一下展开。停靠位置、收起、属性展开状态用 PersistentStorage 记住。
+ *   - 橡皮（用户 2026-11-05：“橡皮擦做成方块，支持精准的擦、圈起来擦、整块擦”）：方形橡皮；属性栏里切
+ *     精准擦（方块擦头，只擦掉擦头下面那一段）/ 圈擦（画一圈，圈里的擦掉）/ 整笔擦（碰到哪笔删哪笔），可调擦头大小。
  *   - 属性（粗细 · 压感 · 不透明度 · 颜色 · 吸管 / 更多颜色）不弹窗口，在笔栏里折叠 / 展开：点“属性”或再点一次选中的笔，
  *     笔栏朝画布内伸出一栏。属性作用于当前笔；拿着橡皮 / 套索时改属性 = 拿起上一支笔再改。
  *     不透明度轨道 = 棋盘格底 + “透明 → 当前色”渐变（一眼看出透明程度）。
@@ -23,6 +25,7 @@
  *   imageFeaturePicker（@hms.officeservice.imageFeaturePicker.d.ts，5.0.0(12)）
  */
 import { imageFeaturePicker } from '@kit.Penkit';
+import { SegmentButton, SegmentButtonOptions } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { AppActions } from '../model/AppActions';
 import { AppModel } from '../model/AppModel';
@@ -72,6 +75,10 @@ export function penBarEdges(dock: number, bottom: number): Edges {
 export function penBarShift(dock: number): TranslateOptions {
   return dock === PenBarDock.Bottom ? { x: '-50%' } : { y: '-50%' };
 }
+
+/** 橡皮模式，顺序与属性栏 SegmentButton 一致 */
+const ERASE_MODES: string[] = ['point', 'lasso', 'stroke'];
+const ERASE_HINTS: string[] = ['方块擦头，只擦掉划过的那一段', '画一圈，圈里的笔迹擦掉', '碰到哪笔，整笔擦掉'];
 
 function hex2(v: number): string {
   const s: string = Math.round(Math.min(255, Math.max(0, v))).toString(16).toUpperCase();
@@ -200,6 +207,11 @@ export struct InkToolbar {
   @State private dragY: number = 0;
   /** 拿着橡皮 / 套索时，属性改的是这支笔 */
   @State private lastPen: number = 0;
+  /** 橡皮模式（SegmentButton 选中项：0 精准擦 / 1 圈擦 / 2 整笔擦） */
+  @State @Watch('onEraseSeg') private eraseIdx: number[] = [0];
+  @State private eraseOptions: SegmentButtonOptions = SegmentButtonOptions.tab({
+    buttons: [{ text: '精准擦' }, { text: '圈擦' }, { text: '整笔擦' }]
+  });
   private dragStartX: number = 0;
   private dragStartY: number = 0;
 
@@ -207,6 +219,20 @@ export struct InkToolbar {
     if (this.model.penTool < this.model.penSlots.length) {
       this.lastPen = this.model.penTool;
     }
+    this.eraseIdx = [Math.max(0, ERASE_MODES.indexOf(this.model.eraserMode))];
+  }
+
+  onEraseSeg(): void {
+    const i: number = this.eraseIdx.length > 0 ? this.eraseIdx[0] : 0;
+    const mode: string = ERASE_MODES[Math.min(ERASE_MODES.length - 1, Math.max(0, i))];
+    // 只在用户切了模式时下发（aboutToAppear 里同步初值也会触发 @Watch，不能因此把工具切成橡皮）
+    if (mode !== this.model.eraserMode) {
+      this.actions?.setEraser(mode, this.model.eraserSize);
+    }
+  }
+
+  private holdingEraser(): boolean {
+    return this.model.penTool === TOOL_ERASER;
   }
 
   private vertical(): boolean {
@@ -555,10 +581,61 @@ export struct InkToolbar {
     .width('100%')
   }
 
-  /** 属性栏：侧边停靠时一列，底部停靠时左右两列 */
+  /** 橡皮属性：模式 + 擦头大小（圈擦不用大小） */
+  @Builder
+  eraserPanel() {
+    Column({ space: 14 }) {
+      Text('橡皮')
+        .fontSize(17)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(Colors.textPrimary)
+        .width('100%')
+      Divider().color(Colors.lineSubtle)
+      SegmentButton({ options: this.eraseOptions, selectedIndexes: $eraseIdx })
+      Text(ERASE_HINTS[Math.max(0, ERASE_MODES.indexOf(this.model.eraserMode))])
+        .fontSize(12)
+        .fontColor(Colors.textTertiary)
+        .width('100%')
+      if (this.model.eraserMode !== 'lasso') {
+        Column({ space: 6 }) {
+          this.header('大小', `${this.model.eraserSize}`)
+          Row({ space: 12 }) {
+            Slider({ value: this.model.eraserSize, min: 8, max: 80, step: 2 })
+              .layoutWeight(1)
+              .trackThickness(4)
+              .selectedColor(Colors.accent)
+              .blockColor('#FFFFFF')
+              .blockSize({ width: 22, height: 22 })
+              .blockBorderColor('rgba(0,0,0,0.12)')
+              .blockBorderWidth(1)
+              .onChange((v: number) => this.actions?.setEraser(this.model.eraserMode, v))
+            // 擦头预览：真实大小的方块（最大 44 显示）
+            Stack() {
+              Row()
+                .width(Math.min(44, this.model.eraserSize))
+                .height(Math.min(44, this.model.eraserSize))
+                .borderRadius(3)
+                .border({ width: 1.2, color: this.model.eraserMode === 'stroke' ? '#F0586A' : '#8A94A6' })
+                .backgroundColor('#FFFFFF')
+            }
+            .width(48)
+            .height(48)
+          }
+          .width('100%')
+        }
+        .width('100%')
+      }
+    }
+    .width(this.vertical() ? PROPS_W : 320)
+    .padding({ left: 18, right: 14, top: 16, bottom: 14 })
+  }
+
+  /** 属性栏：侧边停靠时一列，底部停靠时左右两列；拿着橡皮时是橡皮属性 */
   @Builder
   propsPanel() {
-    if (this.vertical()) {
+    if (this.holdingEraser()) {
+      this.eraserPanel()
+    } else if (this.vertical()) {
       Scroll() {
         Column({ space: 14 }) {
           this.propsTitle()
@@ -615,14 +692,14 @@ export struct InkToolbar {
     .clip(true)
     .accessibilityText(this.toolName(tool))
     .onClick(() => {
-      if (this.model.penTool === tool && this.slot(tool) !== undefined) {
-        this.toggleProps();  // 再点一次已选中的笔 = 展开 / 收起属性（不弹窗）
+      if (this.model.penTool === tool && (this.slot(tool) !== undefined || tool === TOOL_ERASER)) {
+        this.toggleProps();  // 再点一次已选中的笔 / 橡皮 = 展开 / 收起属性（不弹窗）
       } else {
         this.pick(tool);
       }
     })
     .gesture(LongPressGesture({ duration: 400 }).onAction(() => {
-      if (this.slot(tool) !== undefined) {
+      if (this.slot(tool) !== undefined || tool === TOOL_ERASER) {
         this.pick(tool);
         this.paletteOpen = false;
         this.propsOpen = true;
