@@ -108,6 +108,10 @@ public:
     std::string editCard;            // 请求外壳编辑这张卡片
     std::string editPart = "title";  // 编辑哪一块：title（标题框）/ body（正文面板）/ formula（公式面板）
     int editRev = 0;
+    int editIndex = -1;              // 点中的字位（UTF-16，公式算 1；-1 = 不知道）
+    // 手写编辑时卡片上的光标（外壳 set_caret / set_card 设；不进撤销、不存盘）
+    std::string caretCard, caretPart;
+    int caretIdx = -1;
     /** 手写面板实时改的卡片：连续的 set_card live 只在第一次打撤销快照（引擎打快照 / 撤销时清空） */
     std::string liveId;
     std::string toast;               // 请求外壳 Toast
@@ -170,6 +174,10 @@ public:
     CardParts parts(const Card &c) const;
     /** (cx, cy) 落在卡片的哪一块：title / body / formula */
     std::string partAt(const std::string &id, float cx, float cy) const;
+    /** 内容点 (cx, cy) 落在卡片标题 / 正文的第几个字前（UTF-16，公式算 1） */
+    int caretAt(const std::string &id, const std::string &part, float cx, float cy) const;
+    /** 标题第几行从第几个字开始（UTF-16） */
+    static std::vector<int> lineStarts(const std::string &title, const std::vector<std::string> &ls);
 
     // —— 指针（内容坐标；返回 true 表示画布接管这次拖动 / 点按）——
     bool down(float cx, float cy, const std::string &device, const std::string &tool, double tMs, float zoom);

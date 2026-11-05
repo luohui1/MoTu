@@ -29,6 +29,57 @@ import { hasModifier } from '../layout/Shortcuts';
 import { DropHandler, DropItem, DropKind } from '../system/DropHandler';
 
 let viewSeq: number = 0;
+
+/** 一段正文占几个位置（文字按 UTF-16，公式算 1；与引擎、系统排版一致） */
+function runLen(r: RichRun): number {
+  return r.t === 'math' ? 1 : (r.s ?? '').length;
+}
+
+function copyRun(r: RichRun): RichRun {
+  return JSON.parse(JSON.stringify(r)) as RichRun;
+}
+
+function bodyLen(runs: RichRun[]): number {
+  let n: number = 0;
+  for (const r of runs) {
+    n += runLen(r);
+  }
+  return n;
+}
+
+/** 在正文第 idx 位切开（必要时把一段文字拆成两段），返回切点之后第一段的下标 */
+function splitRuns(runs: RichRun[], idx: number): number {
+  let pos: number = 0;
+  for (let i = 0; i < runs.length; i++) {
+    if (idx <= pos) {
+      return i;
+    }
+    const n: number = runLen(runs[i]);
+    if (idx < pos + n && runs[i].t !== 'math') {
+      const s: string = runs[i].s ?? '';
+      const a: RichRun = copyRun(runs[i]);
+      const b: RichRun = copyRun(runs[i]);
+      a.s = s.substring(0, idx - pos);
+      b.s = s.substring(idx - pos);
+      runs.splice(i, 1, a, b);
+      return i + 1;
+    }
+    pos += n;
+  }
+  return runs.length;
+}
+
+/** 光标前一个字占几个 UTF-16 位（四字节字是 2） */
+function charBefore(s: string, at: number): number {
+  if (at >= 2) {
+    const lo: number = s.charCodeAt(at - 1);
+    const hi: number = s.charCodeAt(at - 2);
+    if (lo >= 0xDC00 && lo <= 0xDFFF && hi >= 0xD800 && hi <= 0xDBFF) {
+      return 2;
+    }
+  }
+  return at >= 1 ? 1 : 0;
+}
 const TITLE_EDITOR_ID: string = 'motuTitleEditor';
 
 
@@ -123,8 +174,9 @@ export struct EngineView {
   /** 本次编辑的卡片内容（标题 + 正文段）；正在识别、还没定下来的一行在 inkPending */
   private inkTitle: string = '';
   private inkRuns: RichRun[] = [];
-  /** 写到哪：title（新卡片 / 标题为空时）| body */
-  private inkTarget: string = 'body';
+  /** 光标：在 title / body 的第几位（UTF-16，公式算 1）；识别的字、空格、换行、公式都插在这里 */
+  private inkCaretPart: string = 'body';
+  private inkCaret: number = 0;
   private inkPending: string = '';
   /** 新写的字沿用的样式（正文最后一段文字的） */
   private inkStyle: RichRun = new RichRun();
@@ -263,14 +315,17 @@ export struct EngineView {
 
   // ---------------- 卡片标题 / 容器标题 / 连线标签编辑 ----------------
 
-  /** 引擎请求编辑（双击 / 再点已选中的卡片）：卡片 → 手写面板；点中旧版的卡片公式块 → 公式面板 */
-  private beginEditPart(nodeId: string, part: string): void {
+  /**
+   * 引擎请求编辑（双击 / 再点已选中的卡片）：卡片 → 手写面板，光标放在点中的字位（学 Word / Visio：在文字里点一下定位）；
+   * 点中旧版的卡片公式块 → 公式面板
+   */
+  private beginEditPart(nodeId: string, part: string, index: number = -1): void {
     const onSel: boolean = this.sel.kind === 'card' && this.sel.id === nodeId;
     if (part === 'formula' && onSel && (this.sel.formula ?? '').length > 0) {
       this.closeInk();
       this.openFormula();
     } else {
-      this.openInk(nodeId, part === 'formula' ? MODE_MATH : MODE_TEXT);
+      this.openInk(nodeId, this.inking ? this.inkMode : (part === 'formula' ? MODE_MATH : MODE_TEXT), part, index);
     }
   }
 
@@ -539,7 +594,7 @@ export struct EngineView {
     this.selRect = s.rect;
     if (st.edit_req !== undefined && st.edit_req.rev !== this.lastEditRev) {
       this.lastEditRev = st.edit_req.rev;
-      this.beginEditPart(st.edit_req.id, st.edit_req.part);
+      this.beginEditPart(st.edit_req.id, st.edit_req.part, st.edit_req.index ?? -1);
     } else if (this.editing) {
       this.followEditor(st);
     }
@@ -698,14 +753,19 @@ export struct EngineView {
 
   /**
    * 打开手写面板写这张卡片（双击 / 工具栏“手写”“公式” / 新建卡片）。画布不缩放；卡片被面板挡住时才往上平移。
-   * 已经在写这张卡片：只切页。
+   * part / index：光标放在点中的字位；没给时新卡片放标题、否则放正文末尾。已经在写这张卡片：只切页 / 挪光标。
    */
-  private openInk(id: string, mode: number): void {
+  private openInk(id: string, mode: number, part: string = '', index: number = -1): void {
     if (this.handle === 0 || id.length === 0) {
       return;
     }
     if (this.inking && this.inkNode === id) {
       this.inkMode = mode;
+      if (index >= 0 && (part === 'title' || part === 'body')) {
+        this.finishInkLine();
+        this.setInkCaret(part, index);
+        this.pushCaret();
+      }
       return;
     }
     let info: CardInfo;
@@ -724,13 +784,20 @@ export struct EngineView {
     this.editing = false;
     this.inkNode = info.id.length > 0 ? info.id : id;
     this.loadInk(info);
-    this.inkTarget = this.inkTitle.trim().length === 0 ? 'title' : 'body';
+    if (index >= 0 && (part === 'title' || part === 'body')) {
+      this.setInkCaret(part, index);
+    } else if (this.inkTitle.trim().length === 0) {
+      this.setInkCaret('title', this.inkTitle.length);
+    } else {
+      this.setInkCaret('body', bodyLen(this.inkRuns));
+    }
     this.inkOpenedAt = Date.now();
     this.inkSession++;
     this.inkMode = mode;
     if (!(this.sel.kind === 'card' && this.sel.id === this.inkNode)) {
       this.send(EngineCommands.select(this.inkNode));
     }
+    this.pushCaret();
     if (!this.inking) {
       this.getUIContext().animateTo({ duration: Motion.fastMs, curve: Motion.fast() }, () => {
         this.inking = true;
@@ -739,7 +806,7 @@ export struct EngineView {
     setTimeout(() => this.ensureInkVisible(), 80);
   }
 
-  /** 从 get_card 读本次编辑的内容（标题、正文段、新字沿用的样式） */
+  /** 从 get_card 读本次编辑的内容（标题、正文段、默认新字样式） */
   private loadInk(info: CardInfo): void {
     this.inkTitle = info.title ?? '';
     this.inkRuns = JSON.parse(JSON.stringify(info.rich ?? [])) as RichRun[];
@@ -758,6 +825,19 @@ export struct EngineView {
       }
     }
     this.inkStyle = st;
+  }
+
+  private setInkCaret(part: string, index: number): void {
+    this.inkCaretPart = part === 'title' ? 'title' : 'body';
+    const max: number = this.inkCaretPart === 'title' ? this.inkTitle.length : bodyLen(this.inkRuns);
+    this.inkCaret = Math.max(0, Math.min(max, index));
+  }
+
+  /** 只挪光标（内容没变）：交给引擎画 */
+  private pushCaret(): void {
+    if (this.inkNode.length > 0) {
+      this.send(EngineCommands.setCaret(this.inkNode, this.inkCaretPart, this.inkCaret + this.inkPending.length));
+    }
   }
 
   private inkPanelH(): number {
@@ -792,52 +872,65 @@ export struct EngineView {
     }
   }
 
-  private textRun(s: string): RichRun {
+  /** 新字的样式：沿用光标前一段文字的（没有就后一段、再没有用正文默认） */
+  private styledRun(s: string, runs: RichRun[], at: number): RichRun {
+    let ref: RichRun = this.inkStyle;
+    if (at > 0 && runs[at - 1].t === 'text') {
+      ref = runs[at - 1];
+    } else if (at < runs.length && runs[at].t === 'text') {
+      ref = runs[at];
+    }
     const r: RichRun = new RichRun();
     r.t = 'text';
     r.s = s;
-    r.size = this.inkStyle.size;
-    r.color = this.inkStyle.color;
-    r.font = this.inkStyle.font;
-    r.bold = this.inkStyle.bold;
-    r.italic = this.inkStyle.italic;
-    r.underline = this.inkStyle.underline;
+    r.size = ref.size;
+    r.color = ref.color;
+    r.font = ref.font;
+    r.bold = ref.bold;
+    r.italic = ref.italic;
+    r.underline = ref.underline;
     return r;
   }
 
-  private appendInk(s: string): void {
+  /** 在光标处插入文字，光标挪到它后面 */
+  private insertInk(s: string): void {
     if (s.length === 0) {
       return;
     }
-    if (this.inkTarget === 'title') {
-      this.inkTitle += s;
+    if (this.inkCaretPart === 'title') {
+      this.inkTitle = this.inkTitle.substring(0, this.inkCaret) + s + this.inkTitle.substring(this.inkCaret);
     } else {
-      this.inkRuns.push(this.textRun(s));
+      const at: number = splitRuns(this.inkRuns, this.inkCaret);
+      this.inkRuns.splice(at, 0, this.styledRun(s, this.inkRuns, at));
     }
+    this.inkCaret += s.length;
   }
 
-  /** 把当前内容（含正在识别的一行）实时交给引擎画；一次编辑里连续发只算一步撤销 */
+  /** 把当前内容（含正在识别的一行，插在光标处）实时交给引擎画，光标一起；一次编辑里连续发只算一步撤销 */
   private pushInk(): void {
     if (this.inkNode.length === 0) {
       return;
     }
-    const runs: RichRun[] = this.inkRuns.slice();
+    const runs: RichRun[] = this.inkRuns.map((r: RichRun) => copyRun(r));
     let title: string = this.inkTitle;
-    if (this.inkPending.length > 0) {
-      if (this.inkTarget === 'title') {
-        title += this.inkPending;
+    const p: string = this.inkPending;
+    if (p.length > 0) {
+      if (this.inkCaretPart === 'title') {
+        title = title.substring(0, this.inkCaret) + p + title.substring(this.inkCaret);
       } else {
-        runs.push(this.textRun(this.inkPending));
+        const at: number = splitRuns(runs, this.inkCaret);
+        runs.splice(at, 0, this.styledRun(p, runs, at));
       }
     }
-    this.send(EngineCommands.setCardLive(this.inkNode, title, runs));
+    this.send(EngineCommands.setCardLive(this.inkNode, title, runs, this.inkCaretPart, this.inkCaret + p.length));
   }
 
   /** 正在识别的一行按现在的结果定下来 */
   private finishInkLine(): void {
     if (this.inkPending.length > 0) {
-      this.appendInk(this.inkPending);
+      const p: string = this.inkPending;
       this.inkPending = '';
+      this.insertInk(p);
       this.pushInk();
     }
   }
@@ -848,41 +941,87 @@ export struct EngineView {
       return;
     }
     if (final) {
-      this.appendInk(s);
       this.inkPending = '';
+      this.insertInk(s);
     } else {
       this.inkPending = s;
     }
     this.pushInk();
   }
 
-  /** 退格：删正文最后一个字 / 最后一个公式；正文删空了接着删标题 */
+  /**
+   * 退格：删光标前一个字 / 公式。正文开头退格 = 把正文第一行接到标题后面（Word 的合并段落）；
+   * 第一行里有公式（标题放不了公式）就只把光标挪到标题末尾
+   */
   private inkBackspace(): void {
-    if (this.inkTarget === 'body') {
-      while (this.inkRuns.length > 0) {
-        const last: RichRun = this.inkRuns[this.inkRuns.length - 1];
-        if (last.t === 'math') {
-          this.inkRuns.pop();
-          return;
-        }
-        const chars: string[] = Array.from(last.s ?? '');
-        if (chars.length > 0) {
-          chars.pop();
-          last.s = chars.join('');
-          if (last.s.length === 0) {
-            this.inkRuns.pop();
-          }
-          return;
-        }
-        this.inkRuns.pop();
+    if (this.inkCaretPart === 'title') {
+      const k: number = charBefore(this.inkTitle, this.inkCaret);
+      if (k > 0) {
+        this.inkTitle = this.inkTitle.substring(0, this.inkCaret - k) + this.inkTitle.substring(this.inkCaret);
+        this.inkCaret -= k;
       }
-      this.inkTarget = 'title';
+      return;
     }
-    const t: string[] = Array.from(this.inkTitle);
-    if (t.length > 0) {
-      t.pop();
-      this.inkTitle = t.join('');
+    if (this.inkCaret > 0) {
+      const at: number = splitRuns(this.inkRuns, this.inkCaret);
+      const prev: RichRun = this.inkRuns[at - 1];
+      if (prev.t === 'math') {
+        this.inkRuns.splice(at - 1, 1);
+        this.inkCaret -= 1;
+        return;
+      }
+      const s: string = prev.s ?? '';
+      const k: number = Math.max(1, charBefore(s, s.length));
+      prev.s = s.substring(0, s.length - k);
+      if (prev.s.length === 0) {
+        this.inkRuns.splice(at - 1, 1);
+      }
+      this.inkCaret -= k;
+      return;
     }
+    let text: string = '';
+    let take: number = 0;
+    let ok: boolean = true;
+    for (const r of this.inkRuns) {
+      if (r.t === 'math') {
+        ok = false;
+        break;
+      }
+      const s: string = r.s ?? '';
+      const nl: number = s.indexOf('\n');
+      if (nl >= 0) {
+        text += s.substring(0, nl);
+        take += nl + 1;
+        break;
+      }
+      text += s;
+      take += s.length;
+    }
+    const join: number = this.inkTitle.length;
+    if (ok && take > 0) {
+      const at: number = splitRuns(this.inkRuns, take);
+      this.inkRuns.splice(0, at);
+      this.inkTitle += text;
+    }
+    this.inkCaretPart = 'title';
+    this.inkCaret = join;
+  }
+
+  /** 回车：标题里 = 光标后面的字挪到正文第一行（光标跟过去）；正文里 = 插入换行 */
+  private inkEnter(): void {
+    if (this.inkCaretPart !== 'title') {
+      this.insertInk('\n');
+      return;
+    }
+    const tail: string = this.inkTitle.substring(this.inkCaret);
+    this.inkTitle = this.inkTitle.substring(0, this.inkCaret);
+    const ins: string = tail + (bodyLen(this.inkRuns) > 0 ? '\n' : '');
+    if (ins.length > 0) {
+      const at: number = splitRuns(this.inkRuns, 0);
+      this.inkRuns.splice(at, 0, this.styledRun(ins, this.inkRuns, at));
+    }
+    this.inkCaretPart = 'body';
+    this.inkCaret = 0;
   }
 
   private onInkKey(k: string): void {
@@ -896,18 +1035,14 @@ export struct EngineView {
     if (k === 'backspace') {
       this.inkBackspace();
     } else if (k === 'space') {
-      this.appendInk(' ');
+      this.insertInk(' ');
     } else if (k === 'enter') {
-      if (this.inkTarget === 'title') {
-        this.inkTarget = 'body';  // 标题写完换行：接着写正文
-      } else {
-        this.appendInk('\n');
-      }
+      this.inkEnter();
     }
     this.pushInk();
   }
 
-  /** 面板公式页“插入”：先把公式图交给引擎，再作为行内公式加到正文末尾 */
+  /** 面板公式页“插入”：先把公式图交给引擎，再作为行内公式插在光标处（光标在标题里时放到正文开头：标题放不了公式） */
   private async insertInkFormula(tex: string): Promise<void> {
     const node: string = this.inkNode;
     const r: FormulaImage = await FormulaService.render(tex);
@@ -932,15 +1067,21 @@ export struct EngineView {
     m.key = r.key;
     m.w = r.w;
     m.h = r.h;
-    this.inkTarget = 'body';  // 标题里放不了公式
-    this.inkRuns.push(m);
+    if (this.inkCaretPart === 'title') {
+      this.inkCaretPart = 'body';
+      this.inkCaret = 0;
+    }
+    const at: number = splitRuns(this.inkRuns, this.inkCaret);
+    this.inkRuns.splice(at, 0, m);
+    this.inkCaret += 1;
     this.pushInk();
   }
 
-  /** 收起手写面板：正在识别的一行按现在的结果定下来 */
+  /** 收起手写面板：正在识别的一行按现在的结果定下来，收起光标 */
   private closeInk(): void {
     if (this.inkNode.length > 0) {
       this.finishInkLine();
+      this.send(EngineCommands.setCaret('', 'body', -1));
     }
     this.inkNode = '';
     if (this.inking) {
@@ -963,9 +1104,11 @@ export struct EngineView {
       try {
         const info: CardInfo = JSON.parse(this.send(EngineCommands.getCard(this.inkNode))) as CardInfo;
         if (info.ok) {
-          const target: string = this.inkTarget;
+          const part: string = this.inkCaretPart;
+          const idx: number = this.inkCaret;
           this.loadInk(info);
-          this.inkTarget = target;
+          this.setInkCaret(part, idx);
+          this.pushCaret();
         }
       } catch (e) {
         Log.w('改样式后读回卡片失败');

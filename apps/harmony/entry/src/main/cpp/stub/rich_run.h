@@ -4,6 +4,7 @@
 #ifndef MOTU_STUB_RICH_RUN_H
 #define MOTU_STUB_RICH_RUN_H
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -30,11 +31,46 @@ struct RichBox {
     float x = 0, y = 0, w = 0, h = 0;
 };
 struct RichLayout {
+    // —— 光标（卡片手写编辑）：调用前填输入，排版后给输出；位置按 UTF-16 计、公式段算 1（与系统排版、ArkTS 字符串一致）——
+    int caretIdx = -1;               // 输入：要求光标框的位置（< 0 = 不要）
+    bool hit = false;                // 输入：要求点中的位置
+    float hitX = 0, hitY = 0;        // 输入：点（相对段落左上，不含 x / y 偏移）
+    bool caretOk = false;            // 输出：光标框（与 boxes 同一坐标系，含 x / y 偏移）
+    float caretX = 0, caretY = 0, caretH = 0;
+    int hitIdx = -1;                 // 输出：点中的位置
     float w = 0, h = 0;              // 最长一行的宽、总高
     std::vector<RichBox> boxes;      // 每个公式段的占位框（相对段落左上），按公式段出现的顺序
     std::vector<RichBox> textBars;   // 近似排版时文字所在的条（只在没有系统排版时用来画“文字条”）
     std::vector<int> textBarRun;     // textBars[i] 属于第几段
 };
+
+/** 一个 UTF-8 字符的字节数 */
+inline size_t u8CharLen(unsigned char c) { return c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : 4; }
+
+/** UTF-8 文字的 UTF-16 长度（四字节字符算 2） */
+inline int u16Len(const std::string &s)
+{
+    int n = 0;
+    for (size_t i = 0; i < s.size();) {
+        const size_t k = u8CharLen(static_cast<unsigned char>(s[i]));
+        n += k == 4 ? 2 : 1;
+        i += k;
+    }
+    return n;
+}
+
+/** UTF-16 位置 → UTF-8 字节位置（超出时到末尾） */
+inline size_t u8Offset(const std::string &s, int u16)
+{
+    size_t i = 0;
+    int n = 0;
+    while (i < s.size() && n < u16) {
+        const size_t k = u8CharLen(static_cast<unsigned char>(s[i]));
+        n += k == 4 ? 2 : 1;
+        i += k;
+    }
+    return std::min(i, s.size());
+}
 
 }  // namespace motu
 

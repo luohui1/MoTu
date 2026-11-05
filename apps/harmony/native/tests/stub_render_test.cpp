@@ -699,6 +699,38 @@ int main(int argc, char **argv)
             apply(e, R"({"cmd":"undo"})");
             expect(state(e).find("实时") == std::string::npos && state(e).find("父甲") != std::string::npos,
                    "撤回到 live 之前");
+            // r. 手写编辑的光标：再点已选中的卡片，编辑请求带上点中的字位（UTF-16）；set_caret / set_card caret 画光标
+            //    用一张单独放在空白处的卡片（父甲附近已挂了别的卡片，点标题会点到它们）
+            apply(e, R"({"cmd":"add_card","x":620,"y":40,"title":"光标甲"})");
+            apply(e, R"({"cmd":"set_card","node":"$selection","rich":[{"t":"text","s":"ab
+cd"}]})");
+            motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+            const NodeInfo pc = nodeByTitle(e, "光标甲");
+            // 正文从 标题行底（10 + 22）+ 4 开始，近似排版行高 13 × 1.35；点第二行开头
+            pointer(e, "down", "finger", pc.x + 16, pc.y + 36 + 17.55f + 8);
+            pointer(e, "up", "finger", pc.x + 16, pc.y + 36 + 17.55f + 8);
+            expect(state(e).find("\"part\":\"body\",\"index\":3") != std::string::npos, "点第二行开头：正文第 3 位（a b 换行之后）");
+            pointer(e, "down", "finger", pc.x + 16, pc.y + 10 + 11);
+            pointer(e, "up", "finger", pc.x + 16, pc.y + 10 + 11);
+            expect(state(e).find("\"part\":\"title\",\"index\":0") != std::string::npos, "点标题开头：标题第 0 位");
+            pointer(e, "down", "finger", pc.x + 15 + 16, pc.y + 10 + 11);
+            pointer(e, "up", "finger", pc.x + 15 + 16, pc.y + 10 + 11);
+            expect(state(e).find("\"part\":\"title\",\"index\":1") != std::string::npos, "点标题第二个字前：标题第 1 位");
+            pointer(e, "down", "finger", pc.x + 15 + 30, pc.y + 36 + 8);
+            pointer(e, "up", "finger", pc.x + 15 + 30, pc.y + 36 + 8);
+            expect(state(e).find("\"part\":\"body\",\"index\":2") != std::string::npos, "点第一行末尾右边：第 2 位（换行前）");
+            apply(e, R"({"cmd":"set_caret","node":"$selection","part":"body","index":3})");
+            motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+            expect(state(e).find("\"caret\":{\"id\":\"" + pc.id + "\",\"part\":\"body\",\"index\":3}") != std::string::npos,
+                   "set_caret 记下光标");
+            apply(e, R"({"cmd":"set_card","node":"$selection","title":"光标甲","caret_part":"title","caret":1,"live":true})");
+            motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+            expect(state(e).find("\"part\":\"title\",\"index\":1}") != std::string::npos, "set_card 顺带设光标（标题）");
+            apply(e, R"({"cmd":"set_caret","node":"","index":-1})");
+            expect(state(e).find("\"caret\":") == std::string::npos, "set_caret -1 收起光标");
+            apply(e, R"({"cmd":"undo"})");
+            apply(e, R"({"cmd":"undo"})");
+            apply(e, R"({"cmd":"undo"})");
         }
         writePng(outDir + "/frame_cards.png", frame, W, H);
     }

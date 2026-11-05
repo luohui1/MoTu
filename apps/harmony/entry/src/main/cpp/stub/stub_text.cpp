@@ -110,8 +110,16 @@ bool stubDrawText(uint8_t *buf, uint32_t width, uint32_t height, const std::stri
 bool stubRichText(uint8_t *buf, uint32_t width, uint32_t height, const std::vector<Run> &runs, float defSize,
                   Rgba defColor, float scale, float maxW, float x, float y, RichLayout &out)
 {
+    const RichLayout req = out;  // 光标 / 点选的输入
     out = RichLayout();
     if (runs.empty()) {
+        if (req.caretIdx >= 0) {
+            out.caretOk = true;
+            out.caretX = x;
+            out.caretY = y;
+            out.caretH = defSize * scale * 1.35f;
+        }
+        out.hitIdx = req.hit ? 0 : -1;
         return true;
     }
     if (buf != nullptr && !bind(buf, width, height)) {
@@ -123,6 +131,8 @@ bool stubRichText(uint8_t *buf, uint32_t width, uint32_t height, const std::vect
     OH_Drawing_SetTypographyTextWordBreakType(ps, WORD_BREAK_TYPE_BREAK_WORD);
     OH_Drawing_TypographyCreate *handler = OH_Drawing_CreateTypographyHandler(ps, fonts());
     std::vector<OH_Drawing_TextStyle *> styles;
+    // 每个 UTF-16 位置是不是换行（光标落在换行后要画到下一行开头）；公式占位算 1
+    std::vector<uint8_t> nl;
     // 公式占位的高度参照它前面文字的字号（行内公式跟着周围文字缩放）
     float lastSize = defSize;
     for (const Run &r : runs) {
@@ -134,10 +144,19 @@ bool stubRichText(uint8_t *buf, uint32_t width, uint32_t height, const std::vect
             }
             OH_Drawing_PlaceholderSpan ph{r.w * k, r.h * k, ALIGNMENT_CENTER_OF_ROW_BOX, TEXT_BASELINE_ALPHABETIC, 0};
             OH_Drawing_TypographyHandlerAddPlaceholder(handler, &ph);
+            nl.push_back(0);
             continue;
         }
         if (r.s.empty()) {
             continue;
+        }
+        for (size_t i = 0; i < r.s.size();) {
+            const size_t k = u8CharLen(static_cast<unsigned char>(r.s[i]));
+            nl.push_back(r.s[i] == '\n' ? 1 : 0);
+            if (k == 4) {
+                nl.push_back(0);
+            }
+            i += k;
         }
         const float fs = r.size > 0 ? r.size : defSize;
         lastSize = fs;
@@ -173,6 +192,57 @@ bool stubRichText(uint8_t *buf, uint32_t width, uint32_t height, const std::vect
             out.boxes.push_back(b);
         }
         OH_Drawing_TypographyDestroyTextBox(tb);
+    }
+    const int total = static_cast<int>(nl.size());
+    if (req.caretIdx >= 0) {
+        // 光标：前一个字的右边；在开头 / 换行之后取后一个字的左边；末尾是换行时画到新一行开头
+        auto rectOf = [&](int i, float &l, float &t, float &r, float &b) {
+            OH_Drawing_TextBox *cb = OH_Drawing_TypographyGetRectsForRange(ty, static_cast<size_t>(i), static_cast<size_t>(i + 1),
+                                                                           RECT_HEIGHT_STYLE_MAX, RECT_WIDTH_STYLE_TIGHT);
+            bool ok = false;
+            if (cb != nullptr) {
+                const size_t n = OH_Drawing_GetSizeOfTextBox(cb);
+                if (n > 0) {
+                    const int k = static_cast<int>(n) - 1;
+                    l = OH_Drawing_GetLeftFromTextBox(cb, k);
+                    t = OH_Drawing_GetTopFromTextBox(cb, k);
+                    r = OH_Drawing_GetRightFromTextBox(cb, k);
+                    b = OH_Drawing_GetBottomFromTextBox(cb, k);
+                    ok = b > t;
+                }
+                OH_Drawing_TypographyDestroyTextBox(cb);
+            }
+            return ok;
+        };
+        const int ci = std::min(req.caretIdx, total);
+        float l = 0, t = 0, r = 0, b = 0;
+        if (total == 0) {
+            out.caretOk = true;
+            out.caretX = x;
+            out.caretY = y;
+            out.caretH = defSize * scale * 1.35f;
+        } else if (ci > 0 && nl[static_cast<size_t>(ci - 1)] == 0 && rectOf(ci - 1, l, t, r, b)) {
+            out.caretOk = true;
+            out.caretX = x + r;
+            out.caretY = y + t;
+            out.caretH = b - t;
+        } else if (ci < total && rectOf(ci, l, t, r, b)) {
+            out.caretOk = true;
+            out.caretX = x + l;
+            out.caretY = y + t;
+            out.caretH = b - t;
+        } else if (ci > 0 && rectOf(ci - 1, l, t, r, b)) {
+            out.caretOk = true;
+            out.caretX = x;
+            out.caretY = y + b;
+            out.caretH = b - t;
+        }
+    }
+    if (req.hit) {
+        // 系统接口没给释放 PositionAndAffinity 的函数（只在点按时调用一次）
+        OH_Drawing_PositionAndAffinity *pa = OH_Drawing_TypographyGetGlyphPositionAtCoordinateWithCluster(ty, req.hitX, req.hitY);
+        out.hitIdx = pa != nullptr ? std::max(0, std::min(total, static_cast<int>(OH_Drawing_GetPositionFromPositionAndAffinity(pa))))
+                                   : total;
     }
     if (buf != nullptr) {
         OH_Drawing_TypographyPaint(ty, g_target.canvas, x, y);

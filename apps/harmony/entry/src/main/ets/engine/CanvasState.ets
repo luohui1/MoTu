@@ -78,6 +78,8 @@ export class RevItem {
   id: string = '';
   /** edit_req：点中卡片的哪一块 —— title / body / formula */
   part: string = '';
+  /** edit_req：点中的字位（UTF-16，公式算 1；-1 = 不知道） */
+  index?: number;
   text: string = '';
   rev: number = 0;
 }

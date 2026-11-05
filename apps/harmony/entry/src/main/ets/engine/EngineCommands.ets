@@ -199,6 +199,16 @@ class SetCardCmd {
   title_bold?: boolean;
   /** 手写面板实时更新：同一张卡片连续的 live 只算一步撤销 */
   live?: boolean;
+  /** 手写编辑的光标：title / body + 位置（UTF-16，公式算 1） */
+  caret_part?: string;
+  caret?: number;
+}
+
+class SetCaretCmd {
+  cmd: string = 'set_caret';
+  node: string = '';
+  part: string = 'body';
+  index: number = -1;
 }
 
 class FontFamiliesCmd {
@@ -493,12 +503,23 @@ export class EngineCommands {
   }
 
   /** 手写面板实时改卡片：标题（undefined = 不动）+ 正文；一次编辑里连续发只算一步撤销 */
-  static setCardLive(node: string, title: string | undefined, runs: RichRun[]): string {
+  static setCardLive(node: string, title: string | undefined, runs: RichRun[], caretPart: string, caret: number): string {
     const c: SetCardCmd = new SetCardCmd();
     c.node = node;
     c.title = title;
     c.rich = runs;
     c.live = true;
+    c.caret_part = caretPart;
+    c.caret = caret;
+    return JSON.stringify(c);
+  }
+
+  /** 手写编辑时卡片上的光标；index < 0 = 收起 */
+  static setCaret(node: string, part: string, index: number): string {
+    const c: SetCaretCmd = new SetCaretCmd();
+    c.node = node;
+    c.part = part;
+    c.index = index;
     return JSON.stringify(c);
   }
 

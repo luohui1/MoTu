@@ -231,7 +231,12 @@ static float lineHOf(const Card &c)
 static void approxRich(const std::vector<Run> &runs, float defSize, float scale, float maxW, float x, float y,
                        RichLayout &out)
 {
+    const RichLayout req = out;  // 光标 / 点选的输入
     out = RichLayout();
+    // 每个 UTF-16 位置在第几行、行内 x（光标 / 点选用）
+    std::vector<float> posX;
+    std::vector<int> posLine;
+    std::vector<float> lineTop, lineHt;
     struct Item {
         float x, w, h;
         int run;
@@ -258,6 +263,8 @@ static void approxRich(const std::vector<Run> &runs, float defSize, float scale,
             }
         }
         out.w = std::max(out.w, lx);
+        lineTop.push_back(ly);
+        lineHt.push_back(lh);
         ly += lh;
         line.clear();
         lx = 0;
@@ -274,6 +281,8 @@ static void approxRich(const std::vector<Run> &runs, float defSize, float scale,
             if (lx > 0 && lx + w > maxW) {
                 flush(lastLH);
             }
+            posX.push_back(lx);
+            posLine.push_back(static_cast<int>(lineTop.size()));
             line.push_back(Item{lx, w, h, static_cast<int>(ri), true});
             lx += w;
             continue;
@@ -286,6 +295,8 @@ static void approxRich(const std::vector<Run> &runs, float defSize, float scale,
             const unsigned char c = static_cast<unsigned char>(r.s[i]);
             const size_t n = std::min(utf8Len(c), r.s.size() - i);
             if (c == '\n') {
+                posX.push_back(lx);
+                posLine.push_back(static_cast<int>(lineTop.size()));
                 flush(lastLH);
                 i += 1;
                 continue;
@@ -293,6 +304,12 @@ static void approxRich(const std::vector<Run> &runs, float defSize, float scale,
             const float cw = charW(c, px);
             if (lx > 0 && lx + cw > maxW) {
                 flush(lastLH);
+            }
+            posX.push_back(lx);
+            posLine.push_back(static_cast<int>(lineTop.size()));
+            if (n == 4) {
+                posX.push_back(lx);
+                posLine.push_back(static_cast<int>(lineTop.size()));
             }
             if (!line.empty() && !line.back().math && line.back().run == static_cast<int>(ri)) {
                 line.back().w += cw;
@@ -303,10 +320,59 @@ static void approxRich(const std::vector<Run> &runs, float defSize, float scale,
             i += n;
         }
     }
+    // 末尾的位置（最后一个字之后）
+    posX.push_back(lx);
+    posLine.push_back(static_cast<int>(lineTop.size()));
+    const bool openLine = line.empty();  // 末尾是换行（或没有字）：最后一个位置在一条还没有字的新行上
+    const float openTop = ly, openH = lastLH;
     if (!line.empty()) {
         flush(lastLH);
     }
     out.h = ly;
+    auto topOf = [&](int li, float &t, float &h) {
+        if (li < static_cast<int>(lineTop.size())) {
+            t = lineTop[static_cast<size_t>(li)];
+            h = lineHt[static_cast<size_t>(li)];
+        } else {
+            t = openLine ? openTop : ly;
+            h = openH;
+        }
+    };
+    const int total = static_cast<int>(posX.size()) - 1;
+    if (req.caretIdx >= 0) {
+        const int ci = std::min(req.caretIdx, total);
+        float t = 0, h = 0;
+        topOf(posLine[static_cast<size_t>(ci)], t, h);
+        out.caretOk = true;
+        out.caretX = x + posX[static_cast<size_t>(ci)];
+        out.caretY = y + t;
+        out.caretH = h;
+    }
+    if (req.hit) {
+        // 先按 y 找行，再在这一行里找离 x 最近的字位
+        const int nLines = static_cast<int>(lineTop.size()) + (openLine && total > 0 ? 1 : 0);
+        int li = 0;
+        for (int k = 0; k < std::max(1, nLines); ++k) {
+            float t = 0, h = 0;
+            topOf(k, t, h);
+            if (req.hitY >= t) {
+                li = k;
+            }
+        }
+        int best = total;
+        float bd = 1e9f;
+        for (int i = 0; i <= total; ++i) {
+            if (posLine[static_cast<size_t>(i)] != li) {
+                continue;
+            }
+            const float d = std::fabs(posX[static_cast<size_t>(i)] - req.hitX);
+            if (d < bd) {
+                bd = d;
+                best = i;
+            }
+        }
+        out.hitIdx = best;
+    }
 }
 
 std::vector<Run> CardCanvas::bodyRuns(const Card &c)
@@ -472,6 +538,77 @@ std::string CardCanvas::partAt(const std::string &id, float cx, float cy) const
         return "body";
     }
     return "title";
+}
+
+std::vector<int> CardCanvas::lineStarts(const std::string &title, const std::vector<std::string> &ls)
+{
+    // wrap 在折行处只吃掉换行符：下一行的起点 = 这一行起点 + 这一行长度（+1 若原文这里是换行）
+    std::vector<int> st;
+    int pos = 0;
+    size_t byte = 0;
+    for (const auto &line : ls) {
+        st.push_back(pos);
+        pos += u16Len(line);
+        byte += line.size();
+        if (byte < title.size() && title[byte] == '\n') {
+            pos += 1;
+            byte += 1;
+        }
+    }
+    return st;
+}
+
+int CardCanvas::caretAt(const std::string &id, const std::string &part, float cx, float cy) const
+{
+    const Card *c = card(id);
+    auto ri = rects.find(id);
+    if (c == nullptr || ri == rects.end()) {
+        return -1;
+    }
+    const CRect &r = ri->second;
+    const float lx = cx - (r.x + kBar + kPadL);
+    const CardParts p = parts(*c);
+    if (part == "body") {
+        auto bl = bodyLay.find(id);
+        if (bl == bodyLay.end()) {
+            return 0;
+        }
+        RichLayout q;
+        q.hit = true;
+        q.hitX = lx;
+        q.hitY = cy - (r.y + p.bodyY + kBodyGap);
+        const std::vector<Run> runs = bodyRuns(*c);
+        const float maxW = r.w - kBar - kPadL - kPadR;
+        if (!richText || !richText(runs, kBodyFont, Rgba{}, 1.0f, maxW, nullptr, 0, 0, q)) {
+            approxRich(runs, kBodyFont, 1.0f, maxW, 0, 0, q);
+        }
+        return std::max(0, q.hitIdx);
+    }
+    if (part != "title") {
+        return -1;
+    }
+    auto ls = lines.find(id);
+    if (ls == lines.end() || ls->second.empty()) {
+        return 0;
+    }
+    const float lineH = lineHOf(*c);
+    const int n = static_cast<int>(ls->second.size());
+    const int li = std::max(0, std::min(n - 1, static_cast<int>(std::floor((cy - r.y - kPadY) / lineH))));
+    const std::vector<int> st = lineStarts(c->title, ls->second);
+    const std::string &line = ls->second[static_cast<size_t>(li)];
+    Run tr;
+    tr.s = line;
+    tr.size = fontOf(*c);
+    tr.bold = c->tbold;
+    tr.family = c->tfamily;
+    RichLayout q;
+    q.hit = true;
+    q.hitX = lx;
+    q.hitY = fontOf(*c) * 0.6f;
+    if (!richText || !richText({tr}, fontOf(*c), Rgba{}, 1.0f, 1e5f, nullptr, 0, 0, q)) {
+        approxRich({tr}, fontOf(*c), 1.0f, 1e5f, 0, 0, q);
+    }
+    return st[static_cast<size_t>(li)] + std::max(0, std::min(u16Len(line), q.hitIdx));
 }
 
 void CardCanvas::setImage(const std::string &key, const uint8_t *rgba, int w, int h)
@@ -1424,6 +1561,7 @@ void CardCanvas::tapCard(const std::string &id, float cx, float cy)
         // 再点一下已选中的卡片 = 编辑点中的那一块（标题 / 正文 / 公式）
         editCard = id;
         editPart = partAt(id, cx, cy);
+        editIndex = caretAt(id, editPart, cx, cy);
         ++editRev;
         return;
     }
@@ -1446,6 +1584,7 @@ bool CardCanvas::tapEmpty(float cx, float cy, double tMs)
         ++selRev;
         editCard = id;
         editPart = "title";
+        editIndex = 0;
         ++editRev;
         return true;
     }
@@ -1682,6 +1821,20 @@ std::string CardCanvas::command(const Json &j, const CView &v, bool &changed)
         changed = true;
         return "{\"ok\":true}";
     }
+    if (cmd == "set_caret") {
+        // 手写编辑时卡片上的光标：node + part（title / body）+ index（UTF-16，公式算 1）；index < 0 或 node 空 = 不画
+        const std::string node = j.str("node");
+        const int idx = static_cast<int>(j.num("index", -1));
+        if (node.empty() || idx < 0) {
+            caretCard.clear();
+            caretIdx = -1;
+        } else {
+            caretCard = resolve(node);
+            caretPart = j.str("part", "body");
+            caretIdx = idx;
+        }
+        return "{\"ok\":true}";
+    }
     if (cmd == "get_card") {
         // 就地编辑打开时取卡片的标题、标题样式、正文（不必等下一帧状态）
         const Card *c = card(resolve(j.str("node", "$selection")));
@@ -1800,6 +1953,12 @@ std::string CardCanvas::command(const Json &j, const CView &v, bool &changed)
             }
             if (j.get("title_bold") != nullptr) {
                 c->tbold = j.boolean("title_bold");
+            }
+            if (j.get("caret") != nullptr) {
+                // 手写编辑：内容和光标一起交来（光标不进撤销）
+                caretCard = c->id;
+                caretPart = j.str("caret_part", "body");
+                caretIdx = static_cast<int>(j.num("caret", -1));
             }
             if (j.get("formula") != nullptr) {
                 // 公式：LaTeX + 图的键 + 显示尺寸（外壳渲染好后用 motu_engine_set_image 交图）；空串 = 去掉公式
@@ -2257,11 +2416,43 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
             for (const auto &line : ls->second) {
                 if (!line.empty()) {
                     drawText(line, tx, ty, S(font), titleC, c.tbold, c.tfamily);
-                } else if (c.title.empty()) {
+                } else if (c.title.empty() && caretCard != c.id) {
                     drawText("新卡片", tx, ty, S(font), withAlpha(t.subText, 0.7f), false);
                 }
                 ty += S(lineH);
             }
+        }
+        const bool caretHere = caretCard == c.id && caretIdx >= 0;
+        if (caretHere && caretPart == "title") {
+            // 标题光标：找到所在的行，用系统排版量出行内位置
+            const std::vector<std::string> noLines;
+            const std::vector<std::string> &tl = ls != lines.end() ? ls->second : noLines;
+            const std::vector<int> st = lineStarts(c.title, tl);
+            size_t li = 0;
+            for (size_t k = 0; k < st.size(); ++k) {
+                if (st[k] <= caretIdx) {
+                    li = k;
+                }
+            }
+            float cxp = tx;
+            if (li < tl.size()) {
+                const std::string &line = tl[li];
+                const int in = std::max(0, std::min(u16Len(line), caretIdx - st[li]));
+                Run tr;
+                tr.s = line;
+                tr.size = font;
+                tr.bold = c.tbold;
+                tr.family = c.tfamily;
+                RichLayout q;
+                q.caretIdx = in;
+                if (!richText || !richText({tr}, font, titleC, z * s, 1e5f, nullptr, 0, 0, q)) {
+                    approxRich({tr}, font, z * s, 1e5f, 0, 0, q);
+                }
+                cxp = tx + (q.caretOk ? q.caretX : S(textW(line.substr(0, u8Offset(line, in)), font)));
+            }
+            const float cyc = y + S(kPadY + lineH / 2 + static_cast<float>(li) * lineH);
+            const float chh = S(font * 1.3f);
+            r.fillRoundRect(cxp - S(1), cyc - chh / 2, S(2), chh, S(1), t.accent);
         }
         // 正文：富文本（文字样式段 + 行内公式），鸿蒙上系统排版，Windows 测试用近似排版画文字条
         auto bl = bodyLay.find(c.id);
@@ -2270,7 +2461,11 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
             const float bx = tx, by = y + S(parts(c).bodyY + kBodyGap);
             const float avail = S(b.w - kBar - kPadL - kPadR);
             RichLayout lay;
+            if (caretHere && caretPart == "body") {
+                lay.caretIdx = caretIdx;
+            }
             if (!richText || !richText(runs, kBodyFont, t.cardText, z * s, avail, &r, bx, by, lay)) {
+                lay.caretIdx = caretHere && caretPart == "body" ? caretIdx : -1;
                 approxRich(runs, kBodyFont, z * s, avail, bx, by, lay);
                 for (size_t i = 0; i < lay.textBars.size() && i < lay.textBarRun.size(); ++i) {
                     const RichBox &tb = lay.textBars[i];
@@ -2296,6 +2491,13 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
                     r.fillRoundRect(fb.x, fb.y, fb.w, fb.h, S(3), withAlpha(t.subText, 0.16f));
                 }
             }
+            if (caretHere && caretPart == "body" && lay.caretOk) {
+                r.fillRoundRect(lay.caretX - S(1), lay.caretY, S(2), lay.caretH, S(1), t.accent);
+            }
+        } else if (caretHere && caretPart == "body") {
+            // 还没有正文：光标画在标题下面一行的开头
+            const float chh = S(kBodyFont * 1.35f);
+            r.fillRoundRect(tx - S(1), y + S(parts(c).titleB + kBodyGap) - chh * 0.15f, S(2), chh, S(1), t.accent);
         }
         // 公式图（外壳渲染后交来；还没到时先显示 LaTeX 原文）
         if (!c.formula.empty() && c.fw > 0 && c.fh > 0) {
@@ -2674,7 +2876,12 @@ std::string CardCanvas::stateJson(const CView &v) const
         }
     }
     o += "]";
-    o += ",\"edit_req\":{\"id\":" + quote(editCard) + ",\"part\":" + quote(editPart) + ",\"rev\":" + std::to_string(editRev) + "}";
+    o += ",\"edit_req\":{\"id\":" + quote(editCard) + ",\"part\":" + quote(editPart) + ",\"index\":" +
+         std::to_string(editIndex) + ",\"rev\":" + std::to_string(editRev) + "}";
+    if (!caretCard.empty() && caretIdx >= 0) {
+        o += ",\"caret\":{\"id\":" + quote(caretCard) + ",\"part\":" + quote(caretPart) + ",\"index\":" +
+             std::to_string(caretIdx) + "}";
+    }
     o += ",\"toast\":{\"text\":" + quote(toast) + ",\"rev\":" + std::to_string(toastRev) + "}";
     o += std::string(",\"grid\":") + (grid ? "true" : "false") + ",\"downstream\":" + (withDownstream ? "true" : "false") +
          ",\"dragging\":" + (drag_ != Drag::None ? "true" : "false");
