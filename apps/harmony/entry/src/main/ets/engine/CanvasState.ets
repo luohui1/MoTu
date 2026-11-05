@@ -91,10 +91,17 @@ export class NodeRectInfo {
   title_h: number = 0;
 }
 
+/** 引擎状态里的视口：平移 + 缩放（缩放在 viewport.zoom，不在顶层） */
+export class ViewportInfo {
+  pan_x: number = 0;
+  pan_y: number = 0;
+  zoom: number = 1;
+}
+
 export class CanvasState {
   sel_rev: number = 0;
-  /** 画布缩放（就地编辑框按它缩放，盖在卡片上） */
-  zoom: number = 1;
+  /** 画布视口（就地编辑框按 viewport.zoom 缩放，盖在卡片上）。用 zoomOf() 读 */
+  viewport?: ViewportInfo;
   sel?: SelInfo;
   nodes?: NodeRectInfo[];
   images_needed?: NeededImage[];
@@ -107,4 +114,13 @@ export class CanvasState {
   annotations: boolean = true;
   can_undo: boolean = false;
   can_redo: boolean = false;
+}
+
+/** 画布缩放倍数；状态里没有（旧引擎 / 还没渲染）时返回 0，调用方自行兜底 */
+export function zoomOf(st: CanvasState | undefined): number {
+  if (st === undefined || st.viewport === undefined || st.viewport === null) {
+    return 0;
+  }
+  const z: number = Number(st.viewport.zoom);
+  return Number.isFinite(z) && z > 0 ? z : 0;
 }

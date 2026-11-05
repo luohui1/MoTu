@@ -16,8 +16,8 @@ import { NoteKind } from '../workspace/NoteMeta';
 import { Colors, Motion, Radius } from '../design/Tokens';
 import { InkToolbar } from '../design/InkToolbar';
 import { MapTool, MapToolbar } from '../design/MapToolbar';
-import { NoteToolbar } from '../design/CardToolbar';
-import { CanvasState, CardInfo, NeededImage, NodeRectInfo, RichRun, SelInfo } from './CanvasState';
+import { NoteToolbar, RIBBON_TOP_GAP } from '../design/CardToolbar';
+import { CanvasState, CardInfo, NeededImage, NodeRectInfo, RichRun, SelInfo, zoomOf } from './CanvasState';
 import { FormulaImage, FormulaPixels, FormulaService } from './FormulaService';
 import { FormulaEditor } from './FormulaEditor';
 import { CARD_EDITOR_ID, CardText, CardTextEditor, CardTextSession, InlineFormula, TextFormat } from './CardTextEditor';
@@ -130,6 +130,9 @@ export struct EngineView {
   @State private fmtItalic: boolean = false;
   @State private fmtUnderline: boolean = false;
   @State private canvasH: number = 800;
+  /** 通用工具栏拖到的纵向位置（与 NoteToolbar 共用同一个持久化键）和实际高度：编辑卡片时据此避开它 */
+  @StorageLink('motuRibbonDY') ribbonDY: number = 0;
+  private ribbonH: number = 44;
   private cardSession: CardTextSession = new CardTextSession();
   private cardNode: string = '';
   /** 打开编辑框的时间：刚打开的一小会儿不因为旧状态里的选中而收起 */
@@ -787,7 +790,8 @@ export struct EngineView {
     if (rect.length < 4) {
       return;
     }
-    let zoom: number = this.lastState !== undefined && this.lastState.zoom > 0 ? this.lastState.zoom : 1;
+    // 缩放在状态的 viewport.zoom 里（读错成顶层 zoom 时一律当 1：编辑框比卡片大、画布也不放大）
+    let zoom: number = zoomOf(this.lastState) > 0 ? zoomOf(this.lastState) : 1;
     if (zoom < 0.7) {
       this.send(EngineCommands.zoomAt(rect[0] + rect[2] / 2, rect[1] + rect[3] / 2, 1 / zoom));
       zoom = 1;
@@ -816,7 +820,7 @@ export struct EngineView {
     this.cardY = rect[1];
     this.cardW = Math.max(rect[2] / zoom, 200);
     this.cardMinH = rect[3] / zoom;
-    // 键盘弹出时画布缩短（RESIZE），底部的通用工具栏跟着停在键盘上方
+    // 键盘弹出时画布缩短（RESIZE）：顶部的通用工具栏不动，被拖到下面的也收在键盘上方
     try {
       this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
     } catch (e) {
@@ -825,17 +829,34 @@ export struct EngineView {
     this.getUIContext().animateTo({ duration: Motion.fastMs, curve: Motion.fast() }, () => {
       this.cardEditing = true;
     });
+    this.ensureCardVisible();
   }
 
-  /** 键盘弹出后卡片被挡住：往上平移到看得见（只在需要时动） */
+  /**
+   * 卡片被工具栏或键盘挡住时平移到看得见（只在需要时动，视角尽量不变）。
+   * 工具栏在上半屏：卡片顶边要在它下面；在下半屏：卡片底边要在它上面。
+   */
   private ensureCardVisible(): void {
+    const top: number = this.cardY;
     const bottom: number = this.cardY + this.cardMinH * this.cardZoom;
-    const limit: number = this.canvasH - 170;  // 留出底部通用工具栏
-    if (bottom > limit) {
-      const dy: number = Math.max(limit - bottom, 16 - this.cardY);
-      if (dy < -1) {
-        this.send(EngineCommands.panBy(0, dy));
-      }
+    const barTop: number = this.topInset + RIBBON_TOP_GAP +
+      Math.max(0, Math.min(this.ribbonDY, this.canvasH - this.topInset - RIBBON_TOP_GAP - this.ribbonH - 8));
+    const barBottom: number = barTop + this.ribbonH;
+    let lo: number = this.topInset + 16;
+    let hi: number = this.canvasH - 16;
+    if (barTop + this.ribbonH / 2 < this.canvasH / 2) {
+      lo = barBottom + 8;
+    } else {
+      hi = barTop - 8;
+    }
+    let dy: number = 0;
+    if (bottom > hi) {
+      dy = Math.max(hi - bottom, lo - top);  // 太高放不下时以顶边为准
+    } else if (top < lo) {
+      dy = Math.min(lo - top, Math.max(0, hi - bottom));
+    }
+    if (Math.abs(dy) > 1) {
+      this.send(EngineCommands.panBy(0, dy));
     }
   }
 
@@ -847,8 +868,8 @@ export struct EngineView {
       if (n.id === this.cardNode && n.rect.length >= 4) {
         this.cardX = n.rect[0];
         this.cardY = n.rect[1];
-        if (st.zoom > 0) {
-          this.cardZoom = st.zoom;
+        if (zoomOf(st) > 0) {
+          this.cardZoom = zoomOf(st);
         }
         return;
       }
@@ -919,7 +940,8 @@ export struct EngineView {
       canUndo: this.canUndo,
       canRedo: this.canRedo,
       maxWidth: Math.min(this.canvasW - 24, 820),
-      areaH: this.canvasH,
+      areaW: this.canvasW,
+      areaH: this.canvasH - this.topInset - RIBBON_TOP_GAP,
       linking: this.linkFrom.length > 0,
       editing: this.cardEditing,
       fmtSize: this.fmtSize,
@@ -948,9 +970,12 @@ export struct EngineView {
       },
       onFormat: (op: string, value: string | number | boolean) => this.onFormat(op, value),
       onFonts: () => this.askFonts(),
-      onDone: () => this.commitCard()
+      onDone: () => this.commitCard(),
+      onBarSize: (h: number) => {
+        this.ribbonH = h;
+      }
     })
-      .position({ left: '50%', bottom: 12 })
+      .position({ left: '50%', top: this.topInset + RIBBON_TOP_GAP })
       .translate({ x: '-50%' })
       .transition(TransitionEffect.OPACITY.animation({ duration: Motion.fastMs, curve: Curve.EaseOut }))
   }
@@ -1130,7 +1155,7 @@ export struct EngineView {
           .padding({ left: 8, right: 8, top: 3, bottom: 3 })
           .borderRadius(Radius.pill)
           .backgroundColor(Colors.glassFillStrong)
-          .position({ x: 12, y: this.topInset + 12 })
+          .position({ left: 12, bottom: 12 })  // 顶部留给通用工具栏
           .hitTestBehavior(HitTestMode.Transparent)
       }
     }
