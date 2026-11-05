@@ -301,6 +301,62 @@ int main(int argc, char **argv)
                "钢笔 / 圆珠笔 / 铅笔 / 荧光笔宽度与原公式一致");
     }
 
+    std::printf("2c. 橡皮：精准擦 / 圈擦 / 整笔擦（set_eraser）\n");
+    {
+        MotuEngine *ee = motu_engine_new(nullptr);
+        apply(ee, R"({"cmd":"new_note","kind":"ink","title":"eraser"})");
+        motu_engine_render_rgba(ee, W, H, scale, frame.data(), frame.size());
+        apply(ee, R"({"cmd":"set_brush","brush":"pen","color":"#2C2F36","width":3})");
+        dragLine(ee, "pen", 100, 300, 500, 300, 40);
+        expect(stateNum(ee, "stroke_count") == 1, "写一条横线");
+        // 精准擦：竖着划过横线中间 → 切成左右两段
+        apply(ee, R"({"cmd":"set_tool","tool":"eraser"})");
+        apply(ee, R"({"cmd":"set_eraser","mode":"point","size":24})");
+        pointer(ee, "down", "pen", 300, 270);
+        pointer(ee, "move", "pen", 300, 300);
+        expect(motu_engine_render_rgba(ee, W, H, scale, frame.data(), frame.size()) == 0, "擦除中画方块擦头");
+        writePng(outDir + "/frame_eraser_point.png", frame, W, H);
+        pointer(ee, "move", "pen", 300, 330);
+        pointer(ee, "up", "pen", 300, 330);
+        expect(stateNum(ee, "stroke_count") == 2, "精准擦：从中间切成两段");
+        apply(ee, R"({"cmd":"undo"})");
+        expect(stateNum(ee, "stroke_count") == 1, "一次擦除 = 一步撤销");
+        apply(ee, R"({"cmd":"redo"})");
+        expect(stateNum(ee, "stroke_count") == 2, "重做恢复切开的两段");
+        // 精准擦没碰到的地方不动
+        dragLine(ee, "pen", 300, 600, 320, 600, 2);
+        expect(stateNum(ee, "stroke_count") == 2, "精准擦：空白处不擦");
+        // 整笔擦：碰到左段就删整段
+        apply(ee, R"({"cmd":"set_eraser","mode":"stroke","size":24})");
+        dragLine(ee, "pen", 150, 300, 152, 300, 1);
+        expect(stateNum(ee, "stroke_count") == 1, "整笔擦：碰到即删整段");
+        // 圈擦：再写一条线，圈住中间一段 → 圈外两头留着
+        apply(ee, R"({"cmd":"set_tool","tool":"pen"})");
+        dragLine(ee, "pen", 100, 500, 500, 500, 40);
+        expect(stateNum(ee, "stroke_count") == 2, "再写一条横线");
+        apply(ee, R"({"cmd":"set_tool","tool":"eraser"})");
+        apply(ee, R"({"cmd":"set_eraser","mode":"lasso"})");
+        pointer(ee, "down", "pen", 250, 460);
+        pointer(ee, "move", "pen", 350, 460);
+        pointer(ee, "move", "pen", 350, 540);
+        expect(motu_engine_render_rgba(ee, W, H, scale, frame.data(), frame.size()) == 0, "圈擦中画圈");
+        writePng(outDir + "/frame_eraser_lasso.png", frame, W, H);
+        pointer(ee, "move", "pen", 250, 540);
+        pointer(ee, "move", "pen", 250, 462);
+        pointer(ee, "up", "pen", 250, 462);
+        expect(stateNum(ee, "stroke_count") == 3, "圈擦：圈里那段擦掉，两头各留一段");
+        // 圈擦：整笔都在圈里 → 整笔没了
+        pointer(ee, "down", "pen", 290, 250);
+        pointer(ee, "move", "pen", 560, 250);
+        pointer(ee, "move", "pen", 560, 350);
+        pointer(ee, "move", "pen", 290, 350);
+        pointer(ee, "up", "pen", 290, 252);
+        expect(stateNum(ee, "stroke_count") == 2, "圈擦：整笔在圈里就整笔擦掉");
+        motu_engine_render_rgba(ee, W, H, scale, frame.data(), frame.size());
+        writePng(outDir + "/frame_eraser_after.png", frame, W, H);
+        motu_engine_free(ee);
+    }
+
     std::printf("3. 撤销 / 重做 / 命中测试\n");
     apply(e, R"({"cmd":"undo"})");
     expect(stateNum(e, "stroke_count") == 1, "undo 撤掉荧光笔");

@@ -120,7 +120,7 @@ struct MotuEngine {
     bool erasedThisDrag = false;
     // 橡皮（set_eraser）：point 精准擦（方块擦头，只擦掉擦头下面的那一段，笔迹从断口切开）/
     // lasso 圈擦（画一圈，圈里的部分擦掉）/ stroke 整笔擦（碰到哪笔删哪笔）
-    std::string eraseMode = "point";
+    std::string eraseMode = "stroke";  // 没收到 set_eraser 时保持旧行为（整笔擦）；外壳选橡皮时会下发用户选的模式
     float eraseSize = 24;            // 擦头边长（屏幕逻辑像素，与缩放无关）
     bool eraserShown = false;        // 擦头方块显示中（按下到抬起）
     float eraserX = 0, eraserY = 0;  // 擦头中心（内容坐标）
