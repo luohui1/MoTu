@@ -508,14 +508,12 @@ export struct EngineView {
     this.inkBarOpen = false;
   }
 
-  /** 已经在用笔：展开 / 折叠手写工具栏；否则切回上次的笔并展开 */
+  /** 拿起笔：切回上次用的笔（笔刷、颜色、粗细在顶部“绘图”选项卡里直接改） */
   private choosePen(): void {
     if (this.mapTool() === MapTool.Pen) {
-      this.inkBarOpen = !this.inkBarOpen;
       return;
     }
     this.actions?.selectTool(this.lastPenTool);
-    this.inkBarOpen = true;
   }
 
   /** 视口中央新建卡片，直接进入标题编辑 */
@@ -1380,6 +1378,7 @@ export struct EngineView {
   @Builder
   noteBar() {
     NoteToolbar({
+      actions: this.actions,
       sel: this.sel,
       tool: this.mapTool(),
       gridOn: this.gridOn,
@@ -1570,8 +1569,6 @@ export struct EngineView {
         this.inkToolbar()
       } else if (!this.preview && this.isMap() && this.inking) {
         this.inkPanel()
-      } else if (!this.preview && this.isMap() && this.inkBarOpen && this.mapTool() === MapTool.Pen) {
-        this.inkToolbar()
       }
 
       if (this.statsText.length > 0) {

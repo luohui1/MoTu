@@ -22,6 +22,7 @@
 
 #include "bridge/engine_instance.h"
 #include "render/surface_renderer.h"
+#include "stub/brush.h"
 #include "view/gl_renderer.h"
 #include "view/viewport.h"
 
@@ -90,7 +91,9 @@ private:
     void renderContentLocked(uint64_t seq);  // 持 engine_->mu
     void refreshPrediction();
     void interceptTool(const std::string &json);
-    float strokeRadius(float pressure) const;
+    /** 下一个书写点的半径（内容坐标；按笔型随压力 / 速度 / 方向变化，见 stub/brush.h） */
+    float strokeRadius(float x, float y, float pressure);
+    motu::BrushWalker walker_;
     std::string pointerJson(const char *phase, int id, const char *tool, float x, float y, float pressure, float tiltX,
                             float tiltY, double tMs, const std::string &coalesced);
     void emit(const std::string &json);

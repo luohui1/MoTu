@@ -64,7 +64,11 @@ const SPECS: PenSpec[] = [
   new PenSpec(BrushKind.Fountain, '钢笔', PenGroup.Writing, 1, 10, 4, true, 1, 1, 0.54),
   new PenSpec(BrushKind.Pencil, '铅笔', PenGroup.Pencil, 1, 16, 8, true, 1, 3, 0.5),
   new PenSpec(BrushKind.Marker, '马克笔', PenGroup.Highlight, 4, 48, 32, false, 0.8, 4, 0.75),
-  new PenSpec(BrushKind.Highlighter, '荧光笔', PenGroup.Highlight, 4, 48, 32, false, 1, 5, 1.06)
+  new PenSpec(BrushKind.Highlighter, '荧光笔', PenGroup.Highlight, 4, 48, 32, false, 1, 5, 1.06),
+  // 新增（导图画布自研笔型，stub/brush.h）；Pen Kit 手写页没有这几种，按最接近的 PenType 画
+  new PenSpec(BrushKind.Fineliner, '针管笔', PenGroup.Writing, 1, 10, 3, false, 1, 2, 0.4),
+  new PenSpec(BrushKind.Brush, '毛笔', PenGroup.Writing, 1, 12, 5, false, 1, 1, 0.8),
+  new PenSpec(BrushKind.Calligraphy, '书法笔', PenGroup.Writing, 2, 16, 7, false, 1, 1, 1.0)
 ];
 
 export function penSpec(kind: BrushKind): PenSpec {
@@ -109,6 +113,13 @@ export function quickLevels(group: PenGroup): number[] {
       return [2, 4, 7];
   }
 }
+
+/** 绘图选项卡的一排颜色：书写笔 10 色（黑、深灰、墨图蓝、红、橙、黄、绿、青、紫、粉） */
+export const DRAW_COLORS: string[] = ['#1F2329', '#5B6474', '#2F80ED', '#E84026', '#F7731E', '#F7CE00', '#64BB5C',
+  '#14B8A6', '#8B5CF6', '#EC4899'];
+/** 荧光笔 / 马克笔的一排颜色（浅一些） */
+export const DRAW_HIGHLIGHT_COLORS: string[] = ['#F7E382', '#B8E6A8', '#A1E6F6', '#FFA9DC', '#F7D281', '#C9B8F5',
+  '#F0586A', '#F59E0B', '#2DB47C', '#3B82F6'];
 
 /** 预设色（取自同机华为笔记面板）；面板里显示“当前色 + 最近 5 色” */
 export const WRITING_COLORS: string[] = ['#000000', '#E84026', '#F7CE00', '#64BB5C', '#46B2E3', '#5E5CE6'];

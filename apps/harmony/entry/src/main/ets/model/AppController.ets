@@ -235,11 +235,10 @@ export class AppController implements AppActions {
     } else if (t < this.model.penSlots.length) {
       const slot: PenSlot = this.model.penSlots[t];
       nativeEngine.applyCommand(handle, EngineCommands.setTool('pen'));
-      // 关掉压感的钢笔 / 铅笔按圆珠笔（恒定宽度）下发；马克笔 = 等宽 + 颜色透明度（引擎没有单独的马克笔）
+      // 关掉压感的钢笔 / 铅笔按圆珠笔（恒定宽度）下发；马克笔等宽，半透明在颜色里；
+      // 针管笔 / 毛笔 / 书法笔原样下发（引擎 stub/brush.h 按笔型算宽度）
       let brush: string = slot.kind.toString();
       if ((slot.kind === BrushKind.Fountain || slot.kind === BrushKind.Pencil) && !slot.pressure) {
-        brush = 'ballpoint';
-      } else if (slot.kind === BrushKind.Marker) {
         brush = 'ballpoint';
       }
       nativeEngine.applyCommand(handle, EngineCommands.setBrush(brush, inkColor(slot.color, slot.opacity), slot.width));

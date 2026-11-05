@@ -6,8 +6,11 @@
  *     插入：卡片 / 下游 / 同级 / 容器 / 连线 · 手写 / 公式；
  *     卡片：一排卡片颜色 · 胶囊 / 折叠下游 · 复制 / 删除；多选：对齐 / 等距 / 等宽 · 复制 / 删除；
  *     连线：层级线 / 关系线 · 无箭头 / 单向 / 双向 · 标签 · 删除；容器：一排颜色 · 重命名 / 解散 · 删除；
+ *     绘图：一排 8 种笔（钢笔 / 圆珠笔 / 铅笔 / 荧光笔 / 针管笔 / 毛笔 / 书法笔 / 马克笔）· 橡皮 / 套索 ·
+ *           当前笔的粗细（− 档位 + 与三个常用档）· 一排颜色 · 压感（学 Word 的“绘图”选项卡，取代画布底部浮着的笔刷条）；
  *     视图：整理 / 适应全图 · 网格吸附 / 带下游 / 批注 · 导出。
- *   渐进式：选中文字 / 点中公式 / 打开手写面板 → 自动切到“开始”；选中连线 / 容器 / 多张卡片 → 自动切到对应选项卡。
+ *   渐进式：选中文字 / 点中公式 / 打开手写面板 → 自动切到“开始”；选中连线 / 容器 / 多张卡片 → 自动切到对应选项卡；
+ *   点“笔” → 自动切到“绘图”。
  * 按钮是系统 Button + SymbolGlyph + Text。
  */
 import { SelInfo, RichRun } from '../engine/CanvasState';
@@ -15,6 +18,12 @@ import { EngineCommands } from '../engine/EngineCommands';
 import { MapTool } from './MapToolbar';
 import { Colors, Radius } from './Tokens';
 import { ColorChoice, FontChoice, TEXT_COLORS, TextStyles } from '../engine/TextStyles';
+import { AppModel } from '../model/AppModel';
+import { AppActions } from '../model/AppActions';
+import { BrushKind, PenSlot, TOOL_ERASER, TOOL_LASSO } from './PenDock';
+import {
+  DRAW_COLORS, DRAW_HIGHLIGHT_COLORS, levelToWidth, PenGroup, penSpec, PenSpec, quickLevels, widthToLevel
+} from './PenCatalog';
 
 class CardColor {
   name: string;
@@ -60,6 +69,29 @@ const TAB_HOME: string = 'home';
 const TAB_INSERT: string = 'insert';
 const TAB_CTX: string = 'ctx';
 const TAB_VIEW: string = 'view';
+const TAB_DRAW: string = 'draw';
+
+/** 笔型图标（系统 SymbolGlyph） */
+function brushSymbol(kind: BrushKind): Resource {
+  switch (kind) {
+    case BrushKind.Ballpoint:
+      return $r('sys.symbol.ballpointpen_tip');
+    case BrushKind.Pencil:
+      return $r('sys.symbol.pencil_tip');
+    case BrushKind.Highlighter:
+      return $r('sys.symbol.highlighter_tip');
+    case BrushKind.Marker:
+      return $r('sys.symbol.marker_tip');
+    case BrushKind.Fineliner:
+      return $r('sys.symbol.pencil_line');
+    case BrushKind.Brush:
+      return $r('sys.symbol.paintbrush');
+    case BrushKind.Calligraphy:
+      return $r('sys.symbol.beautiful_pen_tip_fill');
+    default:
+      return $r('sys.symbol.pen_tip');
+  }
+}
 
 const BTN_W: number = 46;
 const BTN_H: number = 44;
@@ -100,6 +132,45 @@ struct BarBtn {
     .backgroundColor(this.active ? Colors.accentSoft : Color.Transparent)
     .enabled(this.on)
     .focusable(false)
+    .accessibilityText(this.label)
+    .onClick(() => this.onTap())
+  }
+}
+
+/** 一支笔：图标 + 名字，底下一条当前颜色（选中时抬起一点，底色高亮） */
+@Component
+struct PenBtn {
+  @Prop icon: Resource;
+  @Prop label: string = '';
+  @Prop color: string = '#2C2F36';
+  @Prop alpha: number = 1;
+  @Prop active: boolean = false;
+  onTap: () => void = () => {
+  };
+
+  build() {
+    Column({ space: 2 }) {
+      SymbolGlyph(this.icon)
+        .fontSize(21)
+        .fontColor([this.active ? Colors.accent : Colors.textPrimary])
+      Text(this.label)
+        .fontSize(10)
+        .maxLines(1)
+        .fontColor(this.active ? Colors.accent : Colors.textSecondary)
+      Row()
+        .width(18)
+        .height(3)
+        .borderRadius(1.5)
+        .backgroundColor(this.color)
+        .opacity(this.alpha)
+    }
+    .width(50)
+    .height(BTN_H + 2)
+    .justifyContent(FlexAlign.Center)
+    .borderRadius(10)
+    .backgroundColor(this.active ? Colors.accentSoft : Color.Transparent)
+    .translate({ y: this.active ? -1 : 0 })
+    .animation({ duration: 150, curve: Curve.EaseOut })
     .accessibilityText(this.label)
     .onClick(() => this.onTap())
   }
@@ -192,6 +263,9 @@ struct ToolToggle {
 
 @Component
 export struct NoteToolbar {
+  @Consume('app') model: AppModel;
+  /** 笔刷槽、颜色、粗细（绘图选项卡） */
+  actions?: AppActions;
   @Prop @Watch('onSelChange') sel: SelInfo = new SelInfo();
   @Prop tool: MapTool = MapTool.Pen;
   @Prop gridOn: boolean = true;
@@ -555,6 +629,108 @@ export struct NoteToolbar {
     BarBtn({ icon: $r('sys.symbol.trash'), label: '删除', onTap: () => this.send(EngineCommands.deleteFrame(this.sel.id)) })
   }
 
+  /** 当前用的笔刷槽（橡皮 / 套索 / 选择时 -1） */
+  private curPen(): number {
+    const t: number = this.model.penTool;
+    return t >= 0 && t < this.model.penSlots.length ? t : -1;
+  }
+
+  private penSpecOf(i: number): PenSpec {
+    return penSpec(this.model.penSlots[i].kind);
+  }
+
+  private penLevel(i: number): number {
+    return widthToLevel(this.model.penSlots[i].width, this.penSpecOf(i));
+  }
+
+  private setPenLevel(i: number, lv: number): void {
+    const sp: PenSpec = this.penSpecOf(i);
+    const v: number = Math.min(sp.levelMax, Math.max(sp.levelMin, lv));
+    this.actions?.setSlotWidth(i, levelToWidth(v, sp));
+  }
+
+  private penColors(i: number): string[] {
+    return this.penSpecOf(i).group === PenGroup.Highlight ? DRAW_HIGHLIGHT_COLORS : DRAW_COLORS;
+  }
+
+  /** 选一支笔：同时切到笔工具（选择 / 橡皮 / 套索时也一样） */
+  private pickPen(i: number): void {
+    this.actions?.selectTool(i);
+  }
+
+  /** 绘图：8 种笔 · 橡皮 / 套索 · 当前笔的粗细 / 颜色 / 压感，全部直接在栏里 */
+  @Builder
+  drawRow() {
+    ForEach(this.model.penSlots, (s: PenSlot, i: number) => {
+      PenBtn({
+        icon: brushSymbol(s.kind), label: penSpec(s.kind).name, color: s.color, alpha: s.opacity,
+        active: this.model.penTool === i, onTap: () => this.pickPen(i)
+      })
+    }, (s: PenSlot, i: number) => `${i}-${s.kind}`)
+    this.divider()
+    BarBtn({
+      icon: $r('sys.symbol.eraser_line'), label: '橡皮', active: this.model.penTool === TOOL_ERASER,
+      onTap: () => this.actions?.selectTool(TOOL_ERASER)
+    })
+    BarBtn({
+      icon: $r('sys.symbol.circle_dashed'), label: '套索', active: this.model.penTool === TOOL_LASSO,
+      onTap: () => this.actions?.selectTool(TOOL_LASSO)
+    })
+    if (this.curPen() >= 0) {
+      this.divider()
+      Text('粗细')
+        .fontSize(11)
+        .fontColor(Colors.textSecondary)
+        .margin({ right: 2 })
+      TextBtn({ text: '−', onTap: () => this.setPenLevel(this.curPen(), this.penLevel(this.curPen()) - 1) })
+      Text(`${this.penLevel(this.curPen())}`)
+        .fontSize(14)
+        .width(26)
+        .textAlign(TextAlign.Center)
+        .fontColor(Colors.textPrimary)
+      TextBtn({ text: '+', onTap: () => this.setPenLevel(this.curPen(), this.penLevel(this.curPen()) + 1) })
+      ForEach(quickLevels(this.penSpecOf(this.curPen()).group), (lv: number, k: number) => {
+        Stack() {
+          Circle()
+            .width(6 + k * 5)
+            .height(6 + k * 5)
+            .fill(this.penLevel(this.curPen()) === lv ? Colors.accent : Colors.textPrimary)
+        }
+        .width(34)
+        .height(34)
+        .borderRadius(17)
+        .backgroundColor(this.penLevel(this.curPen()) === lv ? Colors.accentSoft : Color.Transparent)
+        .accessibilityText(`粗细 ${lv}`)
+        .onClick(() => this.setPenLevel(this.curPen(), lv))
+      }, (lv: number, k: number) => `${k}-${lv}`)
+      this.divider()
+      ForEach(this.penColors(this.curPen()), (c: string) => {
+        Stack() {
+          Circle()
+            .width(22)
+            .height(22)
+            .fill(c)
+          if (this.model.penSlots[this.curPen()].color.toUpperCase() === c.toUpperCase()) {
+            SymbolGlyph($r('sys.symbol.checkmark'))
+              .fontSize(12)
+              .fontColor([Color.White])
+          }
+        }
+        .width(30)
+        .height(BTN_H)
+        .accessibilityText(`颜色 ${c}`)
+        .onClick(() => this.actions?.selectColor(c))
+      }, (c: string) => c)
+      if (this.penSpecOf(this.curPen()).pressure) {
+        this.divider()
+        TextBtn({
+          text: '压感', active: this.model.penSlots[this.curPen()].pressure, minW: 0,
+          onTap: () => this.actions?.setSlotPressure(this.curPen(), !this.model.penSlots[this.curPen()].pressure)
+        })
+      }
+    }
+  }
+
   @Builder
   viewRow() {
     BarBtn({ icon: $r('sys.symbol.wand_and_stars'), label: '整理', onTap: () => this.send(EngineCommands.tidy()) })
@@ -586,7 +762,10 @@ export struct NoteToolbar {
         })
         ToolToggle({
           icon: $r('sys.symbol.pen_tip'), label: '笔', active: this.tool === MapTool.Pen,
-          onTap: () => this.onPen()
+          onTap: () => {
+            this.tab = TAB_DRAW;  // 渐进式：拿起笔 → 绘图选项卡
+            this.onPen();
+          }
         })
         this.divider()
         TabItem({ text: '开始', active: this.tab === TAB_HOME, onTap: () => {
@@ -594,6 +773,9 @@ export struct NoteToolbar {
         } })
         TabItem({ text: '插入', active: this.tab === TAB_INSERT, onTap: () => {
           this.tab = TAB_INSERT;
+        } })
+        TabItem({ text: '绘图', active: this.tab === TAB_DRAW, onTap: () => {
+          this.tab = TAB_DRAW;
         } })
         if (this.ctxLabel().length > 0) {
           TabItem({ text: this.ctxLabel(), active: this.tab === TAB_CTX, contextual: true, onTap: () => {
@@ -640,6 +822,8 @@ export struct NoteToolbar {
             this.homeRow()
           } else if (this.tab === TAB_INSERT) {
             this.insertRow()
+          } else if (this.tab === TAB_DRAW) {
+            this.drawRow()
           } else if (this.tab === TAB_CTX && this.sel.kind === 'card') {
             this.cardRow()
           } else if (this.tab === TAB_CTX && this.sel.kind === 'cards') {

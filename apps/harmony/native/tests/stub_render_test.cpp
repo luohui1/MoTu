@@ -13,6 +13,7 @@
 
 #include "common/mini_json.h"
 #include "engine_api.h"
+#include "stub/brush.h"
 
 #ifdef _WIN32
 #include <filesystem>
@@ -261,6 +262,44 @@ int main(int argc, char **argv)
     apply(e, R"({"cmd":"ink_point","x":330,"y":420,"pressure":0.5,"tilt_x":0,"tilt_y":0,"t_ms":520})");
     apply(e, R"({"cmd":"ink_end","snap":true})");
     expect(stateNum(e, "stroke_count") == 2, "低层 ink_point / ink_end");
+
+    std::printf("2b. 笔型（stub/brush.h：书写中和落盘共用的笔宽计算器）\n");
+    {
+        // 书法平头笔：顺着笔尖（45°）最细、垂直最粗、水平居中
+        auto calli = [](float ux, float uy) {
+            motu::BrushWalker w("calligraphy", 10);
+            float d = 0;
+            for (int i = 0; i < 12; ++i) {
+                d = w.next(ux * 3 * i, uy * 3 * i, 0.5f);
+            }
+            return d;
+        };
+        const float along = calli(0.7071f, 0.7071f), across = calli(-0.7071f, 0.7071f), horiz = calli(1, 0);
+        expect(along < horiz && horiz < across && across > along * 3, "书法笔：45° 最细、135° 最粗、水平居中");
+        // 毛笔：重压比轻压粗得多；快写比慢写细；起笔一小段渐粗
+        auto brush = [](float p, float step, int n) {
+            motu::BrushWalker w("brush", 6);
+            float d = 0;
+            for (int i = 0; i < n; ++i) {
+                d = w.next(step * i, 0, p);
+            }
+            return d;
+        };
+        expect(brush(0.9f, 2, 30) > brush(0.2f, 2, 30) * 4, "毛笔：压感强（重压是轻压的 4 倍以上）");
+        expect(brush(0.6f, 10, 30) < brush(0.6f, 2, 30), "毛笔：越快越细");
+        motu::BrushWalker w0("brush", 6);
+        const float first = w0.next(0, 0, 0.6f);
+        float later = 0;
+        for (int i = 1; i < 20; ++i) {
+            later = w0.next(2.0f * i, 0, 0.6f);
+        }
+        expect(first < later * 0.5f, "毛笔：起笔渐粗");
+        // 旧笔型的宽度与原来的公式一致（不影响已有笔迹）
+        motu::BrushWalker pen("pen", 2), ball("ballpoint", 3), pencil("pencil", 4), hl("highlighter", 4);
+        expect(std::fabs(pen.next(0, 0, 0.6f) - 2 * (0.45f + 1.1f * 0.6f)) < 1e-4f && std::fabs(ball.next(0, 0, 0.9f) - 3) < 1e-4f &&
+                   std::fabs(pencil.next(0, 0, 0.6f) - 4 * (0.7f + 0.5f * 0.6f)) < 1e-4f && std::fabs(hl.next(0, 0, 0.5f) - 10) < 1e-4f,
+               "钢笔 / 圆珠笔 / 铅笔 / 荧光笔宽度与原公式一致");
+    }
 
     std::printf("3. 撤销 / 重做 / 命中测试\n");
     apply(e, R"({"cmd":"undo"})");

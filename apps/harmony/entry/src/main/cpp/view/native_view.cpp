@@ -15,6 +15,7 @@
 
 #include "common/log.h"
 #include "common/mini_json.h"
+#include "stub/brush.h"
 
 namespace motu {
 
@@ -763,19 +764,10 @@ std::string NativeView::nodeRect(const std::string &nodeId)
 
 // ---------------- 触摸（C 层，UI 线程） ----------------
 
-float NativeView::strokeRadius(float p) const
+float NativeView::strokeRadius(float x, float y, float p)
 {
-    const float w = tool_.width;
-    if (tool_.brush == "ballpoint") {
-        return w / 2;
-    }
-    if (tool_.brush == "pencil") {
-        return w * (0.7f + 0.5f * p) / 2;
-    }
-    if (tool_.brush == "highlighter") {
-        return std::max(w, 10.0f) / 2;
-    }
-    return w * (0.45f + 1.1f * p) / 2;  // 钢笔：压感变宽（与引擎 / 桩同一公式）
+    // 与引擎落盘同一个计算器（stub/brush.h），按内容坐标逐点喂，书写中和抬笔后宽度一样
+    return walker_.next(x, y, p) / 2;
 }
 
 std::string NativeView::pointerJson(const char *phase, int id, const char *tool, float x, float y, float pressure,
@@ -898,7 +890,8 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
                 mode_ = Mode::Ink;
                 live_ = InkStroke();
                 const bool hl = tool_.brush == "highlighter";
-                hexToPremul(tool_.colorHex, hl ? 0.35f : 1.0f, live_.color);
+                hexToPremul(tool_.colorHex, motu::brushAlpha(tool_.brush), live_.color);
+                walker_ = motu::BrushWalker(tool_.brush, tool_.width);
                 // 半透明的笔：同一笔内像素只叠一次（引擎落盘时整笔一次合成，书写中也要一样，否则关节处更深）
                 live_.translucent = hl || live_.color[3] < 0.999f;
                 InkPoint p;
@@ -906,7 +899,7 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
                     std::lock_guard<std::mutex> lk(vpMu_);
                     liveVp_.toContent(ev.x, ev.y, p.x, p.y);
                 }
-                p.r = strokeRadius(pressure);
+                p.r = strokeRadius(p.x, p.y, pressure);
                 live_.pts.push_back(p);
                 lastPressure_ = pressure;
                 inkStats_ = InkStats();
@@ -951,14 +944,14 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
                     const auto &h = history[i];
                     InkPoint p;
                     liveVp_.toContent(h.x, h.y, p.x, p.y);
-                    p.r = strokeRadius(hp[i]);
+                    p.r = strokeRadius(p.x, p.y, hp[i]);
                     live_.pts.push_back(p);
                 }
                 inkStats_.addMain(pressure);
                 lastPressure_ = pressure;
                 InkPoint p;
                 liveVp_.toContent(ev.x, ev.y, p.x, p.y);
-                p.r = strokeRadius(pressure);
+                p.r = strokeRadius(p.x, p.y, pressure);
                 live_.pts.push_back(p);
                 for (const auto &h : history) {
                     predictHist_.push_back({h.x, h.y, h.timeStamp, h.force});

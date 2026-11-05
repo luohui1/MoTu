@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "common/fs_util.h"
+#include "stub/brush.h"
 #include "common/mini_json.h"
 #include "stub/card_canvas.h"
 #include "stub/raster.h"
@@ -1261,26 +1262,15 @@ void drawStroke(motu::Raster &r, const std::vector<Pt> &pts, const Stroke &s, fl
                 float scale, float alphaMul)
 {
     Rgba c = motu::rgbaFromHex(s.color.c_str(), motu::rgbaFromHex("#2C2F36", {}));
-    float base = s.width * zoom * scale;
-    if (s.brush == "highlighter") {
-        c.a *= 0.35f;
-        base = std::max(base, 10 * zoom * scale);
-    }
-    c.a *= alphaMul;
-    auto w = [&](float p) -> float {
-        if (s.brush == "pen") {
-            return base * (0.45f + 1.1f * p);
-        }
-        if (s.brush == "pencil") {
-            return base * (0.7f + 0.5f * p);
-        }
-        return base;
-    };
+    c.a *= motu::brushAlpha(s.brush) * alphaMul;
+    // 笔宽：与书写中（原生层）同一个计算器，按内容坐标逐点算，再换到屏幕（stub/brush.h）
+    motu::BrushWalker wk(s.brush, s.width);
+    const float k = zoom * scale;
     std::vector<float> xy(pts.size() * 2), ws(pts.size());
     for (size_t i = 0; i < pts.size(); ++i) {
         xy[i * 2] = (pts[i].x * zoom + panX) * scale;
         xy[i * 2 + 1] = (pts[i].y * zoom + panY) * scale;
-        ws[i] = w(pts[i].p);
+        ws[i] = wk.next(pts[i].x, pts[i].y, pts[i].p) * k;
     }
     r.polyline(xy.data(), ws.data(), pts.size(), c);
 }

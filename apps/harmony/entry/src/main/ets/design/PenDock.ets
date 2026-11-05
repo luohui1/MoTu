@@ -18,8 +18,14 @@ export enum BrushKind {
   Ballpoint = 'ballpoint',
   Pencil = 'pencil',
   Highlighter = 'highlighter',
-  /** 马克笔：等宽、半透明（Pen Kit PenType.MARKER）；引擎按 ballpoint + 颜色透明度画 */
+  /** 马克笔：等宽、半透明（Pen Kit PenType.MARKER）；半透明在颜色里 */
   Marker = 'marker',
+  /** 针管笔：等宽、细（画线、图表） */
+  Fineliner = 'fineliner',
+  /** 毛笔：压感强、越快越细、起笔渐粗（stub/brush.h） */
+  Brush = 'brush',
+  /** 书法平头笔：笔尖 45°，随笔迹方向变宽 */
+  Calligraphy = 'calligraphy',
   Eraser = 'eraser',
   Lasso = 'lasso'
 }
@@ -59,11 +65,16 @@ export function cloneSlot(old: PenSlot): PenSlot {
  * （这里不 import PenCatalog，避免循环引用；改校准时两处一起改）。
  */
 export function defaultPenSlots(): PenSlot[] {
+  // 前 4 个与原来一样（手写页 Pen Kit 只用前 4 个）；后面是新增的针管笔 / 毛笔 / 书法笔 / 马克笔
   return [
     new PenSlot(BrushKind.Fountain, '#2C2F36', 2.16),
     new PenSlot(BrushKind.Ballpoint, '#3B82F6', 3.2, false),
     new PenSlot(BrushKind.Pencil, '#5B6474', 4.0),
-    new PenSlot(BrushKind.Highlighter, '#EAC54F', 34, false)
+    new PenSlot(BrushKind.Highlighter, '#EAC54F', 34, false),
+    new PenSlot(BrushKind.Fineliner, '#2C2F36', 1.2, false),
+    new PenSlot(BrushKind.Brush, '#1F2329', 4.0),
+    new PenSlot(BrushKind.Calligraphy, '#2C2F36', 7.0),
+    new PenSlot(BrushKind.Marker, '#F0586A', 12, false, 0.8)
   ];
 }
 
@@ -73,13 +84,13 @@ export const INK_COLORS: string[] = ['#2C2F36', '#3B82F6', '#F0586A', '#2DB47C',
 export const INK_PALETTE: string[] = ['#2C2F36', '#F0586A', '#F59E0B', '#EAC54F', '#2DB47C', '#14B8A6', '#3B82F6',
   '#8B5CF6', '#EC4899'];
 
-/** 工具索引：0–3 笔刷，4 橡皮，5 套索 */
-export const TOOL_ERASER: number = 4;
-export const TOOL_LASSO: number = 5;
+/** 工具索引：0–7 笔刷槽（笔刷扩到 8 种后改号，只按名字引用，不存盘），20 橡皮，21 套索 */
+export const TOOL_ERASER: number = 20;
+export const TOOL_LASSO: number = 21;
 /** 浏览：笔 / 鼠标点选、拖动节点，不写字（导图默认） */
-export const TOOL_HAND: number = 6;
+export const TOOL_HAND: number = 22;
 /** 导图"选择"：笔 / 鼠标点选、拖卡片、空白处框选，不写字 */
-export const TOOL_SELECT: number = 7;
+export const TOOL_SELECT: number = 23;
 const TOOL_COUNT: number = 6;
 const BTN: number = 40;
 const GAP: number = 6;
@@ -170,11 +181,14 @@ export struct PenDock {
     return i < this.slots.length ? this.slots[i].pressure : true;
   }
 
+  /** 前 4 个笔刷槽 + 橡皮 + 套索（工具编号改号后不再是连续的 0–5） */
   private toolIndices(): number[] {
     const out: number[] = [];
-    for (let i = 0; i < TOOL_COUNT; i++) {
+    for (let i = 0; i < TOOL_COUNT - 2; i++) {
       out.push(i);
     }
+    out.push(TOOL_ERASER);
+    out.push(TOOL_LASSO);
     return out;
   }
 
