@@ -38,6 +38,8 @@ struct RichLayout {
     bool caretOk = false;            // 输出：光标框（与 boxes 同一坐标系，含 x / y 偏移）
     float caretX = 0, caretY = 0, caretH = 0;
     int hitIdx = -1;                 // 输出：点中的位置
+    int selStart = -1, selEnd = -1;  // 输入：要求选区高亮框的范围 [selStart, selEnd)
+    std::vector<RichBox> selRects;   // 输出：选区框（与 boxes 同一坐标系）
     float w = 0, h = 0;              // 最长一行的宽、总高
     std::vector<RichBox> boxes;      // 每个公式段的占位框（相对段落左上），按公式段出现的顺序
     std::vector<RichBox> textBars;   // 近似排版时文字所在的条（只在没有系统排版时用来画“文字条”）

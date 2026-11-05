@@ -726,6 +726,22 @@ cd"}]})");
             apply(e, R"({"cmd":"set_card","node":"$selection","title":"光标甲","caret_part":"title","caret":1,"live":true})");
             motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
             expect(state(e).find("\"part\":\"title\",\"index\":1}") != std::string::npos, "set_card 顺带设光标（标题）");
+            // t. 编辑中在卡片文字上拖 = 选字（卡片不动）：从正文第一行开头拖到第二行末尾 = [0, 5)
+            {
+                const NodeInfo p0 = nodeByTitle(e, "光标甲");
+                pointer(e, "down", "finger", p0.x + 16, p0.y + 36 + 8);
+                pointer(e, "move", "finger", p0.x + 30, p0.y + 36 + 17.55f + 8);
+                pointer(e, "move", "finger", p0.x + 60, p0.y + 36 + 17.55f + 8);
+                pointer(e, "up", "finger", p0.x + 60, p0.y + 36 + 17.55f + 8);
+                motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+                const NodeInfo p1 = nodeByTitle(e, "光标甲");
+                expect(state(e).find("\"text_sel\":{\"id\":\"" + pc.id + "\",\"part\":\"body\",\"start\":0,\"end\":5") !=
+                           std::string::npos &&
+                           std::fabs(p1.x - p0.x) < 0.5f && std::fabs(p1.y - p0.y) < 0.5f,
+                       "编辑中在文字上拖：选中正文 [0,5)，卡片不动");
+                apply(e, R"({"cmd":"set_text_sel","node":"","start":-1,"end":-1})");
+                expect(state(e).find("\"text_sel\":{\"id\":\"\"") != std::string::npos, "set_text_sel 取消选区");
+            }
             apply(e, R"({"cmd":"set_caret","node":"","index":-1})");
             expect(state(e).find("\"caret\":") == std::string::npos, "set_caret -1 收起光标");
             // s. 标题删空、还有正文：不留空白标题行，点卡片顶部就是正文第 0 位

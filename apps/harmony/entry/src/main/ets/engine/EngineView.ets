@@ -16,7 +16,7 @@ import { Colors, Motion, Radius } from '../design/Tokens';
 import { InkToolbar } from '../design/InkToolbar';
 import { MapTool } from '../design/MapToolbar';
 import { NoteToolbar } from '../design/CardToolbar';
-import { CanvasState, CardInfo, NeededImage, NodeRectInfo, RichRun, SelInfo } from './CanvasState';
+import { CanvasState, CardInfo, NeededImage, NodeRectInfo, RichRun, SelInfo, TextSelInfo } from './CanvasState';
 import { FormulaImage, FormulaPixels, FormulaService } from './FormulaService';
 import { FormulaEditor } from './FormulaEditor';
 import { HandwritePanel, MODE_MATH, MODE_TEXT } from './HandwritePanel';
@@ -182,6 +182,15 @@ export struct EngineView {
   private inkStyle: RichRun = new RichRun();
   /** 标题的样式（标题并进正文时带上，看起来不变） */
   private inkTitleStyle: RichRun = new RichRun();
+  /** 选中的字（在卡片文字上拖出来）：part + [A, B)；B <= A = 没选 */
+  private inkSelPart: string = 'body';
+  private inkSelA: number = -1;
+  private inkSelB: number = -1;
+  private lastTsRev: number = 0;
+  @State private hasTextSel: boolean = false;
+  @State private textSelStyle: RichRun = new RichRun();
+  /** 打开手写面板时从“笔”切到了“选择”（在卡片上拖要能选字），收起时切回 */
+  private inkRestorePen: boolean = false;
   private fontsAsked: boolean = false;
   /** 工具栏“连线”：起点卡片 id；非空时下一次点中的另一张卡片就是终点（四边连接点已不能拖着拉线） */
   @State private linkFrom: string = '';
@@ -594,6 +603,13 @@ export struct EngineView {
       }
     }
     this.selRect = s.rect;
+    if (st.text_sel !== undefined && st.text_sel.rev !== this.lastTsRev) {
+      const ts: TextSelInfo = st.text_sel;
+      this.lastTsRev = ts.rev;
+      if (this.inking && ts.id === this.inkNode && ts.start >= 0) {
+        this.onEngineTextSel(ts);
+      }
+    }
     if (st.edit_req !== undefined && st.edit_req.rev !== this.lastEditRev) {
       this.lastEditRev = st.edit_req.rev;
       this.beginEditPart(st.edit_req.id, st.edit_req.part, st.edit_req.index ?? -1);
@@ -765,6 +781,7 @@ export struct EngineView {
       this.inkMode = mode;
       if (index >= 0 && (part === 'title' || part === 'body')) {
         this.finishInkLine();
+        this.clearInkSel();
         this.setInkCaret(part, index);
         this.pushCaret();
       }
@@ -782,6 +799,11 @@ export struct EngineView {
     }
     if (this.inking) {
       this.finishInkLine();
+      this.clearInkSel();
+    } else if (this.mapTool() === MapTool.Pen) {
+      // 编辑时在卡片文字上拖是选字：笔工具下拖会变成写字，先切到“选择”，收起时切回
+      this.inkRestorePen = true;
+      this.chooseSelect();
     }
     this.editing = false;
     this.inkNode = info.id.length > 0 ? info.id : id;
@@ -907,11 +929,12 @@ export struct EngineView {
     return r;
   }
 
-  /** 在光标处插入文字，光标挪到它后面 */
+  /** 在光标处插入文字（选中了字就替换掉），光标挪到它后面 */
   private insertInk(s: string): void {
     if (s.length === 0) {
       return;
     }
+    this.deleteInkSel();
     if (this.inkCaretPart === 'title') {
       this.inkTitle = this.inkTitle.substring(0, this.inkCaret) + s + this.inkTitle.substring(this.inkCaret);
     } else {
@@ -970,6 +993,9 @@ export struct EngineView {
    * 标题留空（引擎不再画空标题行），看起来就是一行
    */
   private inkBackspace(): void {
+    if (this.deleteInkSel()) {
+      return;  // 选中了字：退格 = 删掉选中的
+    }
     if (this.inkCaretPart === 'title') {
       const k: number = charBefore(this.inkTitle, this.inkCaret);
       if (k > 0) {
@@ -1037,6 +1063,7 @@ export struct EngineView {
 
   /** 回车：标题里 = 光标后面的字挪到正文第一行（光标跟过去）；正文里 = 插入换行 */
   private inkEnter(): void {
+    this.deleteInkSel();
     if (this.inkCaretPart !== 'title') {
       this.insertInk('\n');
       return;
@@ -1089,6 +1116,7 @@ export struct EngineView {
       return;
     }
     this.finishInkLine();
+    this.deleteInkSel();
     const m: RichRun = new RichRun();
     m.t = 'math';
     m.tex = tex;
@@ -1105,13 +1133,164 @@ export struct EngineView {
     this.pushInk();
   }
 
+  /** 引擎交来拖出的选区：起止相同 = 只挪光标 */
+  private onEngineTextSel(ts: TextSelInfo): void {
+    this.finishInkLine();
+    const part: string = ts.part === 'title' ? 'title' : 'body';
+    if (ts.end > ts.start) {
+      this.inkSelPart = part;
+      this.inkSelA = ts.start;
+      this.inkSelB = ts.end;
+      this.setInkCaret(part, ts.end);
+      this.hasTextSel = true;
+      this.textSelStyle = this.selStyleOf();
+    } else {
+      this.clearInkSel();
+      this.setInkCaret(part, ts.start);
+    }
+    this.pushCaret();
+  }
+
+  /** 选区里第一段文字的样式（标题选区 = 标题样式），给工具栏“文字”显示 */
+  private selStyleOf(): RichRun {
+    if (this.inkSelPart === 'title') {
+      return copyRun(this.inkTitleStyle);
+    }
+    let pos: number = 0;
+    for (const r of this.inkRuns) {
+      const n: number = runLen(r);
+      if (pos + n > this.inkSelA && r.t === 'text') {
+        const st: RichRun = copyRun(r);
+        st.size = r.size ?? 13;
+        return st;
+      }
+      pos += n;
+    }
+    return copyRun(this.inkStyle);
+  }
+
+  /** 取消选区（引擎的高亮一起收起） */
+  private clearInkSel(): void {
+    if (this.inkSelA >= 0 || this.hasTextSel) {
+      this.inkSelA = -1;
+      this.inkSelB = -1;
+      this.hasTextSel = false;
+      if (this.inkNode.length > 0) {
+        this.send(EngineCommands.setTextSel('', 'body', -1, -1));
+      }
+    }
+  }
+
+  /** 删掉选中的字，光标放到原来的开头；没选返回 false */
+  private deleteInkSel(): boolean {
+    if (!this.hasTextSel || this.inkSelB <= this.inkSelA) {
+      return false;
+    }
+    const a: number = this.inkSelA;
+    const b: number = this.inkSelB;
+    if (this.inkSelPart === 'title') {
+      this.inkTitle = this.inkTitle.substring(0, a) + this.inkTitle.substring(b);
+      this.inkCaretPart = 'title';
+    } else {
+      const i0: number = splitRuns(this.inkRuns, a);
+      const i1: number = splitRuns(this.inkRuns, b);
+      this.inkRuns.splice(i0, i1 - i0);
+      this.inkCaretPart = 'body';
+    }
+    this.inkCaret = a;
+    this.clearInkSel();
+    return true;
+  }
+
+  private stepSize(cur: number, dir: number): number {
+    const steps: number[] = [10, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28, 32, 40, 48];
+    if (dir > 0) {
+      for (const v of steps) {
+        if (v > cur + 0.05) {
+          return v;
+        }
+      }
+      return steps[steps.length - 1];
+    }
+    for (let i = steps.length - 1; i >= 0; i--) {
+      if (steps[i] < cur - 0.05) {
+        return steps[i];
+      }
+    }
+    return steps[0];
+  }
+
+  /**
+   * “文字”改选中的字：正文选区按段改样式（切开首尾两段）；标题只有一种样式，标题选区改整个标题
+   * （斜体 / 下划线标题不支持）
+   */
+  private styleInkSel(op: string, value: string | number | boolean): void {
+    if (this.inkSelPart === 'title') {
+      const ts: RichRun = this.inkTitleStyle;
+      if (op === 'size') {
+        ts.size = this.stepSize(ts.size ?? 15, Number(value));
+        this.send(EngineCommands.setCardFontSize(this.inkNode, ts.size));
+      } else if (op === 'color' || op === 'font' || op === 'bold') {
+        if (op === 'color') {
+          ts.color = String(value).length > 0 ? String(value) : undefined;
+        } else if (op === 'font') {
+          ts.font = String(value).length > 0 ? String(value) : undefined;
+        } else {
+          ts.bold = value === true ? true : undefined;
+        }
+        this.send(EngineCommands.setCardTitleStyle(this.inkNode, op === 'color' ? String(value) : undefined,
+          op === 'font' ? String(value) : undefined, op === 'bold' ? value === true : undefined));
+      } else {
+        this.actions?.showToast('标题不支持斜体 / 下划线，可以换行后写在正文里');
+        return;
+      }
+      this.textSelStyle = copyRun(ts);
+      return;
+    }
+    const i0: number = splitRuns(this.inkRuns, this.inkSelA);
+    const i1: number = splitRuns(this.inkRuns, this.inkSelB);
+    for (let i = i0; i < i1; i++) {
+      const r: RichRun = this.inkRuns[i];
+      if (op === 'size') {
+        if (r.t === 'math') {
+          r.size = r.size !== undefined ? this.stepSize(r.size, Number(value)) : undefined;
+        } else {
+          const ns: number = this.stepSize(r.size ?? 13, Number(value));
+          r.size = Math.abs(ns - 13) < 0.01 ? undefined : ns;
+        }
+        continue;
+      }
+      if (r.t !== 'text') {
+        continue;
+      }
+      if (op === 'color') {
+        r.color = String(value).length > 0 ? String(value) : undefined;
+      } else if (op === 'font') {
+        r.font = String(value).length > 0 ? String(value) : undefined;
+      } else if (op === 'bold') {
+        r.bold = value === true ? true : undefined;
+      } else if (op === 'italic') {
+        r.italic = value === true ? true : undefined;
+      } else if (op === 'underline') {
+        r.underline = value === true ? true : undefined;
+      }
+    }
+    this.pushInk();
+    this.textSelStyle = this.selStyleOf();
+  }
+
   /** 收起手写面板：正在识别的一行按现在的结果定下来，收起光标 */
   private closeInk(): void {
     if (this.inkNode.length > 0) {
       this.finishInkLine();
+      this.clearInkSel();
       this.send(EngineCommands.setCaret('', 'body', -1));
     }
     this.inkNode = '';
+    if (this.inkRestorePen) {
+      this.inkRestorePen = false;
+      this.actions?.selectTool(this.lastPenTool);
+    }
     if (this.inking) {
       this.getUIContext().animateTo({ duration: Motion.fastMs, curve: Motion.fast() }, () => {
         this.inking = false;
@@ -1126,6 +1305,10 @@ export struct EngineView {
     }
     if (this.inking && this.inkNode.length > 0) {
       this.finishInkLine();
+      if (this.hasTextSel) {
+        this.styleInkSel(op, value);
+        return;
+      }
     }
     this.send(EngineCommands.cardStyle(op, value));
     if (this.inking && this.inkNode.length > 0) {
@@ -1170,6 +1353,8 @@ export struct EngineView {
       linking: this.linkFrom.length > 0,
       inking: this.inking,
       inkMode: this.inkMode,
+      textSel: this.hasTextSel,
+      selStyle: this.textSelStyle,
       send: (json: string) => {
         this.send(json);
       },

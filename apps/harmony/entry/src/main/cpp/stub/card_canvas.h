@@ -112,6 +112,9 @@ public:
     // 手写编辑时卡片上的光标（外壳 set_caret / set_card 设；不进撤销、不存盘）
     std::string caretCard, caretPart;
     int caretIdx = -1;
+    // 手写编辑时选中的文字：在编辑中的卡片文字上拖出来（或外壳 set_text_sel 设）；tsRev 每拖完一次 +1
+    std::string tsCard, tsPart;
+    int tsA = -1, tsB = -1, tsRev = 0;
     /** 手写面板实时改的卡片：连续的 set_card live 只在第一次打撤销快照（引擎打快照 / 撤销时清空） */
     std::string liveId;
     std::string toast;               // 请求外壳 Toast
@@ -225,7 +228,7 @@ public:
     const std::string &dropTarget() const { return dropTarget_; }
 
 private:
-    enum class Drag { None, CardPress, CardMove, CardResize, LinkPress, LinkFromPort, FramePress, FrameMove, FrameResize, Box };
+    enum class Drag { None, CardPress, CardMove, CardResize, LinkPress, LinkFromPort, FramePress, FrameMove, FrameResize, Box, TextSel };
     Drag drag_ = Drag::None;
     std::string dragId_;
     int dragSide_ = 0;

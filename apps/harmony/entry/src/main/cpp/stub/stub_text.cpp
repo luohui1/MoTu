@@ -238,6 +238,26 @@ bool stubRichText(uint8_t *buf, uint32_t width, uint32_t height, const std::vect
             out.caretH = b - t;
         }
     }
+    if (req.selStart >= 0 && req.selEnd > req.selStart) {
+        OH_Drawing_TextBox *sb = OH_Drawing_TypographyGetRectsForRange(ty, static_cast<size_t>(req.selStart),
+                                                                       static_cast<size_t>(std::min(req.selEnd, total)),
+                                                                       RECT_HEIGHT_STYLE_MAX, RECT_WIDTH_STYLE_TIGHT);
+        if (sb != nullptr) {
+            const size_t n = OH_Drawing_GetSizeOfTextBox(sb);
+            for (size_t i = 0; i < n; ++i) {
+                const int k = static_cast<int>(i);
+                RichBox b;
+                b.x = x + OH_Drawing_GetLeftFromTextBox(sb, k);
+                b.y = y + OH_Drawing_GetTopFromTextBox(sb, k);
+                b.w = OH_Drawing_GetRightFromTextBox(sb, k) - OH_Drawing_GetLeftFromTextBox(sb, k);
+                b.h = OH_Drawing_GetBottomFromTextBox(sb, k) - OH_Drawing_GetTopFromTextBox(sb, k);
+                if (b.w > 0 && b.h > 0) {
+                    out.selRects.push_back(b);
+                }
+            }
+            OH_Drawing_TypographyDestroyTextBox(sb);
+        }
+    }
     if (req.hit) {
         // 系统接口没给释放 PositionAndAffinity 的函数（只在点按时调用一次）
         OH_Drawing_PositionAndAffinity *pa = OH_Drawing_TypographyGetGlyphPositionAtCoordinateWithCluster(ty, req.hitX, req.hitY);

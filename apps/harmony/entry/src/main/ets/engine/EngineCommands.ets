@@ -204,6 +204,14 @@ class SetCardCmd {
   caret?: number;
 }
 
+class SetTextSelCmd {
+  cmd: string = 'set_text_sel';
+  node: string = '';
+  part: string = 'body';
+  start: number = -1;
+  end: number = -1;
+}
+
 class SetCaretCmd {
   cmd: string = 'set_caret';
   node: string = '';
@@ -511,6 +519,16 @@ export class EngineCommands {
     c.live = true;
     c.caret_part = caretPart;
     c.caret = caret;
+    return JSON.stringify(c);
+  }
+
+  /** 手写编辑的选区（引擎画高亮）；start < 0 = 取消 */
+  static setTextSel(node: string, part: string, start: number, end: number): string {
+    const c: SetTextSelCmd = new SetTextSelCmd();
+    c.node = node;
+    c.part = part;
+    c.start = start;
+    c.end = end;
     return JSON.stringify(c);
   }
 

@@ -84,6 +84,15 @@ export class RevItem {
   rev: number = 0;
 }
 
+/** text_sel：手写编辑时在卡片文字上拖出来的选区（rev 变了才处理；start == end = 只挪了光标） */
+export class TextSelInfo {
+  id: string = '';
+  part: string = 'body';
+  start: number = -1;
+  end: number = -1;
+  rev: number = 0;
+}
+
 /** nodes[]：卡片（rect 为卡片框）与容器（id 为 "frame:<id>"，rect 为标题栏），视图逻辑坐标 */
 export class NodeRectInfo {
   id: string = '';
@@ -108,6 +117,7 @@ export class CanvasState {
   nodes?: NodeRectInfo[];
   images_needed?: NeededImage[];
   edit_req?: RevItem;
+  text_sel?: TextSelInfo;
   toast?: RevItem;
   grid: boolean = true;
   /** 拖卡片时带上层级下游 */

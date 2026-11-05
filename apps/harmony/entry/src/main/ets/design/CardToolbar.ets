@@ -129,6 +129,9 @@ export struct NoteToolbar {
   /** 手写面板开着、开在哪一页（0 手写 / 1 公式） */
   @Prop inking: boolean = false;
   @Prop inkMode: number = 0;
+  /** 手写编辑中选中了一段字：“文字”只改这一段，显示的也是这一段的样式（selStyle） */
+  @Prop textSel: boolean = false;
+  @Prop selStyle: RichRun = new RichRun();
   send: (json: string) => void = (json: string) => {
   };
   onSelect: () => void = () => {
@@ -180,27 +183,33 @@ export struct NoteToolbar {
 
   // 选中信息是引擎 JSON 直接转来的：没选中卡片时没有这些字段（读 undefined.length 会闪退），一律兜底
   private dispSize(): number {
-    return this.sel.font_size ?? 15;
+    return this.textSel ? (this.selStyle.size ?? 13) : (this.sel.font_size ?? 15);
   }
 
   private dispColor(): string {
-    return this.sel.title_color ?? '';
+    return this.textSel ? (this.selStyle.color ?? '') : (this.sel.title_color ?? '');
   }
 
   private dispFont(): string {
-    return this.sel.title_font ?? '';
+    return this.textSel ? (this.selStyle.font ?? '') : (this.sel.title_font ?? '');
   }
 
   private dispBold(): boolean {
-    return this.sel.title_bold === true;
+    return this.textSel ? this.selStyle.bold === true : this.sel.title_bold === true;
   }
 
   private dispItalic(): boolean {
+    if (this.textSel) {
+      return this.selStyle.italic === true;
+    }
     const runs: RichRun[] = this.textRuns();
     return runs.length > 0 && runs.every((r: RichRun) => r.italic === true);
   }
 
   private dispUnderline(): boolean {
+    if (this.textSel) {
+      return this.selStyle.underline === true;
+    }
     const runs: RichRun[] = this.textRuns();
     return runs.length > 0 && runs.every((r: RichRun) => r.underline === true);
   }
@@ -354,10 +363,14 @@ export struct NoteToolbar {
       .onClick(() => this.onTextStyle(op, !on))
   }
 
-  /** 文字样式面板（整张卡片：标题和正文一起） */
+  /** 文字样式面板：选中了字时只改选中的这一段，否则改整张卡片（标题和正文一起） */
   @Builder
   stylePanel() {
     Column({ space: 12 }) {
+      Text(this.textSel ? '改选中的字' : '改整张卡片（在卡片文字上拖一下可只选一段）')
+        .fontSize(12)
+        .fontColor(this.textSel ? Colors.accent : Colors.textSecondary)
+        .width('100%')
       Row({ space: 8 }) {
         Text('字号')
           .fontSize(13)
@@ -455,7 +468,7 @@ export struct NoteToolbar {
     })
     Column() {
       BarBtn({
-        icon: $r('sys.symbol.textformat'), label: '文字',
+        icon: $r('sys.symbol.textformat'), label: this.textSel ? '选中文字' : '文字', active: this.textSel,
         onTap: () => {
           this.onFonts();
           this.stylePop = true;

@@ -348,6 +348,28 @@ static void approxRich(const std::vector<Run> &runs, float defSize, float scale,
         out.caretY = y + t;
         out.caretH = h;
     }
+    if (req.selStart >= 0 && req.selEnd > req.selStart) {
+        // 每个字位到下一个字位（同一行）是一格；换行处给一小格；同一行相邻的格合并
+        const int se = std::min(req.selEnd, total);
+        for (int i = std::max(0, req.selStart); i < se; ++i) {
+            const int li = posLine[static_cast<size_t>(i)];
+            float t = 0, h = 0;
+            topOf(li, t, h);
+            const float x0 = posX[static_cast<size_t>(i)];
+            const float x1 = posLine[static_cast<size_t>(i + 1)] == li ? posX[static_cast<size_t>(i + 1)] : x0 + h * 0.3f;
+            if (!out.selRects.empty() && std::fabs(out.selRects.back().y - (y + t)) < 0.01f &&
+                std::fabs(out.selRects.back().x + out.selRects.back().w - (x + x0)) < 0.01f) {
+                out.selRects.back().w += x1 - x0;
+            } else {
+                RichBox b;
+                b.x = x + x0;
+                b.y = y + t;
+                b.w = x1 - x0;
+                b.h = h;
+                out.selRects.push_back(b);
+            }
+        }
+    }
     if (req.hit) {
         // 先按 y 找行，再在这一行里找离 x 最近的字位
         const int nLines = static_cast<int>(lineTop.size()) + (openLine && total > 0 ? 1 : 0);
@@ -1306,6 +1328,18 @@ bool CardCanvas::move(float cx, float cy)
             if (moved <= thr) {
                 return false;
             }
+            if (dragId_ == caretCard && caretIdx >= 0) {
+                // 手写编辑中：在卡片文字上拖 = 选字（学 Word / Visio；移动卡片用上方的移动把手）
+                const std::string part = partAt(dragId_, downX_, downY_);
+                if (part == "title" || part == "body") {
+                    drag_ = Drag::TextSel;
+                    tsCard = dragId_;
+                    tsPart = part;
+                    tsA = caretAt(dragId_, part, downX_, downY_);
+                    tsB = caretAt(dragId_, part, cx, cy);
+                    return true;
+                }
+            }
             if (!selected(dragId_)) {
                 selCards = {dragId_};
                 selLink.clear();
@@ -1381,6 +1415,9 @@ bool CardCanvas::move(float cx, float cy)
             }
             return true;
         }
+        case Drag::TextSel:
+            tsB = caretAt(tsCard, tsPart, cx, cy);
+            return true;
         case Drag::CardResize: {
             Card *k = card(dragId_);
             if (k == nullptr) {
@@ -1490,6 +1527,9 @@ bool CardCanvas::up(float cx, float cy, bool cancel, double tMs)
             if (!cancel) {
                 tapCard(dragId_, downX_, downY_);
             }
+            break;
+        case Drag::TextSel:
+            ++tsRev;  // 外壳据此读选区（起止相同 = 只是挪了光标）
             break;
         case Drag::CardMove:
             if (!cancel && !dropTarget_.empty()) {
@@ -1827,6 +1867,21 @@ std::string CardCanvas::command(const Json &j, const CView &v, bool &changed)
         }
         relayout();
         changed = true;
+        return "{\"ok\":true}";
+    }
+    if (cmd == "set_text_sel") {
+        // 手写编辑的选区：node + part + start / end（UTF-16，公式算 1）；start < 0 或 node 空 = 取消
+        const std::string node = j.str("node");
+        const int a = static_cast<int>(j.num("start", -1)), b = static_cast<int>(j.num("end", -1));
+        if (node.empty() || a < 0 || b < 0) {
+            tsCard.clear();
+            tsA = tsB = -1;
+        } else {
+            tsCard = resolve(node);
+            tsPart = j.str("part", "body");
+            tsA = a;
+            tsB = b;
+        }
         return "{\"ok\":true}";
     }
     if (cmd == "set_caret") {
@@ -2431,6 +2486,37 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
             }
         }
         const bool caretHere = caretCard == c.id && caretIdx >= 0;
+        const bool selHere = tsCard == c.id && tsA >= 0 && tsA != tsB;
+        const int selA = std::min(tsA, tsB), selB = std::max(tsA, tsB);
+        if (selHere && tsPart == "title" && ls != lines.end()) {
+            // 标题选区：逐行求起止的 x（同样用系统排版量）
+            const std::vector<int> st = lineStarts(c.title, ls->second);
+            auto lineX = [&](const std::string &line, int in) {
+                Run tr;
+                tr.s = line;
+                tr.size = font;
+                tr.bold = c.tbold;
+                tr.family = c.tfamily;
+                RichLayout q;
+                q.caretIdx = in;
+                if (!richText || !richText({tr}, font, titleC, z * s, 1e5f, nullptr, 0, 0, q)) {
+                    approxRich({tr}, font, z * s, 1e5f, 0, 0, q);
+                }
+                return q.caretOk ? q.caretX : S(textW(line.substr(0, u8Offset(line, in)), font));
+            };
+            for (size_t li = 0; li < ls->second.size() && li < st.size(); ++li) {
+                const std::string &line = ls->second[li];
+                const int l0 = st[li], l1 = st[li] + u16Len(line);
+                const int a = std::max(selA, l0), bnd = std::min(selB, l1);
+                if (a >= bnd) {
+                    continue;
+                }
+                const float x0 = tx + lineX(line, a - l0), x1 = tx + lineX(line, bnd - l0);
+                const float cyc = y + S(kPadY + lineH / 2 + static_cast<float>(li) * lineH);
+                const float hh = S(font * 1.3f);
+                r.fillRoundRect(x0, cyc - hh / 2, x1 - x0, hh, S(2), withAlpha(t.accent, 0.22f));
+            }
+        }
         if (caretHere && caretPart == "title") {
             // 标题光标：找到所在的行，用系统排版量出行内位置
             const std::vector<std::string> noLines;
@@ -2472,8 +2558,14 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
             if (caretHere && caretPart == "body") {
                 lay.caretIdx = caretIdx;
             }
+            if (selHere && tsPart == "body") {
+                lay.selStart = selA;
+                lay.selEnd = selB;
+            }
             if (!richText || !richText(runs, kBodyFont, t.cardText, z * s, avail, &r, bx, by, lay)) {
                 lay.caretIdx = caretHere && caretPart == "body" ? caretIdx : -1;
+                lay.selStart = selHere && tsPart == "body" ? selA : -1;
+                lay.selEnd = selHere && tsPart == "body" ? selB : -1;
                 approxRich(runs, kBodyFont, z * s, avail, bx, by, lay);
                 for (size_t i = 0; i < lay.textBars.size() && i < lay.textBarRun.size(); ++i) {
                     const RichBox &tb = lay.textBars[i];
@@ -2498,6 +2590,9 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
                 } else {
                     r.fillRoundRect(fb.x, fb.y, fb.w, fb.h, S(3), withAlpha(t.subText, 0.16f));
                 }
+            }
+            for (const RichBox &sbx : lay.selRects) {
+                r.fillRoundRect(sbx.x, sbx.y, sbx.w, sbx.h, S(2), withAlpha(t.accent, 0.22f));
             }
             if (caretHere && caretPart == "body" && lay.caretOk) {
                 r.fillRoundRect(lay.caretX - S(1), lay.caretY, S(2), lay.caretH, S(1), t.accent);
@@ -2891,6 +2986,9 @@ std::string CardCanvas::stateJson(const CView &v) const
         o += ",\"caret\":{\"id\":" + quote(caretCard) + ",\"part\":" + quote(caretPart) + ",\"index\":" +
              std::to_string(caretIdx) + "}";
     }
+    o += ",\"text_sel\":{\"id\":" + quote(tsA >= 0 ? tsCard : std::string()) + ",\"part\":" + quote(tsPart) +
+         ",\"start\":" + std::to_string(std::min(tsA, tsB)) + ",\"end\":" + std::to_string(std::max(tsA, tsB)) +
+         ",\"rev\":" + std::to_string(tsRev) + "}";
     o += ",\"toast\":{\"text\":" + quote(toast) + ",\"rev\":" + std::to_string(toastRev) + "}";
     o += std::string(",\"grid\":") + (grid ? "true" : "false") + ",\"downstream\":" + (withDownstream ? "true" : "false") +
          ",\"dragging\":" + (drag_ != Drag::None ? "true" : "false");
