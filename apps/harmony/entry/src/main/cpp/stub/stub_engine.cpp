@@ -139,6 +139,7 @@ bool isMapKind(const MotuEngine *e) { return e->kind == "map" || e->kind == "stu
 
 void snapshot(MotuEngine *e)
 {
+    e->canvas.liveId.clear();  // 别的改动之后，手写面板的下一次实时更新要重新打快照
     e->undo.push_back(e->m);
     if (e->undo.size() > 100) {
         e->undo.erase(e->undo.begin());
@@ -988,6 +989,7 @@ std::string applyOne(MotuEngine *e, const Json &j)
     }
     if (cmd == "undo" || cmd == "redo") {
         e->selStrokes.clear();
+        e->canvas.liveId.clear();
         auto &from = cmd == "undo" ? e->undo : e->redo;
         auto &to = cmd == "undo" ? e->redo : e->undo;
         if (from.empty()) {

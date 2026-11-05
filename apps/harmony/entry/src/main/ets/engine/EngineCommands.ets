@@ -197,6 +197,8 @@ class SetCardCmd {
   title_color?: string;
   title_font?: string;
   title_bold?: boolean;
+  /** 手写面板实时更新：同一张卡片连续的 live 只算一步撤销 */
+  live?: boolean;
 }
 
 class FontFamiliesCmd {
@@ -487,6 +489,16 @@ export class EngineCommands {
     const c: SetCardCmd = new SetCardCmd();
     c.node = node;
     c.rich = runs;
+    return JSON.stringify(c);
+  }
+
+  /** 手写面板实时改卡片：标题（undefined = 不动）+ 正文；一次编辑里连续发只算一步撤销 */
+  static setCardLive(node: string, title: string | undefined, runs: RichRun[]): string {
+    const c: SetCardCmd = new SetCardCmd();
+    c.node = node;
+    c.title = title;
+    c.rich = runs;
+    c.live = true;
     return JSON.stringify(c);
   }
 

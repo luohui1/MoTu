@@ -108,6 +108,8 @@ public:
     std::string editCard;            // 请求外壳编辑这张卡片
     std::string editPart = "title";  // 编辑哪一块：title（标题框）/ body（正文面板）/ formula（公式面板）
     int editRev = 0;
+    /** 手写面板实时改的卡片：连续的 set_card live 只在第一次打撤销快照（引擎打快照 / 撤销时清空） */
+    std::string liveId;
     std::string toast;               // 请求外壳 Toast
     int toastRev = 0;
     bool grid = true;                // 8px 网格吸附

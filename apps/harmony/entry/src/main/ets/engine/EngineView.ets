@@ -9,19 +9,18 @@
  *   捏合 PinchGesture：https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-basic-gestures-pinchgesture
  */
 import nativeEngine from 'libmotu_native.so';
-import { KeyboardAvoidMode } from '@kit.ArkUI';
 import { AppActions } from '../model/AppActions';
 import { AppModel } from '../model/AppModel';
 import { NoteKind } from '../workspace/NoteMeta';
 import { Colors, Motion, Radius } from '../design/Tokens';
 import { InkToolbar } from '../design/InkToolbar';
-import { MapTool, MapToolbar } from '../design/MapToolbar';
-import { NoteToolbar, RIBBON_TOP_GAP } from '../design/CardToolbar';
-import { CanvasState, CardInfo, NeededImage, NodeRectInfo, RichRun, SelInfo, zoomOf } from './CanvasState';
+import { MapTool } from '../design/MapToolbar';
+import { NoteToolbar } from '../design/CardToolbar';
+import { CanvasState, CardInfo, NeededImage, NodeRectInfo, RichRun, SelInfo } from './CanvasState';
 import { FormulaImage, FormulaPixels, FormulaService } from './FormulaService';
 import { FormulaEditor } from './FormulaEditor';
-import { CARD_EDITOR_ID, CardText, CardTextEditor, CardTextSession, InlineFormula, TextFormat } from './CardTextEditor';
-import { BODY_DEFAULT_SIZE, TextStyles } from './TextStyles';
+import { HandwritePanel, MODE_MATH, MODE_TEXT } from './HandwritePanel';
+import { TextStyles } from './TextStyles';
 import { TOOL_HAND, TOOL_SELECT } from '../design/PenDock';
 import { Log } from '../common/Log';
 import { EngineSink } from './EngineSink';
@@ -110,33 +109,25 @@ export struct EngineView {
   @State private gridOn: boolean = true;
   @State private downstreamOn: boolean = false;
   @State private annotationsOn: boolean = true;
-  /** 导图页的手写工具栏：默认折叠，点底部"笔"展开（手写页常显） */
+  /** 导图页笔的设置条：默认折叠，再点工具栏的“笔”展开（手写页常显） */
   @State private inkBarOpen: boolean = false;
-  /** 笔工具下选中了卡片又接着在空白处写：卡片工具栏先让给手写，选中变了再出来 */
-  @State private cardBarDismissed: boolean = false;
   @State private canvasW: number = 800;
-  // 卡片就地编辑：标题 + 正文一个 RichEditor，盖在 100% 缩放的卡片上；默认书写板代替键盘
-  @State private cardEditing: boolean = false;
-  @State private cardX: number = 0;
-  @State private cardY: number = 0;
-  @State private cardZoom: number = 1;
-  @State private cardW: number = 280;
-  @State private cardMinH: number = 44;
-  /** 编辑时光标处的格式（通用工具栏“开始”显示） */
-  @State private fmtSize: number = BODY_DEFAULT_SIZE;
-  @State private fmtColor: string = '';
-  @State private fmtFont: string = '';
-  @State private fmtBold: boolean = false;
-  @State private fmtItalic: boolean = false;
-  @State private fmtUnderline: boolean = false;
   @State private canvasH: number = 800;
-  /** 通用工具栏拖到的纵向位置（与 NoteToolbar 共用同一个持久化键）和实际高度：编辑卡片时据此避开它 */
-  @StorageLink('motuRibbonDY') ribbonDY: number = 0;
-  private ribbonH: number = 44;
-  private cardSession: CardTextSession = new CardTextSession();
-  private cardNode: string = '';
-  /** 打开编辑框的时间：刚打开的一小会儿不因为旧状态里的选中而收起 */
-  private cardOpenedAt: number = 0;
+  // 手写面板（双击卡片 / 工具栏“手写”“公式”）：从画布下方升起，写的字识别后直接进卡片（引擎画，没有悬浮编辑框）
+  @State private inking: boolean = false;
+  @State private inkMode: number = MODE_TEXT;
+  /** 每换一张卡片 +1：面板丢掉板上还没识别完的、属于上一张卡片的字 */
+  @State private inkSession: number = 0;
+  private inkNode: string = '';
+  private inkOpenedAt: number = 0;
+  /** 本次编辑的卡片内容（标题 + 正文段）；正在识别、还没定下来的一行在 inkPending */
+  private inkTitle: string = '';
+  private inkRuns: RichRun[] = [];
+  /** 写到哪：title（新卡片 / 标题为空时）| body */
+  private inkTarget: string = 'body';
+  private inkPending: string = '';
+  /** 新写的字沿用的样式（正文最后一段文字的） */
+  private inkStyle: RichRun = new RichRun();
   private fontsAsked: boolean = false;
   /** 工具栏“连线”：起点卡片 id；非空时下一次点中的另一张卡片就是终点（四边连接点已不能拖着拉线） */
   @State private linkFrom: string = '';
@@ -144,9 +135,8 @@ export struct EngineView {
   @State private formulaSheet: boolean = false;
   @State private formulaInit: string = '';
   private formulaNode: string = '';
-  /** 公式面板给谁用：card = 卡片公式块；inline = 正文就地编辑里的行内公式（formulaUri 非空 = 改那一个） */
+  /** 公式面板给谁用：card = 旧版卡片公式块；append = 加到正文末尾 */
   private formulaTarget: string = 'card';
-  private formulaUri: string = '';
   /** 已在渲染 / 已交给引擎的公式图 key（images_needed 去重） */
   private imagesSent: Set<string> = new Set<string>();
   private selKey: string = '';
@@ -180,8 +170,8 @@ export struct EngineView {
   onNoteChanged(): void {
     // 同一个 EngineView 切到另一篇笔记：换引擎实例，XComponent / GPU 渲染线程复用
     this.editing = false;
-    // 卡片就地编辑开着就先把内容交给原来的笔记
-    this.commitCard();
+    // 手写面板开着就先把识别好的字交给原来的笔记
+    this.closeInk();
     this.lastEditRev = 0;
     this.lastToastRev = 0;
     this.selKey = '';
@@ -252,11 +242,6 @@ export struct EngineView {
       if (!ev.on) {
         this.refreshCanvasState(undefined);
       }
-    } else if (ev.event === 'writing') {
-      // 笔工具下开始在空白处写：卡片工具栏让回手写（直到再选中别的）
-      if (ev.on && this.mapTool() === MapTool.Pen && this.sel.kind !== 'none') {
-        this.cardBarDismissed = true;
-      }
     } else if (ev.event === 'render') {
       this.gpu = ev.gpu;
     }
@@ -278,16 +263,14 @@ export struct EngineView {
 
   // ---------------- 卡片标题 / 容器标题 / 连线标签编辑 ----------------
 
-  /** 引擎请求编辑（双击 / 再点已选中的卡片）：点中标题 → 贴卡片的标题框；正文 / 公式 → 对应面板 */
+  /** 引擎请求编辑（双击 / 再点已选中的卡片）：卡片 → 手写面板；点中旧版的卡片公式块 → 公式面板 */
   private beginEditPart(nodeId: string, part: string): void {
     const onSel: boolean = this.sel.kind === 'card' && this.sel.id === nodeId;
-    if (part === 'formula' && onSel) {
-      if (this.cardEditing) {
-        this.commitCard();
-      }
+    if (part === 'formula' && onSel && (this.sel.formula ?? '').length > 0) {
+      this.closeInk();
       this.openFormula();
     } else {
-      this.openCardEditor(nodeId, part === 'body' ? 'body' : 'title');
+      this.openInk(nodeId, part === 'formula' ? MODE_MATH : MODE_TEXT);
     }
   }
 
@@ -297,8 +280,8 @@ export struct EngineView {
       return;
     }
     if (!nodeId.startsWith('frame:')) {
-      // 卡片：标题 + 正文就地编辑（容器标题、连线标签仍用下面的输入框）
-      this.openCardEditor(nodeId, 'title');
+      // 卡片：手写面板（容器标题、连线标签仍用下面的输入框 + 系统输入法）
+      this.openInk(nodeId, MODE_TEXT);
       return;
     }
     const raw: string = nativeEngine.nodeRect(this.handle, nodeId);
@@ -391,7 +374,7 @@ export struct EngineView {
   }
 
   private onKey(e: KeyEvent): boolean {
-    if (this.editing || this.cardEditing || this.handle === 0) {
+    if (this.editing || this.inking || this.handle === 0) {
       return false;
     }
     const mods: number = this.mods(e);
@@ -531,7 +514,6 @@ export struct EngineView {
     // 只有内容变了才换 @State（拖动时每帧都来 state，不必每帧刷新工具栏）
     if (key !== this.selKey) {
       if (s.kind !== this.sel.kind || s.id !== this.sel.id) {
-        this.cardBarDismissed = false;
         // “连线”选目标：点中另一张卡片就连上；点空白 / 连线 / 容器就取消
         if (this.linkFrom.length > 0) {
           const from: string = this.linkFrom;
@@ -546,9 +528,13 @@ export struct EngineView {
       this.selKey = key;
       this.sel = s;
     }
-    // 点画布别处（选中离开了正在编辑的卡片）= 完成；刚打开时的旧状态不算
-    if (this.cardEditing && (s.kind !== 'card' || s.id !== this.cardNode) && Date.now() - this.cardOpenedAt > 400) {
-      this.commitCard();
+    // 手写面板开着：点了另一张卡片 = 接着写那一张；点空白 / 连线 / 容器 = 收起。刚打开时的旧状态不算
+    if (this.inking && Date.now() - this.inkOpenedAt > 400 && (s.kind !== 'card' || s.id !== this.inkNode)) {
+      if (s.kind === 'card') {
+        this.openInk(s.id, this.inkMode);
+      } else {
+        this.closeInk();
+      }
     }
     this.selRect = s.rect;
     if (st.edit_req !== undefined && st.edit_req.rev !== this.lastEditRev) {
@@ -556,9 +542,6 @@ export struct EngineView {
       this.beginEditPart(st.edit_req.id, st.edit_req.part);
     } else if (this.editing) {
       this.followEditor(st);
-    }
-    if (this.cardEditing) {
-      this.followCard(st);
     }
     // 打开笔记 / 复制卡片后引擎还没有的公式图：渲染（多半命中磁盘缓存）后交给引擎
     if (st.images_needed !== undefined) {
@@ -609,51 +592,9 @@ export struct EngineView {
     this.formulaSheet = true;
   }
 
-  /** 工具栏“公式”：编辑中插在光标处；选中卡片没在编辑时加在正文末尾（写完手动点“插入”） */
-  private onToolbarFormula(): void {
-    if (this.cardEditing) {
-      this.openInlineFormula('');
-      return;
-    }
-    if (this.sel.kind !== 'card') {
-      return;
-    }
-    this.formulaTarget = 'append';
-    this.formulaNode = this.sel.id;
-    this.formulaUri = '';
-    this.formulaInit = '';
-    this.formulaSheet = true;
-  }
-
-  /** 正文里点了公式（uri）/ 工具栏“公式”（空串）：弹公式面板，确定后回填到正文 */
-  private openInlineFormula(uri: string): void {
-    const f: InlineFormula | undefined = uri.length > 0 ? this.cardSession.formulaOf(uri) : undefined;
-    this.formulaTarget = 'inline';
-    this.formulaUri = f !== undefined ? uri : '';
-    this.formulaInit = f !== undefined ? f.tex : '';
-    this.formulaSheet = true;
-  }
-
-  private refocusCard(): void {
-    setTimeout(() => {
-      try {
-        this.getUIContext().getFocusController().requestFocus(CARD_EDITOR_ID);
-      } catch (e) {
-        Log.w('正文编辑框重新获取焦点失败');
-      }
-    }, 350);
-  }
-
   /** 插入 / 更新：先把图交给引擎，再给卡片挂上 LaTeX + 图键 + 尺寸 */
   private async applyFormula(tex: string, r: FormulaImage): Promise<void> {
     this.formulaSheet = false;
-    if (this.formulaTarget === 'inline') {
-      if (this.cardEditing) {
-        await this.cardSession.insertFormula(tex, this.formulaUri);
-        this.refocusCard();
-      }
-      return;
-    }
     const px: FormulaPixels | undefined = await FormulaService.pixels(r);
     if (px === undefined || this.handle === 0) {
       this.actions?.showToast('公式图生成失败');
@@ -684,13 +625,6 @@ export struct EngineView {
 
   private removeFormula(): void {
     this.formulaSheet = false;
-    if (this.formulaTarget === 'inline') {
-      if (this.cardEditing) {
-        this.cardSession.removeFormula(this.formulaUri);
-        this.refocusCard();
-      }
-      return;
-    }
     if (this.formulaTarget === 'append') {
       return;
     }
@@ -763,16 +697,16 @@ export struct EngineView {
   }
 
   /**
-   * 双击卡片 / 工具栏“编辑” / 新建卡片：视角不动，编辑框按画布缩放盖在卡片上（所见即所得）；
-   * 画布缩得太小（< 70%）写不了时，以卡片中心放大到 100%（卡片留在原处）。文字用系统输入法（可切手写键盘）。
-   * part：title = 光标放标题末尾；body = 放最后
+   * 打开手写面板写这张卡片（双击 / 工具栏“手写”“公式” / 新建卡片）。画布不缩放；卡片被面板挡住时才往上平移。
+   * 已经在写这张卡片：只切页。
    */
-  private openCardEditor(id: string, part: string): void {
+  private openInk(id: string, mode: number): void {
     if (this.handle === 0 || id.length === 0) {
       return;
     }
-    if (this.cardEditing) {
-      this.commitCard();
+    if (this.inking && this.inkNode === id) {
+      this.inkMode = mode;
+      return;
     }
     let info: CardInfo;
     try {
@@ -784,118 +718,258 @@ export struct EngineView {
     if (!info.ok) {
       return;
     }
+    if (this.inking) {
+      this.finishInkLine();
+    }
     this.editing = false;
-    this.askFonts();
-    let rect: number[] = this.rectOf(id);
-    if (rect.length < 4) {
-      return;
+    this.inkNode = info.id.length > 0 ? info.id : id;
+    this.loadInk(info);
+    this.inkTarget = this.inkTitle.trim().length === 0 ? 'title' : 'body';
+    this.inkOpenedAt = Date.now();
+    this.inkSession++;
+    this.inkMode = mode;
+    if (!(this.sel.kind === 'card' && this.sel.id === this.inkNode)) {
+      this.send(EngineCommands.select(this.inkNode));
     }
-    // 缩放在状态的 viewport.zoom 里（读错成顶层 zoom 时一律当 1：编辑框比卡片大、画布也不放大）
-    let zoom: number = zoomOf(this.lastState) > 0 ? zoomOf(this.lastState) : 1;
-    if (zoom < 0.7) {
-      this.send(EngineCommands.zoomAt(rect[0] + rect[2] / 2, rect[1] + rect[3] / 2, 1 / zoom));
-      zoom = 1;
-      rect = this.rectOf(id);
-      if (rect.length < 4) {
-        return;
-      }
+    if (!this.inking) {
+      this.getUIContext().animateTo({ duration: Motion.fastMs, curve: Motion.fast() }, () => {
+        this.inking = true;
+      });
     }
-    const session: CardTextSession = new CardTextSession();
-    session.info = info;
-    session.part = part;
-    session.onFormulaTap = (uri: string) => this.openInlineFormula(uri);
-    session.onFormat = (f: TextFormat) => {
-      this.fmtSize = f.size;
-      this.fmtColor = f.color;
-      this.fmtFont = f.font;
-      this.fmtBold = f.bold;
-      this.fmtItalic = f.italic;
-      this.fmtUnderline = f.underline;
-    };
-    this.cardSession = session;
-    this.cardNode = id;
-    this.cardOpenedAt = Date.now();
-    this.cardZoom = zoom;
-    this.cardX = rect[0];
-    this.cardY = rect[1];
-    this.cardW = Math.max(rect[2] / zoom, 200);
-    this.cardMinH = rect[3] / zoom;
-    // 键盘弹出时画布缩短（RESIZE）：顶部的通用工具栏不动，被拖到下面的也收在键盘上方
-    try {
-      this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
-    } catch (e) {
-      Log.w('设置键盘避让失败');
-    }
-    this.getUIContext().animateTo({ duration: Motion.fastMs, curve: Motion.fast() }, () => {
-      this.cardEditing = true;
-    });
-    this.ensureCardVisible();
+    setTimeout(() => this.ensureInkVisible(), 80);
   }
 
-  /**
-   * 卡片被工具栏或键盘挡住时平移到看得见（只在需要时动，视角尽量不变）。
-   * 工具栏在上半屏：卡片顶边要在它下面；在下半屏：卡片底边要在它上面。
-   */
-  private ensureCardVisible(): void {
-    const top: number = this.cardY;
-    const bottom: number = this.cardY + this.cardMinH * this.cardZoom;
-    const barTop: number = this.topInset + RIBBON_TOP_GAP +
-      Math.max(0, Math.min(this.ribbonDY, this.canvasH - this.topInset - RIBBON_TOP_GAP - this.ribbonH - 8));
-    const barBottom: number = barTop + this.ribbonH;
-    let lo: number = this.topInset + 16;
-    let hi: number = this.canvasH - 16;
-    if (barTop + this.ribbonH / 2 < this.canvasH / 2) {
-      lo = barBottom + 8;
-    } else {
-      hi = barTop - 8;
+  /** 从 get_card 读本次编辑的内容（标题、正文段、新字沿用的样式） */
+  private loadInk(info: CardInfo): void {
+    this.inkTitle = info.title ?? '';
+    this.inkRuns = JSON.parse(JSON.stringify(info.rich ?? [])) as RichRun[];
+    this.inkPending = '';
+    const st: RichRun = new RichRun();
+    for (let i = this.inkRuns.length - 1; i >= 0; i--) {
+      const r: RichRun = this.inkRuns[i];
+      if (r.t === 'text') {
+        st.size = r.size;
+        st.color = r.color;
+        st.font = r.font;
+        st.bold = r.bold;
+        st.italic = r.italic;
+        st.underline = r.underline;
+        break;
+      }
     }
+    this.inkStyle = st;
+  }
+
+  private inkPanelH(): number {
+    return Math.round(Math.min(340, Math.max(240, this.canvasH * 0.36)));
+  }
+
+  /** 卡片被手写面板挡住 / 在屏幕外时平移到看得见（只在需要时动） */
+  private ensureInkVisible(): void {
+    if (!this.inking || this.inkNode.length === 0) {
+      return;
+    }
+    const r: number[] = this.rectOf(this.inkNode);
+    if (r.length < 4) {
+      return;
+    }
+    const lo: number = 12;
+    const hi: number = this.canvasH - this.inkPanelH() - 12;
     let dy: number = 0;
-    if (bottom > hi) {
-      dy = Math.max(hi - bottom, lo - top);  // 太高放不下时以顶边为准
-    } else if (top < lo) {
-      dy = Math.min(lo - top, Math.max(0, hi - bottom));
+    if (r[1] + r[3] > hi) {
+      dy = Math.max(hi - r[1] - r[3], lo - r[1]);  // 太高放不下时以顶边为准
+    } else if (r[1] < lo) {
+      dy = Math.min(lo - r[1], Math.max(0, hi - r[1] - r[3]));
     }
-    if (Math.abs(dy) > 1) {
-      this.send(EngineCommands.panBy(0, dy));
+    let dx: number = 0;
+    if (r[0] + r[2] > this.canvasW - 12) {
+      dx = Math.max(this.canvasW - 12 - r[0] - r[2], 12 - r[0]);
+    } else if (r[0] < 12) {
+      dx = 12 - r[0];
+    }
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+      this.send(EngineCommands.panBy(dx, dy));
     }
   }
 
-  private followCard(st: CanvasState): void {
-    if (st.nodes === undefined) {
+  private textRun(s: string): RichRun {
+    const r: RichRun = new RichRun();
+    r.t = 'text';
+    r.s = s;
+    r.size = this.inkStyle.size;
+    r.color = this.inkStyle.color;
+    r.font = this.inkStyle.font;
+    r.bold = this.inkStyle.bold;
+    r.italic = this.inkStyle.italic;
+    r.underline = this.inkStyle.underline;
+    return r;
+  }
+
+  private appendInk(s: string): void {
+    if (s.length === 0) {
       return;
     }
-    for (const n of st.nodes) {
-      if (n.id === this.cardNode && n.rect.length >= 4) {
-        this.cardX = n.rect[0];
-        this.cardY = n.rect[1];
-        if (zoomOf(st) > 0) {
-          this.cardZoom = zoomOf(st);
+    if (this.inkTarget === 'title') {
+      this.inkTitle += s;
+    } else {
+      this.inkRuns.push(this.textRun(s));
+    }
+  }
+
+  /** 把当前内容（含正在识别的一行）实时交给引擎画；一次编辑里连续发只算一步撤销 */
+  private pushInk(): void {
+    if (this.inkNode.length === 0) {
+      return;
+    }
+    const runs: RichRun[] = this.inkRuns.slice();
+    let title: string = this.inkTitle;
+    if (this.inkPending.length > 0) {
+      if (this.inkTarget === 'title') {
+        title += this.inkPending;
+      } else {
+        runs.push(this.textRun(this.inkPending));
+      }
+    }
+    this.send(EngineCommands.setCardLive(this.inkNode, title, runs));
+  }
+
+  /** 正在识别的一行按现在的结果定下来 */
+  private finishInkLine(): void {
+    if (this.inkPending.length > 0) {
+      this.appendInk(this.inkPending);
+      this.inkPending = '';
+      this.pushInk();
+    }
+  }
+
+  /** 面板交来整行识别结果：final = 已定下来（板已清） */
+  private onInkText(s: string, final: boolean): void {
+    if (this.inkNode.length === 0) {
+      return;
+    }
+    if (final) {
+      this.appendInk(s);
+      this.inkPending = '';
+    } else {
+      this.inkPending = s;
+    }
+    this.pushInk();
+  }
+
+  /** 退格：删正文最后一个字 / 最后一个公式；正文删空了接着删标题 */
+  private inkBackspace(): void {
+    if (this.inkTarget === 'body') {
+      while (this.inkRuns.length > 0) {
+        const last: RichRun = this.inkRuns[this.inkRuns.length - 1];
+        if (last.t === 'math') {
+          this.inkRuns.pop();
+          return;
         }
-        return;
+        const chars: string[] = Array.from(last.s ?? '');
+        if (chars.length > 0) {
+          chars.pop();
+          last.s = chars.join('');
+          if (last.s.length === 0) {
+            this.inkRuns.pop();
+          }
+          return;
+        }
+        this.inkRuns.pop();
       }
+      this.inkTarget = 'title';
+    }
+    const t: string[] = Array.from(this.inkTitle);
+    if (t.length > 0) {
+      t.pop();
+      this.inkTitle = t.join('');
     }
   }
 
-  /** 完成 / 点别处：读回标题 + 样式 + 正文一次交给引擎（没变不发，免得多一步撤销），收起编辑框 */
-  private commitCard(): void {
-    const node: string = this.cardNode;
-    this.cardNode = '';
-    this.cardEditing = false;
-    try {
-      this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.OFFSET);
-    } catch (e) {
-      Log.w('恢复键盘避让失败');
-    }
-    if (node.length === 0 || !this.cardSession.loaded) {
+  private onInkKey(k: string): void {
+    if (this.inkNode.length === 0) {
       return;
     }
-    try {
-      const t: CardText = this.cardSession.collect();
-      if (JSON.stringify(t) !== this.cardSession.initialJson) {
-        this.send(EngineCommands.setCardText(node, t.title, t.size, t.color, t.font, t.bold, t.runs));
+    if (k === 'done') {
+      this.closeInk();
+      return;
+    }
+    if (k === 'backspace') {
+      this.inkBackspace();
+    } else if (k === 'space') {
+      this.appendInk(' ');
+    } else if (k === 'enter') {
+      if (this.inkTarget === 'title') {
+        this.inkTarget = 'body';  // 标题写完换行：接着写正文
+      } else {
+        this.appendInk('\n');
       }
-    } catch (e) {
-      Log.e(`读回卡片内容失败 ${JSON.stringify(e)}`);
+    }
+    this.pushInk();
+  }
+
+  /** 面板公式页“插入”：先把公式图交给引擎，再作为行内公式加到正文末尾 */
+  private async insertInkFormula(tex: string): Promise<void> {
+    const node: string = this.inkNode;
+    const r: FormulaImage = await FormulaService.render(tex);
+    if (!r.ok) {
+      this.actions?.showToast('公式图生成失败');
+      return;
+    }
+    const px: FormulaPixels | undefined = await FormulaService.pixels(r);
+    if (px === undefined || this.handle === 0) {
+      this.actions?.showToast('公式图生成失败');
+      return;
+    }
+    nativeEngine.setImage(this.handle, r.key, px.buf, px.w, px.h);
+    this.imagesSent.add(r.key);
+    if (node.length === 0 || node !== this.inkNode) {
+      return;
+    }
+    this.finishInkLine();
+    const m: RichRun = new RichRun();
+    m.t = 'math';
+    m.tex = tex;
+    m.key = r.key;
+    m.w = r.w;
+    m.h = r.h;
+    this.inkTarget = 'body';  // 标题里放不了公式
+    this.inkRuns.push(m);
+    this.pushInk();
+  }
+
+  /** 收起手写面板：正在识别的一行按现在的结果定下来 */
+  private closeInk(): void {
+    if (this.inkNode.length > 0) {
+      this.finishInkLine();
+    }
+    this.inkNode = '';
+    if (this.inking) {
+      this.getUIContext().animateTo({ duration: Motion.fastMs, curve: Motion.fast() }, () => {
+        this.inking = false;
+      });
+    }
+  }
+
+  /** 工具栏“文字”：整张卡片的文字样式。手写中先把识别好的字定下来，改完重新读回（免得下一次实时更新盖掉样式） */
+  private onTextStyle(op: string, value: string | number | boolean): void {
+    if (this.sel.kind !== 'card' && this.sel.kind !== 'cards') {
+      return;
+    }
+    if (this.inking && this.inkNode.length > 0) {
+      this.finishInkLine();
+    }
+    this.send(EngineCommands.cardStyle(op, value));
+    if (this.inking && this.inkNode.length > 0) {
+      try {
+        const info: CardInfo = JSON.parse(this.send(EngineCommands.getCard(this.inkNode))) as CardInfo;
+        if (info.ok) {
+          const target: string = this.inkTarget;
+          this.loadInk(info);
+          this.inkTarget = target;
+        }
+      } catch (e) {
+        Log.w('改样式后读回卡片失败');
+      }
     }
   }
 
@@ -911,103 +985,77 @@ export struct EngineView {
       .transition(TransitionEffect.OPACITY.animation({ duration: Motion.fastMs, curve: Curve.EaseOut }))
   }
 
-  /** 选择工具下常显；笔工具下选中了卡片 / 连线 / 容器时代替手写工具栏（手写栏自动折起） */
-  private showCardBar(): boolean {
-    if (this.cardEditing) {
-      return true;
-    }
-    return this.mapTool() === MapTool.Select || (this.sel.kind !== 'none' && !this.cardBarDismissed);
-  }
-
-  /** 通用工具栏的“开始”：编辑中改选中 / 接着写的字；没在编辑、选中卡片时改整张卡片 */
-  private onFormat(op: string, value: string | number | boolean): void {
-    if (this.cardEditing) {
-      this.cardSession.format(op, typeof value === 'boolean' ? '' : value as string | number);
-      return;
-    }
-    if (this.sel.kind === 'card' || this.sel.kind === 'cards') {
-      this.send(EngineCommands.cardStyle(op, value));
-    }
-  }
-
-  /** 笔记通用工具栏（选中卡片 / 编辑文字共用一条；可拖动，定位方式同 inkToolbar） */
+  /** 笔记工具栏：导图只有这一条，贴在标题栏下面（原来的底部工具条已并进来） */
   @Builder
-  cardToolbar() {
+  noteBar() {
     NoteToolbar({
       sel: this.sel,
+      tool: this.mapTool(),
       gridOn: this.gridOn,
       downstreamOn: this.downstreamOn,
+      annotationsOn: this.annotationsOn,
       canUndo: this.canUndo,
       canRedo: this.canRedo,
-      maxWidth: Math.min(this.canvasW - 24, 820),
-      areaW: this.canvasW,
-      areaH: this.canvasH - this.topInset - RIBBON_TOP_GAP,
       linking: this.linkFrom.length > 0,
-      editing: this.cardEditing,
-      fmtSize: this.fmtSize,
-      fmtColor: this.fmtColor,
-      fmtFont: this.fmtFont,
-      fmtBold: this.fmtBold,
-      fmtItalic: this.fmtItalic,
-      fmtUnderline: this.fmtUnderline,
+      inking: this.inking,
+      inkMode: this.inkMode,
       send: (json: string) => {
         this.send(json);
       },
-      onUndo: () => this.actions?.undo(),
-      onRedo: () => this.actions?.redo(),
+      onSelect: () => this.chooseSelect(),
+      onPen: () => this.choosePen(),
+      onUndo: () => {
+        this.closeInk();
+        this.actions?.undo();
+      },
+      onRedo: () => {
+        this.closeInk();
+        this.actions?.redo();
+      },
       onAdd: (kind: string) => this.addAndEdit(kind),
-      onEdit: () => {
+      onAddFrame: () => {
+        this.send(EngineCommands.addFrame());
+      },
+      onLink: () => this.toggleLink(),
+      onInk: (mode: number) => {
         if (this.sel.kind === 'card') {
-          this.openCardEditor(this.sel.id, 'body');
-        } else {
-          this.editSelection();
+          this.openInk(this.sel.id, mode);
         }
       },
-      onFormula: () => this.onToolbarFormula(),
-      onLink: () => this.toggleLink(),
+      onEdit: () => this.editSelection(),
       onFit: () => {
         this.send(EngineCommands.fit(0, 0));
       },
-      onFormat: (op: string, value: string | number | boolean) => this.onFormat(op, value),
+      onExport: () => this.actions?.showToast('导出：下一版接入（OPML / PNG）'),
       onFonts: () => this.askFonts(),
-      onDone: () => this.commitCard(),
-      onBarSize: (h: number) => {
-        this.ribbonH = h;
-      }
+      onTextStyle: (op: string, value: string | number | boolean) => this.onTextStyle(op, value)
     })
-      .position({ left: '50%', top: this.topInset + RIBBON_TOP_GAP })
-      .translate({ x: '-50%' })
-      .transition(TransitionEffect.OPACITY.animation({ duration: Motion.fastMs, curve: Curve.EaseOut }))
+      .margin({ top: this.topInset })
   }
 
+  /** 手写面板：盖在画布下方（不改画布大小，免得重建绘制面闪一下），底部留出系统手势条 */
   @Builder
-  mapToolbar() {
+  inkPanel() {
     Column() {
-      MapToolbar({
-        tool: this.mapTool(),
-        annotations: this.annotationsOn,
-        grid: this.gridOn,
-        onSelect: () => this.chooseSelect(),
-        onAddCard: () => this.addCardAndEdit(),
-        onAddFrame: () => {
-          this.send(EngineCommands.addFrame());
+      HandwritePanel({
+        panelH: this.inkPanelH(),
+        mode: this.inkMode,
+        session: this.inkSession,
+        onText: (s: string, final: boolean) => this.onInkText(s, final),
+        onFormula: (tex: string) => {
+          this.insertInkFormula(tex);
         },
-        onPen: () => this.choosePen(),
-        onTidy: () => {
-          this.send(EngineCommands.tidy());
-        },
-        onAnnotations: (on: boolean) => {
-          this.send(EngineCommands.setAnnotations(on));
-        },
-        onGrid: (on: boolean) => {
-          this.send(EngineCommands.setGrid(on));
-        },
-        onExport: () => this.actions?.showToast('导出：下一版接入（OPML / PNG）')
+        onKey: (k: string) => this.onInkKey(k),
+        onMode: (m: number) => {
+          this.inkMode = m;
+        }
       })
     }
     .width('100%')
     .padding({ bottom: this.model.safeBottom })
-    .backgroundColor($r('sys.color.ohos_id_color_toolbar_bg'))
+    .backgroundColor(Colors.bgMap)
+    .position({ left: 0, bottom: 0 })
+    .transition(TransitionEffect.move(TransitionEdge.BOTTOM).animation({ duration: Motion.fastMs, curve: Curve.EaseOut }))
   }
 
   // ---------------- 跨应用拖入（UDMF） ----------------
@@ -1061,9 +1109,6 @@ export struct EngineView {
           .onAreaChange((o: Area, n: Area) => {
             this.canvasW = Number(n.width);
             this.canvasH = Number(n.height);
-            if (this.cardEditing) {
-              this.ensureCardVisible();
-            }
           })
           .focusable(true)
           .defaultFocus(true)
@@ -1127,23 +1172,10 @@ export struct EngineView {
           .transition(TransitionEffect.OPACITY.animation({ duration: Motion.fastMs, curve: Curve.EaseOut }))
       }
 
-      if (this.cardEditing) {
-        // 卡片就地编辑：正好盖在卡片上，跟着卡片走；平移 / 缩放中先隐去（保持焦点）
-        CardTextEditor({
-          session: this.cardSession,
-          zoom: this.cardZoom,
-          editorW: this.cardW,
-          minH: this.cardMinH
-        })
-          .position({ x: this.cardX, y: this.cardY })
-          .opacity(this.panning ? 0 : 1)
-          .transition(TransitionEffect.OPACITY.animation({ duration: Motion.fastMs, curve: Curve.EaseOut }))
-      }
-
       if (!this.preview && this.kind === NoteKind.Ink) {
         this.inkToolbar()
-      } else if (!this.preview && this.isMap() && this.showCardBar()) {
-        this.cardToolbar()
+      } else if (!this.preview && this.isMap() && this.inking) {
+        this.inkPanel()
       } else if (!this.preview && this.isMap() && this.inkBarOpen && this.mapTool() === MapTool.Pen) {
         this.inkToolbar()
       }
@@ -1155,7 +1187,7 @@ export struct EngineView {
           .padding({ left: 8, right: 8, top: 3, bottom: 3 })
           .borderRadius(Radius.pill)
           .backgroundColor(Colors.glassFillStrong)
-          .position({ left: 12, bottom: 12 })  // 顶部留给通用工具栏
+          .position({ left: 12, bottom: 12 })
           .hitTestBehavior(HitTestMode.Transparent)
       }
     }
@@ -1166,15 +1198,15 @@ export struct EngineView {
 
   build() {
     Column() {
-      this.canvasArea()
       if (!this.preview && this.isMap()) {
-        this.mapToolbar()
+        this.noteBar()
       }
+      this.canvasArea()
     }
     .width('100%')
     .height('100%')
     .backgroundColor(Colors.bgContent)
-    // 公式面板（卡片公式块与正文行内公式共用）
+    // 公式面板（只剩旧版的卡片公式块用；新写的公式走手写面板的公式页）
     .bindSheet(this.formulaSheet, this.formulaSheetContent(), {
       height: this.formulaSheetHeight(),
       title: { title: '公式' },

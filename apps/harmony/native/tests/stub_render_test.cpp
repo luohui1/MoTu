@@ -682,6 +682,23 @@ int main(int argc, char **argv)
             const NodeInfo fz = nodeByTitle(e, "父甲");
             expect(std::fabs(fz.x - 120) < 1 && std::fabs(fz.y - 96) < 1 && state(e).find("\"zoom\":1.0") != std::string::npos,
                    "focus 带 zoom / x / y：100% 且卡片左上角到指定位置");
+            // q. 手写面板实时改卡片（set_card live）：连续几次只算一步撤销；中间插进别的改动就重新算
+            apply(e, R"({"cmd":"set_card","node":"$selection","title":"实时甲","live":true})");
+            apply(e, R"({"cmd":"set_card","node":"$selection","title":"实时甲乙","live":true})");
+            apply(e, R"({"cmd":"set_card","node":"$selection","title":"实时甲乙丙","live":true})");
+            expect(state(e).find("实时甲乙丙") != std::string::npos, "live 改标题");
+            apply(e, R"({"cmd":"undo"})");
+            expect(state(e).find("实时甲") == std::string::npos && state(e).find("父甲") != std::string::npos,
+                   "连续 live 只算一步撤销");
+            apply(e, R"({"cmd":"set_card","node":"$selection","title":"实时一","live":true})");
+            apply(e, R"({"cmd":"card_style","op":"bold","value":true})");
+            apply(e, R"({"cmd":"set_card","node":"$selection","title":"实时二","live":true})");
+            apply(e, R"({"cmd":"undo"})");
+            expect(state(e).find("实时一") != std::string::npos, "live 之间有别的改动：重新打快照");
+            apply(e, R"({"cmd":"undo"})");
+            apply(e, R"({"cmd":"undo"})");
+            expect(state(e).find("实时") == std::string::npos && state(e).find("父甲") != std::string::npos,
+                   "撤回到 live 之前");
         }
         writePng(outDir + "/frame_cards.png", frame, W, H);
     }

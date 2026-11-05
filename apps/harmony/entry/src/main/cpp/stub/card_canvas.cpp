@@ -1755,7 +1755,12 @@ std::string CardCanvas::command(const Json &j, const CView &v, bool &changed)
         if (ids.empty()) {
             return "{\"ok\":false,\"error\":\"no selection\",\"code\":-4}";
         }
-        touch();
+        // live：手写面板停笔识别后实时改卡片，同一张卡片连续的 live 只在第一次打撤销快照（一次编辑 = 一步撤销）
+        const bool live = j.boolean("live");
+        if (!(live && ids.size() == 1 && ids[0] == liveId)) {
+            touch();
+        }
+        liveId = live && ids.size() == 1 ? ids[0] : std::string();
         for (const auto &id : ids) {
             Card *c = card(id);
             if (c == nullptr) {
