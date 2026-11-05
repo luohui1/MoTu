@@ -174,6 +174,8 @@ public:
     CardParts parts(const Card &c) const;
     /** (cx, cy) 落在卡片的哪一块：title / body / formula */
     std::string partAt(const std::string &id, float cx, float cy) const;
+    /** 四角改大小把手的判定半径（内容坐标） */
+    static float cornerThr(const CRect &r, float zoom);
     /** 内容点 (cx, cy) 落在卡片标题 / 正文的第几个字前（UTF-16，公式算 1） */
     int caretAt(const std::string &id, const std::string &part, float cx, float cy) const;
     /** 标题第几行从第几个字开始（UTF-16） */

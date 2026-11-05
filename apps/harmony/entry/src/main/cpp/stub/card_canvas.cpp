@@ -678,9 +678,10 @@ void CardCanvas::relayout()
         if (hasBody) {
             body = layoutBody(c, w - pads);
         }
-        // 只有公式、没写标题时不占标题行
-        std::vector<std::string> ls = (hasFormula && c.title.empty()) ? std::vector<std::string>()
-                                                                       : wrap(c.title, font, w - kBar - kPadL - kPadR);
+        // 没写标题、只有公式或正文时不占标题行（手写编辑把标题并进正文 / 删空标题后，第一行就是正文，不留空白行）
+        std::vector<std::string> ls = ((hasFormula || hasBody) && c.title.empty())
+                                          ? std::vector<std::string>()
+                                          : wrap(c.title, font, w - kBar - kPadL - kPadR);
         float h = kPadY * 2 + static_cast<float>(ls.size()) * lineHOf(c);
         if (hasBody && body.h > 0) {
             h += body.h + kBodyGap;
@@ -874,15 +875,22 @@ bool CardCanvas::hitMoveHandle(float cx, float cy, float zoom) const
     return moveHandle(zoom, hx, hy) && std::hypot(cx - hx, cy - hy) <= kHandleHit / zoom;
 }
 
+float CardCanvas::cornerThr(const CRect &r, float zoom)
+{
+    // 视图 14 逻辑像素，但不超过卡片短边的 1/5：画布缩小、卡片在屏幕上很小时，四角的判定范围不能盖住文字
+    // （真机：缩到约 35% 时点第一行开头被当成拖左下角，光标定不过去）。外壳 C 层按状态里 ports 的第三个数用同一范围
+    return std::min(14 / std::max(zoom, 0.01f), std::min(r.w, r.h) * 0.2f);
+}
+
 bool CardCanvas::cornerAt(float cx, float cy, float zoom, std::string &id, int &i, int &k) const
 {
-    const float thr = 14 / zoom;  // 与连接点同一阈值（外壳 C 层也按它判断笔不出墨）
     for (const auto &sid : selCards) {
         auto it = rects.find(sid);
         if (it == rects.end()) {
             continue;
         }
         const CRect &r = it->second;
+        const float thr = cornerThr(r, zoom);
         const float xs[2] = {r.x, r.r()}, ys[2] = {r.y, r.b()};
         for (int a = 0; a < 2; ++a) {
             for (int b = 0; b < 2; ++b) {
@@ -2843,10 +2851,11 @@ std::string CardCanvas::stateJson(const CView &v) const
             continue;
         }
         const CRect &r = it->second;
+        const float pr = cornerThr(r, v.zoom) * v.zoom;  // 判定半径（视图逻辑像素）
         for (int sd = 0; sd < 4; ++sd) {
             const float px = (sd & 1) ? r.r() : r.x;
             const float py = (sd & 2) ? r.b() : r.y;
-            std::snprintf(buf, sizeof(buf), "%s[%.1f,%.1f]", fp ? "" : ",", vx(px), vy(py));
+            std::snprintf(buf, sizeof(buf), "%s[%.1f,%.1f,%.1f]", fp ? "" : ",", vx(px), vy(py), pr);
             o += buf;
             fp = false;
         }

@@ -180,6 +180,8 @@ export struct EngineView {
   private inkPending: string = '';
   /** 新写的字沿用的样式（正文最后一段文字的） */
   private inkStyle: RichRun = new RichRun();
+  /** 标题的样式（标题并进正文时带上，看起来不变） */
+  private inkTitleStyle: RichRun = new RichRun();
   private fontsAsked: boolean = false;
   /** 工具栏“连线”：起点卡片 id；非空时下一次点中的另一张卡片就是终点（四边连接点已不能拖着拉线） */
   @State private linkFrom: string = '';
@@ -825,12 +827,25 @@ export struct EngineView {
       }
     }
     this.inkStyle = st;
+    const ts: RichRun = new RichRun();
+    ts.t = 'text';
+    ts.size = info.font_size ?? 15;
+    ts.color = (info.title_color ?? '').length > 0 ? info.title_color : undefined;
+    ts.font = (info.title_font ?? '').length > 0 ? info.title_font : undefined;
+    ts.bold = info.title_bold === true ? true : undefined;
+    this.inkTitleStyle = ts;
   }
 
   private setInkCaret(part: string, index: number): void {
+    let idx: number = index;
     this.inkCaretPart = part === 'title' ? 'title' : 'body';
+    if (this.inkCaretPart === 'title' && this.inkTitle.length === 0 && bodyLen(this.inkRuns) > 0) {
+      // 标题空着、有正文：引擎不画标题行，第一行就是正文
+      this.inkCaretPart = 'body';
+      idx = 0;
+    }
     const max: number = this.inkCaretPart === 'title' ? this.inkTitle.length : bodyLen(this.inkRuns);
-    this.inkCaret = Math.max(0, Math.min(max, index));
+    this.inkCaret = Math.max(0, Math.min(max, idx));
   }
 
   /** 只挪光标（内容没变）：交给引擎画 */
@@ -950,8 +965,9 @@ export struct EngineView {
   }
 
   /**
-   * 退格：删光标前一个字 / 公式。正文开头退格 = 把正文第一行接到标题后面（Word 的合并段落）；
-   * 第一行里有公式（标题放不了公式）就只把光标挪到标题末尾
+   * 退格：删光标前一个字 / 公式。正文开头退格 = 和标题那一行合并（Word 的合并段落）：
+   * 第一行全是文字就接到标题后面；有公式（标题放不了公式）就反过来，把标题带着标题样式并进正文，
+   * 标题留空（引擎不再画空标题行），看起来就是一行
    */
   private inkBackspace(): void {
     if (this.inkCaretPart === 'title') {
@@ -998,12 +1014,24 @@ export struct EngineView {
       take += s.length;
     }
     const join: number = this.inkTitle.length;
-    if (ok && take > 0) {
-      const at: number = splitRuns(this.inkRuns, take);
-      this.inkRuns.splice(0, at);
-      this.inkTitle += text;
+    if (join === 0) {
+      return;  // 没有标题可并
     }
-    this.inkCaretPart = 'title';
+    if (ok) {
+      if (take > 0) {
+        const at: number = splitRuns(this.inkRuns, take);
+        this.inkRuns.splice(0, at);
+        this.inkTitle += text;
+      }
+      this.inkCaretPart = 'title';
+      this.inkCaret = join;
+      return;
+    }
+    const tr: RichRun = copyRun(this.inkTitleStyle);
+    tr.s = this.inkTitle;
+    this.inkRuns.splice(0, 0, tr);
+    this.inkTitle = '';
+    this.inkCaretPart = 'body';
     this.inkCaret = join;
   }
 

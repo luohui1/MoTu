@@ -728,6 +728,13 @@ cd"}]})");
             expect(state(e).find("\"part\":\"title\",\"index\":1}") != std::string::npos, "set_card 顺带设光标（标题）");
             apply(e, R"({"cmd":"set_caret","node":"","index":-1})");
             expect(state(e).find("\"caret\":") == std::string::npos, "set_caret -1 收起光标");
+            // s. 标题删空、还有正文：不留空白标题行，点卡片顶部就是正文第 0 位
+            apply(e, R"({"cmd":"set_card","node":"$selection","title":""})");
+            motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+            pointer(e, "down", "finger", pc.x + 16, pc.y + 10 + 6);
+            pointer(e, "up", "finger", pc.x + 16, pc.y + 10 + 6);
+            expect(state(e).find("\"part\":\"body\",\"index\":0") != std::string::npos, "标题删空：顶上一行就是正文开头");
+            apply(e, R"({"cmd":"undo"})");
             apply(e, R"({"cmd":"undo"})");
             apply(e, R"({"cmd":"undo"})");
             apply(e, R"({"cmd":"undo"})");

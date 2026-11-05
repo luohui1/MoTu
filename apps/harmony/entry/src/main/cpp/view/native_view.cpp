@@ -377,11 +377,14 @@ void NativeView::readStateLocked()
         }
     }
     std::vector<std::pair<float, float>> ports;
+    std::vector<float> portsR;
     if (const Json *ps = st.get("ports")) {
         for (const auto &p : ps->arr) {
             if (p.arr.size() >= 2) {
                 ports.emplace_back((static_cast<float>(p.arr[0].n) - vp.panX) / vp.zoom,
                                    (static_cast<float>(p.arr[1].n) - vp.panY) / vp.zoom);
+                // 第三个数：判定半径（视图逻辑像素；卡片在屏幕上很小时比 14 小）
+                portsR.push_back((p.arr.size() >= 3 ? static_cast<float>(p.arr[2].n) : 14.0f) / vp.zoom);
             }
         }
     }
@@ -399,6 +402,7 @@ void NativeView::readStateLocked()
     engineZoom_ = vp.zoom;
     nodeBoxes_.swap(boxes);
     ports_.swap(ports);
+    portsR_.swap(portsR);
     hasHandle_ = hasHandle;
     handleX_ = hx;
     handleY_ = hy;
@@ -601,8 +605,9 @@ bool NativeView::nearPortCached(float x, float y)
     if (hasHandle_ && std::hypot(wx - handleX_, wy - handleY_) <= 20 / z) {
         return true;
     }
-    for (const auto &p : ports_) {
-        if (std::hypot(wx - p.first, wy - p.second) <= 14 / z) {
+    for (size_t i = 0; i < ports_.size(); ++i) {
+        const float r = i < portsR_.size() ? portsR_[i] : 14 / z;
+        if (std::hypot(wx - ports_[i].first, wy - ports_[i].second) <= r) {
             return true;
         }
     }

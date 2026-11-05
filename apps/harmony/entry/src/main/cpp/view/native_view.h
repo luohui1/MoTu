@@ -150,6 +150,7 @@ private:
     /** 笔抬起时判定这一下是不是点选（与引擎同一规则）：是就不画这一笔，"tap" 字段告诉引擎 */
     bool penTap(float x, float y, int64_t nowNs);
     std::vector<std::pair<float, float>> ports_;  // 选中卡片的连接点（内容坐标，持 vpMu_）
+    std::vector<float> portsR_;                    // 每个点的判定半径（内容坐标）
     bool hasHandle_ = false;                      // 选中卡片的移动把手（内容坐标，持 vpMu_）
     float handleX_ = 0, handleY_ = 0;
     /** 落在连接点 / 移动把手上：笔不出墨、手指不平移，交给引擎 */
