@@ -1,21 +1,21 @@
 /*
- * 笔栏（导图 / 画布页，自研画布）：笔刷单独一条，不放进顶部选项卡（用户 2026-11-05：“笔刷手写要单独最好，
- * 就和原生的那个一样，可以放在侧边”）。形式对齐 Pen Kit 手写套件自带的工具栏：白色圆角浮层，笔身一排，选中的笔抬起；
- *   - 停靠：底部横排 / 左侧竖排 / 右侧竖排，按住笔栏空白处（或顶上的小横条）拖到哪边松手就吸附到哪边；
- *     收起后只剩一个圆钮（显示当前笔），点一下展开。停靠位置、收起状态用 PersistentStorage 记住，下次打开不变。
- *   - 内容：8 支笔（PenSlot 0–7）+ 橡皮 + 套索；常用粗细三档；当前色 + 最近色；收起。
- *     粗细 / 颜色作用于当前笔；拿着橡皮 / 套索时点粗细或颜色 = 拿起上一支笔并改它。
- *   - 再点一次已选中的笔（或长按）弹出笔参数面板（布局对照同机华为笔记）：笔名 → 粗细 → 压感 → 不透明度 →
- *     吸管 / 更多颜色 / 当前色 / 最近色；面板从笔栏朝内弹出（底部 → 上方，左侧 → 右边，右侧 → 左边）。
+ * 笔栏（导图 / 画布页，自研画布）：笔刷单独一条，和顶部工具栏分开（用户 2026-11-05：“笔刷手写要单独最好，
+ * 就和原生的那个一样，可以放在侧边”；“笔刷单独放右边，别和它放一起，具体属性比如粗细啥的可以折叠”）。
+ * 形式对齐 Pen Kit 手写套件自带的工具栏：白色圆角浮层，选中的笔朝画布内抬起。
+ *   - 停靠：默认右侧竖排；按住笔栏空白处拖到哪边松手就吸附过去（左侧竖排 / 右侧竖排 / 底部横排）；
+ *     收起后只剩一个圆钮（显示当前笔），点一下展开。停靠位置、收起、属性展开状态用 PersistentStorage 记住。
+ *   - 笔：8 支笔（PenSlot 0–7，按钮上画一小段该笔的笔迹 BrushPreview）+ 橡皮 + 套索。
+ *   - 属性（粗细 · 压感 · 不透明度 · 颜色 · 吸管）不弹窗口，在笔栏里折叠 / 展开：点“属性”或再点一次选中的笔，
+ *     笔栏朝画布内伸出一栏（右侧停靠往左伸，左侧往右伸，底部往上伸）。属性作用于当前笔；
+ *     拿着橡皮 / 套索时改属性 = 拿起上一支笔再改。
  * 位置由挂载方按 penBarEdges / penBarShift 摆（自身不包透明整屏层：透明包裹会让点笔栏的触摸同时落到下面的画布上）。
- * 书写时笔栏不变灰、不变淡：只在点笔 / 拖动 / 收起时变化。
+ * 书写时笔栏不变灰、不变淡：只在点笔 / 拖动 / 展开属性时变化。
  * 为什么不直接用 Pen Kit 的：它的工具栏长在 HandwriteComponent 里面，不能单独拿出来驱动我们的画布
- * （导图和笔迹要在同一张画布上当元素），所以用系统 Button + SymbolGlyph + Slider + Toggle + Grid + bindPopup + PanGesture 组合。
+ * （导图和笔迹要在同一张画布上当元素），所以用系统 Button + SymbolGlyph + Slider + Toggle + Grid + PanGesture 组合。
  * 吸管取色用 Pen Kit 的系统取色器 imageFeaturePicker.pickForResult（与华为笔记同一个）。
  * 依据：
  *   SymbolGlyph https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-basic-components-symbolglyph
  *   Slider（trackColor 支持 LinearGradient，API 12）https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-basic-components-slider
- *   bindPopup https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-universal-attributes-popup
  *   PanGesture https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-basic-gestures-pangesture
  *   PersistentStorage https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-state-management
  *   imageFeaturePicker（@hms.officeservice.imageFeaturePicker.d.ts，5.0.0(12)）
@@ -25,7 +25,10 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { AppActions } from '../model/AppActions';
 import { AppModel } from '../model/AppModel';
 import { BrushKind, PenSlot, TOOL_ERASER, TOOL_LASSO } from './PenDock';
-import { defaultRecent, levelToWidth, PALETTE, penSpec, PenSpec, quickLevels, widthToLevel } from './PenCatalog';
+import { BrushPreview } from './BrushPreview';
+import {
+  DRAW_COLORS, DRAW_HIGHLIGHT_COLORS, levelToWidth, PALETTE, PenGroup, penSpec, PenSpec, quickLevels, widthToLevel
+} from './PenCatalog';
 import { Colors } from './Tokens';
 import { Log } from '../common/Log';
 
@@ -36,14 +39,19 @@ export enum PenBarDock {
   Right = 2
 }
 
-/** PersistentStorage 键：入口页（pages/Index.ets）启动时 persistProps，挂载方和笔栏用 @StorageLink 读写（装饰器只收字面量，改键要两处一起改） */
+/** PersistentStorage 键：入口页（pages/Index.ets）启动时 persistProps，挂载方和笔栏用 @StorageLink 读写（装饰器里写的是同样的字面量，改键要一起改） */
 export const PEN_BAR_DOCK: string = 'motu.penBar.dock';
 export const PEN_BAR_FOLDED: string = 'motu.penBar.folded';
-/** 默认停左侧：右手写字时手掌不会压到笔栏 */
-export const PEN_BAR_DEFAULT_DOCK: number = PenBarDock.Left;
+export const PEN_BAR_PROPS: string = 'motu.penBar.props';
+/** 默认停右侧（用户要求） */
+export const PEN_BAR_DEFAULT_DOCK: number = PenBarDock.Right;
 
 /** 离画布边缘的距离 */
 const EDGE: number = 12;
+/** 侧边停靠时属性栏宽度 */
+const PROPS_W: number = 232;
+/** 底部停靠时属性栏宽度 */
+const PROPS_WIDE_W: number = 600;
 
 /** 挂载方用：笔栏贴哪条边（底部居中 / 左右垂直居中），配合 penBarShift 居中 */
 export function penBarEdges(dock: number, bottom: number): Edges {
@@ -60,37 +68,6 @@ export function penBarShift(dock: number): TranslateOptions {
   return dock === PenBarDock.Bottom ? { x: '-50%' } : { y: '-50%' };
 }
 
-function kindSymbol(kind: BrushKind | undefined): Resource {
-  switch (kind) {
-    case BrushKind.Ballpoint:
-      return $r('sys.symbol.ballpointpen_tip');
-    case BrushKind.Pencil:
-      return $r('sys.symbol.pencil_tip');
-    case BrushKind.Highlighter:
-      return $r('sys.symbol.highlighter_tip');
-    case BrushKind.Marker:
-      return $r('sys.symbol.marker_tip');
-    case BrushKind.Fineliner:
-      return $r('sys.symbol.pencil_line');
-    case BrushKind.Brush:
-      return $r('sys.symbol.paintbrush');
-    case BrushKind.Calligraphy:
-      return $r('sys.symbol.beautiful_pen_tip_fill');
-    default:
-      return $r('sys.symbol.pen_tip');
-  }
-}
-
-function toolSymbol(tool: number, kind: BrushKind | undefined): Resource {
-  if (tool === TOOL_LASSO) {
-    return $r('sys.symbol.circle_dashed');
-  }
-  if (tool === TOOL_ERASER) {
-    return $r('sys.symbol.eraser_line');
-  }
-  return kindSymbol(kind);
-}
-
 function hex2(v: number): string {
   const s: string = Math.round(Math.min(255, Math.max(0, v))).toString(16).toUpperCase();
   return s.length < 2 ? '0' + s : s;
@@ -105,13 +82,12 @@ export struct InkToolbar {
   };
   @StorageLink('motu.penBar.dock') dock: number = PEN_BAR_DEFAULT_DOCK;
   @StorageLink('motu.penBar.folded') folded: boolean = false;
-  /** 打开参数面板的笔刷槽（-1 = 没打开） */
-  @State private panelFor: number = -1;
+  @StorageLink('motu.penBar.props') propsOpen: boolean = false;
   @State private paletteOpen: boolean = false;
   /** 拖动中笔栏跟手的位移（松手吸附后归零） */
   @State private dragX: number = 0;
   @State private dragY: number = 0;
-  /** 拿着橡皮 / 套索时，粗细 / 颜色改的是这支笔 */
+  /** 拿着橡皮 / 套索时，属性改的是这支笔 */
   @State private lastPen: number = 0;
   private dragStartX: number = 0;
   private dragStartY: number = 0;
@@ -172,20 +148,21 @@ export struct InkToolbar {
     return this.model.penTool < this.model.penSlots.length;
   }
 
-  /** 当前色 + 最近 5 色（去重；槽里还没有最近色时用该组预设） */
-  private colorRow(tool: number): string[] {
-    const s: PenSlot | undefined = this.slot(tool);
-    if (s === undefined) {
-      return [];
-    }
-    const src: string[] = s.recent.length > 0 ? s.recent : defaultRecent(this.spec(tool).group);
-    const out: string[] = [s.color];
-    for (const c of src) {
-      if (out.indexOf(c) < 0 && out.length < 6) {
-        out.push(c);
+  private curColor(): string {
+    return this.slot(this.currentPen())?.color ?? '#2C2F36';
+  }
+
+  /** 当前笔的色板（书写笔 / 荧光笔两套，各 8 色）；当前色不在色板里时放最前面，好看出选的是哪个 */
+  private penColors(): string[] {
+    const sp: PenSpec = this.spec(this.currentPen());
+    const list: string[] = sp.group === PenGroup.Highlight ? DRAW_HIGHLIGHT_COLORS : DRAW_COLORS;
+    const cur: string = this.curColor().toUpperCase();
+    for (const c of list) {
+      if (c.toUpperCase() === cur) {
+        return list;
       }
     }
-    return out;
+    return [this.curColor()].concat(list.slice(0, list.length - 1));
   }
 
   private pick(tool: number): void {
@@ -195,7 +172,7 @@ export struct InkToolbar {
     this.actions?.selectTool(tool);
   }
 
-  /** 粗细 / 颜色：先确保拿着当前笔，再改 */
+  /** 改属性前：确保拿着当前笔 */
   private ensurePen(): number {
     const p: number = this.currentPen();
     if (!this.holdingPen()) {
@@ -206,7 +183,9 @@ export struct InkToolbar {
 
   private setLevel(lv: number): void {
     const p: number = this.ensurePen();
-    this.actions?.setSlotWidth(p, levelToWidth(lv, this.spec(p)));
+    const sp: PenSpec = this.spec(p);
+    const v: number = Math.min(sp.levelMax, Math.max(sp.levelMin, lv));
+    this.actions?.setSlotWidth(p, levelToWidth(v, sp));
   }
 
   private setColor(c: string): void {
@@ -214,9 +193,8 @@ export struct InkToolbar {
     this.actions?.selectColor(c);
   }
 
-  /** 吸管：关掉面板后调起系统取色器（全局，可取屏幕任意位置的颜色） */
+  /** 吸管：调起系统取色器（全局，可取屏幕任意位置的颜色） */
   private pickColor(): void {
-    this.panelFor = -1;
     if (!canIUse('SystemCapability.Stylus.ColorPicker')) {
       this.actions?.showToast('这台设备不支持取色器');
       return;
@@ -247,20 +225,7 @@ export struct InkToolbar {
     }
     this.dragX = 0;
     this.dragY = 0;
-    if (next !== this.dock) {
-      this.panelFor = -1;
-      this.dock = next;
-    }
-  }
-
-  private panelPlacement(): Placement {
-    if (this.dock === PenBarDock.Left) {
-      return Placement.Right;
-    }
-    if (this.dock === PenBarDock.Right) {
-      return Placement.Left;
-    }
-    return Placement.Top;
+    this.dock = next;
   }
 
   /** 选中的笔朝画布内抬起一点（Pen Kit 同款） */
@@ -269,183 +234,78 @@ export struct InkToolbar {
       return { x: 0, y: 0 };
     }
     if (this.dock === PenBarDock.Left) {
-      return { x: 5, y: 0 };
+      return { x: 4, y: 0 };
     }
     if (this.dock === PenBarDock.Right) {
-      return { x: -5, y: 0 };
+      return { x: -4, y: 0 };
     }
-    return { x: 0, y: -5 };
+    return { x: 0, y: -4 };
   }
 
-  @Builder
-  colorDot(c: string, selected: boolean, dotSize: number, onTap: () => void) {
-    Button({ type: ButtonType.Circle, stateEffect: true }) {
+  /** “属性”开关上的箭头：指向属性栏会伸出去 / 收回来的方向 */
+  private propsChevron(): Resource {
+    if (this.dock === PenBarDock.Right) {
+      return this.propsOpen ? $r('sys.symbol.chevron_right') : $r('sys.symbol.chevron_left');
     }
-    .width(dotSize)
-    .height(dotSize)
-    .backgroundColor(c)
-    .border({ width: selected ? 3 : (c === '#FFFFFF' ? 1 : 0), color: selected ? '#FFFFFF' : Colors.lineSubtle })
-    .outline({ width: selected ? 1.5 : 0, color: c === '#FFFFFF' ? Colors.lineSubtle : c, radius: dotSize / 2 + 2 })
+    if (this.dock === PenBarDock.Left) {
+      return this.propsOpen ? $r('sys.symbol.chevron_left') : $r('sys.symbol.chevron_right');
+    }
+    return this.propsOpen ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_up');
+  }
+
+  private toggleProps(): void {
+    this.paletteOpen = false;
+    this.propsOpen = !this.propsOpen;
+  }
+
+  // ---------------- 小部件 ----------------
+
+  /** 颜色圆点：选中时外面一圈同色描边（与顶部工具栏 Swatch 同款） */
+  @Builder
+  colorDot(c: string, picked: boolean, dot: number) {
+    Stack() {
+      Circle()
+        .width(dot + 8)
+        .height(dot + 8)
+        .fillOpacity(0)
+        .stroke(c)
+        .strokeWidth(2)
+        .opacity(picked ? 1 : 0)
+      Circle()
+        .width(dot)
+        .height(dot)
+        .fill(c)
+        .stroke(Colors.lineSubtle)
+        .strokeWidth(1)
+    }
+    .width(dot + 10)
+    .height(dot + 10)
     .accessibilityText(`颜色 ${c}`)
-    .onClick(onTap)
+    .onClick(() => this.setColor(c))
   }
 
   @Builder
   sliderHeader(label: string, value: string) {
     Row() {
-      Text(label).fontSize(14).fontColor(Colors.textPrimary)
+      Text(label).fontSize(13).fontColor(Colors.textPrimary)
       Blank()
-      Text(value).fontSize(14).fontColor(Colors.textSecondary)
+      Text(value).fontSize(13).fontColor(Colors.textSecondary)
     }
     .width('100%')
   }
 
-  /** 笔参数面板（布局对照华为笔记） */
   @Builder
-  penPanel(tool: number) {
-    Column({ space: 12 }) {
-      Row({ space: 10 }) {
-        SymbolGlyph(kindSymbol(this.slot(tool)?.kind))
-          .fontSize(28)
-          .fontColor([this.slot(tool)?.color ?? Colors.textPrimary])
-        Text(this.spec(tool).name)
-          .fontSize(16)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(Colors.textPrimary)
-      }
-      .width('100%')
-      Divider().color(Colors.lineSubtle)
-      // 粗细：与 Pen Kit 笔宽同一刻度，按笔型校准到同样的显示粗细（PenCatalog.ets）
-      this.sliderHeader('粗细', `${this.level(tool)}`)
-      Slider({
-        value: this.level(tool),
-        min: this.spec(tool).levelMin,
-        max: this.spec(tool).levelMax,
-        step: 1
-      })
-        .width('100%')
-        .selectedColor(Colors.accent)
-        .onChange((v: number) => this.actions?.setSlotWidth(tool, levelToWidth(v, this.spec(tool))))
-      if (this.spec(tool).pressure) {
-        Row() {
-          Text('压感').fontSize(14).fontColor(Colors.textPrimary)
-          Blank()
-          Toggle({ type: ToggleType.Switch, isOn: this.slot(tool)?.pressure ?? true })
-            .selectedColor(Colors.accent)
-            .onChange((on: boolean) => this.actions?.setSlotPressure(tool, on))
-        }
-        .width('100%')
-      }
-      // 不透明度：轨道是“透明 → 当前色”的渐变（华为笔记同款）
-      this.sliderHeader('不透明度', `${Math.round((this.slot(tool)?.opacity ?? 1) * 100)}%`)
-      Slider({
-        value: Math.round((this.slot(tool)?.opacity ?? 1) * 100),
-        min: 10,
-        max: 100,
-        step: 1
-      })
-        .width('100%')
-        .trackThickness(16)
-        .blockSize({ width: 22, height: 22 })
-        .trackColor(new LinearGradient([
-          { color: `#1A${(this.slot(tool)?.color ?? '#000000').substring(1)}`, offset: 0 },
-          { color: this.slot(tool)?.color ?? '#000000', offset: 1 }
-        ]))
-        .selectedColor(Color.Transparent)
-        .blockColor('#FFFFFF')
-        .onChange((v: number) => this.actions?.setSlotOpacity(tool, v / 100))
-      // 颜色：吸管 · 更多颜色 · 当前色 · 最近色
-      Row({ space: 10 }) {
-        Button({ type: ButtonType.Circle, stateEffect: true }) {
-          SymbolGlyph($r('sys.symbol.eyedropper')).fontSize(20).fontColor([Colors.textPrimary])
-        }
-        .width(32)
-        .height(32)
-        .backgroundColor(Color.Transparent)
-        .accessibilityText('吸管')
-        .onClick(() => this.pickColor())
-        Button({ type: ButtonType.Circle, stateEffect: true }) {
-          SymbolGlyph($r('sys.symbol.paintpalette'))
-            .fontSize(20)
-            .fontColor([this.paletteOpen ? Colors.accent : Colors.textPrimary])
-        }
-        .width(32)
-        .height(32)
-        .backgroundColor(this.paletteOpen ? Colors.accentSoft : Color.Transparent)
-        .accessibilityText('更多颜色')
-        .onClick(() => {
-          this.paletteOpen = !this.paletteOpen;
-        })
-        ForEach(this.colorRow(tool), (c: string, i: number) => {
-          this.colorDot(c, i === 0, 26, () => this.actions?.selectColor(c))
-        }, (c: string, i: number) => `${i}-${c}`)
-      }
-      .width('100%')
-      if (this.paletteOpen) {
-        Grid() {
-          ForEach(PALETTE, (c: string) => {
-            GridItem() {
-              this.colorDot(c, c === this.slot(tool)?.color, 28, () => this.actions?.selectColor(c))
-            }
-          }, (c: string) => c)
-        }
-        .columnsTemplate('1fr 1fr 1fr 1fr 1fr 1fr')
-        .rowsGap(10)
-        .columnsGap(10)
-        .width('100%')
-        .height(4 * 28 + 3 * 10)
-      }
+  roundIcon(icon: Resource, label: string, active: boolean, onTap: () => void) {
+    Button({ type: ButtonType.Circle, stateEffect: true }) {
+      SymbolGlyph(icon)
+        .fontSize(18)
+        .fontColor([active ? Colors.accent : Colors.textPrimary])
     }
-    .width(300)
-    .padding(20)
-  }
-
-  @Builder
-  penButton(tool: number) {
-    Column({ space: 3 }) {
-      SymbolGlyph(toolSymbol(tool, this.slot(tool)?.kind))
-        .fontSize(26)
-        .fontColor([this.model.penTool === tool ? Colors.accent : Colors.textPrimary])
-      // 笔下的小色条 = 这支笔的墨色（橡皮 / 套索留空位，保持对齐）
-      Row()
-        .width(18)
-        .height(3)
-        .borderRadius(1.5)
-        .backgroundColor(this.slot(tool)?.color ?? Color.Transparent)
-        .opacity(this.slot(tool)?.opacity ?? 1)
-    }
-    .width(this.vertical() ? 48 : 50)
-    .height(this.vertical() ? 44 : 54)
-    .justifyContent(FlexAlign.Center)
-    .borderRadius(14)
-    .backgroundColor(this.model.penTool === tool ? Colors.accentSoft : Color.Transparent)
-    .translate(this.lift(tool))
-    .animation({ duration: 150, curve: Curve.EaseOut })
-    .accessibilityText(this.toolName(tool))
-    .onClick(() => {
-      if (this.model.penTool === tool && this.slot(tool) !== undefined) {
-        this.panelFor = tool;  // 再点一次已选中的笔 = 打开参数面板（华为笔记同款）
-      } else {
-        this.pick(tool);
-      }
-    })
-    .gesture(LongPressGesture({ duration: 400 }).onAction(() => {
-      if (this.slot(tool) !== undefined) {
-        this.pick(tool);
-        this.panelFor = tool;
-      }
-    }))
-    .bindPopup(this.panelFor === tool, {
-      builder: this.penPanel(tool),
-      placement: this.panelPlacement(),
-      radius: 24,
-      onStateChange: (e) => {
-        if (!e.isVisible) {
-          this.panelFor = -1;
-          this.paletteOpen = false;
-        }
-      }
-    })
+    .width(32)
+    .height(32)
+    .backgroundColor(active ? Colors.accentSoft : Color.Transparent)
+    .accessibilityText(label)
+    .onClick(onTap)
   }
 
   @Builder
@@ -455,48 +315,247 @@ export struct InkToolbar {
       Circle()
         .width(5 + i * 4)
         .height(5 + i * 4)
-        .fill(this.holdingPen() && this.level(this.currentPen()) === lv ? Colors.accent : Colors.textPrimary)
+        .fill(this.level(this.currentPen()) === lv ? Colors.accent : Colors.textPrimary)
     }
-    .width(34)
-    .height(34)
-    .backgroundColor(this.holdingPen() && this.level(this.currentPen()) === lv ? Colors.accentSoft : Color.Transparent)
+    .width(32)
+    .height(32)
+    .backgroundColor(this.level(this.currentPen()) === lv ? Colors.accentSoft : '#F2F3F5')
     .accessibilityText(`粗细 ${lv}`)
     .onClick(() => this.setLevel(lv))
   }
 
-  /** 常用粗细三档 + 当前色 / 最近色（横排时一行，竖排时一列） */
+  // ---------------- 属性栏（折叠 / 展开） ----------------
+
   @Builder
-  quickWidths() {
-    ForEach(quickLevels(this.spec(this.currentPen()).group), (lv: number, i: number) => {
-      this.widthDot(lv, i)
-    }, (lv: number, i: number) => `${i}-${lv}`)
+  widthBlock() {
+    this.sliderHeader('粗细', `${this.level(this.currentPen())}`)
+    Row({ space: 6 }) {
+      ForEach(quickLevels(this.spec(this.currentPen()).group), (lv: number, i: number) => {
+        this.widthDot(lv, i)
+      }, (lv: number, i: number) => `${i}-${lv}`)
+      Slider({
+        value: this.level(this.currentPen()),
+        min: this.spec(this.currentPen()).levelMin,
+        max: this.spec(this.currentPen()).levelMax,
+        step: 1
+      })
+        .layoutWeight(1)
+        .selectedColor(Colors.accent)
+        .onChange((v: number) => this.setLevel(v))
+    }
+    .width('100%')
   }
 
   @Builder
-  quickColors() {
-    ForEach(this.colorRow(this.currentPen()).slice(0, 5), (c: string, i: number) => {
-      Stack() {
-        this.colorDot(c, this.holdingPen() && i === 0, 24, () => this.setColor(c))
+  pressureBlock() {
+    if (this.spec(this.currentPen()).pressure) {
+      Row() {
+        Text('压感').fontSize(13).fontColor(Colors.textPrimary)
+        Blank()
+        Toggle({ type: ToggleType.Switch, isOn: this.slot(this.currentPen())?.pressure ?? true })
+          .selectedColor(Colors.accent)
+          .onChange((on: boolean) => {
+            const p: number = this.ensurePen();
+            this.actions?.setSlotPressure(p, on);
+          })
       }
-      .width(34)
-      .height(34)
-    }, (c: string, i: number) => `${i}-${c}`)
+      .width('100%')
+    }
+  }
+
+  @Builder
+  opacityBlock() {
+    // 不透明度：轨道是“透明 → 当前色”的渐变（华为笔记同款）
+    this.sliderHeader('不透明度', `${Math.round((this.slot(this.currentPen())?.opacity ?? 1) * 100)}%`)
+    Slider({
+      value: Math.round((this.slot(this.currentPen())?.opacity ?? 1) * 100),
+      min: 10,
+      max: 100,
+      step: 1
+    })
+      .width('100%')
+      .trackThickness(14)
+      .blockSize({ width: 20, height: 20 })
+      .trackColor(new LinearGradient([
+        { color: `#1A${this.curColor().substring(1)}`, offset: 0 },
+        { color: this.curColor(), offset: 1 }
+      ]))
+      .selectedColor(Color.Transparent)
+      .blockColor('#FFFFFF')
+      .onChange((v: number) => {
+        const p: number = this.ensurePen();
+        this.actions?.setSlotOpacity(p, v / 100);
+      })
+  }
+
+  /** 颜色：一套 8 色（两行）+ 吸管 / 更多颜色 */
+  @Builder
+  colorBlock(cols: number) {
+    Grid() {
+      ForEach(this.penColors(), (c: string) => {
+        GridItem() {
+          this.colorDot(c, this.curColor().toUpperCase() === c.toUpperCase(), 20)
+        }
+      }, (c: string) => c)
+    }
+    .columnsTemplate(cols === 8 ? '1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr' : '1fr 1fr 1fr 1fr')
+    .rowsGap(2)
+    .width('100%')
+    .height(cols === 8 ? 30 : 62)
+    Row({ space: 6 }) {
+      this.roundIcon($r('sys.symbol.eyedropper'), '吸管', false, () => this.pickColor())
+      this.roundIcon($r('sys.symbol.paintpalette'), '更多颜色', this.paletteOpen, () => {
+        this.paletteOpen = !this.paletteOpen;
+      })
+    }
+    .width('100%')
+    if (this.paletteOpen) {
+      Grid() {
+        ForEach(PALETTE, (c: string) => {
+          GridItem() {
+            this.colorDot(c, this.curColor().toUpperCase() === c.toUpperCase(), 18)
+          }
+        }, (c: string) => c)
+      }
+      .columnsTemplate(cols === 8 ? '1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr' : '1fr 1fr 1fr 1fr 1fr 1fr')
+      .rowsGap(2)
+      .width('100%')
+      .height(cols === 8 ? 3 * 30 : 4 * 30)
+    }
+  }
+
+  /** 属性栏：侧边停靠时一列（宽 PROPS_W），底部停靠时两列并排（宽 PROPS_WIDE_W） */
+  @Builder
+  propsPanel() {
+    if (this.vertical()) {
+      Scroll() {
+        Column({ space: 10 }) {
+          Row({ space: 8 }) {
+            Text(this.spec(this.currentPen()).name)
+              .fontSize(15)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(Colors.textPrimary)
+            if (!this.holdingPen()) {
+              Text('（改了就拿起它）')
+                .fontSize(11)
+                .fontColor(Colors.textTertiary)
+            }
+          }
+          .width('100%')
+          this.widthBlock()
+          this.pressureBlock()
+          this.opacityBlock()
+          Divider().color(Colors.lineSubtle)
+          this.colorBlock(4)
+        }
+        .width(PROPS_W)
+        .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+      }
+      .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring)
+      .constraintSize({ maxHeight: Math.max(240, this.model.heightVp - 220) })
+    } else {
+      Row({ space: 16 }) {
+        Column({ space: 8 }) {
+          this.widthBlock()
+          this.pressureBlock()
+          this.opacityBlock()
+        }
+        .layoutWeight(1)
+        Column({ space: 6 }) {
+          this.colorBlock(8)
+        }
+        .layoutWeight(1)
+      }
+      .width(PROPS_WIDE_W)
+      .alignItems(VerticalAlign.Top)
+      .padding({ left: 14, right: 14, top: 12, bottom: 4 })
+    }
+  }
+
+  // ---------------- 笔与开关 ----------------
+
+  @Builder
+  penButton(tool: number) {
+    Column() {
+      if (this.slot(tool) !== undefined) {
+        // 一小段该笔的笔迹（颜色、粗细变化一眼看出是哪种笔）
+        BrushPreview({
+          kind: this.slot(tool)?.kind ?? BrushKind.Fountain,
+          ink: this.slot(tool)?.color ?? '#2C2F36',
+          inkAlpha: this.slot(tool)?.opacity ?? 1,
+          pressureOn: this.slot(tool)?.pressure ?? true
+        })
+      } else {
+        SymbolGlyph(tool === TOOL_ERASER ? $r('sys.symbol.eraser_line') : $r('sys.symbol.circle_dashed'))
+          .fontSize(22)
+          .fontColor([this.model.penTool === tool ? Colors.accent : Colors.textPrimary])
+      }
+    }
+    .width(54)
+    .height(this.vertical() ? 36 : 44)
+    .justifyContent(FlexAlign.Center)
+    .borderRadius(12)
+    .backgroundColor(this.model.penTool === tool ? Colors.accentSoft : Color.Transparent)
+    .translate(this.lift(tool))
+    .animation({ duration: 150, curve: Curve.EaseOut })
+    .accessibilityText(this.toolName(tool))
+    .onClick(() => {
+      if (this.model.penTool === tool && this.slot(tool) !== undefined) {
+        this.toggleProps();  // 再点一次已选中的笔 = 展开 / 收起属性（华为笔记同款入口，不弹窗）
+      } else {
+        this.pick(tool);
+      }
+    })
+    .gesture(LongPressGesture({ duration: 400 }).onAction(() => {
+      if (this.slot(tool) !== undefined) {
+        this.pick(tool);
+        this.paletteOpen = false;
+        this.propsOpen = true;
+      }
+    }))
+  }
+
+  /** “属性”开关：当前色圆点 + 箭头 */
+  @Builder
+  propsToggle() {
+    Column({ space: 2 }) {
+      Row({ space: 3 }) {
+        SymbolGlyph($r('sys.symbol.slider_horizontal_2'))
+          .fontSize(16)
+          .fontColor([this.propsOpen ? Colors.accent : Colors.textPrimary])
+        Circle()
+          .width(10)
+          .height(10)
+          .fill(this.curColor())
+          .stroke(Colors.lineSubtle)
+          .strokeWidth(1)
+      }
+      SymbolGlyph(this.propsChevron())
+        .fontSize(11)
+        .fontColor([Colors.textSecondary])
+    }
+    .width(54)
+    .height(40)
+    .justifyContent(FlexAlign.Center)
+    .borderRadius(12)
+    .backgroundColor(this.propsOpen ? Colors.accentSoft : Color.Transparent)
+    .accessibilityText(this.propsOpen ? '收起属性' : '展开属性')
+    .onClick(() => this.toggleProps())
   }
 
   @Builder
   foldButton() {
     Button({ type: ButtonType.Circle, stateEffect: true }) {
-      SymbolGlyph(this.dock === PenBarDock.Left ? $r('sys.symbol.chevron_left') :
-        (this.dock === PenBarDock.Right ? $r('sys.symbol.chevron_right') : $r('sys.symbol.chevron_down')))
-        .fontSize(18)
+      SymbolGlyph($r('sys.symbol.arrow_down_right_and_arrow_up_left'))
+        .fontSize(16)
         .fontColor([Colors.textSecondary])
     }
-    .width(34)
-    .height(34)
+    .width(32)
+    .height(32)
     .backgroundColor(Color.Transparent)
     .accessibilityText('收起笔栏')
     .onClick(() => {
-      this.panelFor = -1;
       this.folded = true;
     })
   }
@@ -514,71 +573,55 @@ export struct InkToolbar {
   @Builder
   sep() {
     if (this.vertical()) {
-      Divider().width(24).color(Colors.lineSubtle).margin({ top: 2, bottom: 2 })
+      Divider().width(28).color(Colors.lineSubtle).margin({ top: 2, bottom: 2 })
     } else {
-      Divider().vertical(true).height(22).color(Colors.lineSubtle).margin({ left: 2, right: 2 })
+      Divider().vertical(true).height(24).color(Colors.lineSubtle).margin({ left: 2, right: 2 })
     }
   }
 
   @Builder
-  toolsColumn() {
-    Column({ space: 2 }) {
-      ForEach(this.tools(), (t: number) => {
-        this.penButton(t)
-      }, (t: number) => t.toString())
-    }
-  }
-
-  @Builder
-  controlsColumn() {
-    Column({ space: 2 }) {
-      this.quickWidths()
-      this.sep()
-      this.quickColors()
-      this.sep()
-      this.foldButton()
-    }
+  toolItems() {
+    ForEach(this.tools(), (t: number) => {
+      this.penButton(t)
+    }, (t: number) => t.toString())
+    this.sep()
+    this.propsToggle()
+    this.foldButton()
   }
 
   @Builder
   barContent() {
     if (this.vertical()) {
-      Column({ space: 6 }) {
-        this.grip()
-        Row({ space: 4 }) {
-          // 笔靠屏幕边，粗细 / 颜色靠画布内侧
-          if (this.dock === PenBarDock.Left) {
-            this.toolsColumn()
-            this.controlsColumn()
-          } else {
-            this.controlsColumn()
-            this.toolsColumn()
-          }
+      Row() {
+        // 属性栏朝画布内伸出：右侧停靠在左边，左侧停靠在右边
+        if (this.propsOpen && this.dock === PenBarDock.Right) {
+          this.propsPanel()
         }
-        .alignItems(VerticalAlign.Top)
+        Column({ space: 2 }) {
+          this.grip()
+          this.toolItems()
+        }
+        .padding({ left: 4, right: 4, top: 8, bottom: 6 })
+        if (this.propsOpen && this.dock === PenBarDock.Left) {
+          this.propsPanel()
+        }
       }
-      .padding({ left: 6, right: 6, top: 8, bottom: 8 })
+      .alignItems(VerticalAlign.Center)
     } else {
       Column({ space: 2 }) {
+        if (this.propsOpen) {
+          this.propsPanel()
+          Divider().color(Colors.lineSubtle).margin({ left: 12, right: 12 })
+        }
         this.grip()
-        Row({ space: 4 }) {
-          this.quickWidths()
-          this.sep()
-          this.quickColors()
-          this.sep()
-          this.foldButton()
-        }
-        .height(38)
-        .alignItems(VerticalAlign.Center)
         Row({ space: 2 }) {
-          ForEach(this.tools(), (t: number) => {
-            this.penButton(t)
-          }, (t: number) => t.toString())
+          this.toolItems()
         }
-        .height(60)
-        .alignItems(VerticalAlign.Bottom)
+        .height(56)
+        .alignItems(VerticalAlign.Center)
       }
-      .padding({ left: 12, right: 12, top: 6, bottom: 2 })
+      .alignItems(HorizontalAlign.Center)
+      .padding({ left: 10, right: 10, top: 6, bottom: 2 })
     }
   }
 
@@ -587,10 +630,20 @@ export struct InkToolbar {
       if (this.folded) {
         // 收起：一个圆钮，显示当前工具
         Button({ type: ButtonType.Circle, stateEffect: true }) {
-          SymbolGlyph(toolSymbol(this.model.penTool, this.slot(this.model.penTool)?.kind))
-            .fontSize(24)
-            .fontColor([this.model.penTool < this.model.penSlots.length || this.model.penTool === TOOL_ERASER ||
-              this.model.penTool === TOOL_LASSO ? Colors.accent : Colors.textPrimary])
+          if (this.slot(this.model.penTool) !== undefined) {
+            BrushPreview({
+              kind: this.slot(this.model.penTool)?.kind ?? BrushKind.Fountain,
+              ink: this.slot(this.model.penTool)?.color ?? '#2C2F36',
+              inkAlpha: this.slot(this.model.penTool)?.opacity ?? 1,
+              pressureOn: this.slot(this.model.penTool)?.pressure ?? true
+            })
+              .scale({ x: 0.8, y: 0.8 })
+          } else {
+            SymbolGlyph(this.model.penTool === TOOL_ERASER ? $r('sys.symbol.eraser_line') :
+              (this.model.penTool === TOOL_LASSO ? $r('sys.symbol.circle_dashed') : $r('sys.symbol.pen_tip')))
+              .fontSize(22)
+              .fontColor([Colors.textPrimary])
+          }
         }
         .width(52)
         .height(52)
@@ -603,16 +656,16 @@ export struct InkToolbar {
         this.barContent()
       }
     }
-    .borderRadius(this.folded ? 26 : 24)
+    .borderRadius(this.folded ? 26 : 22)
     .backgroundColor(Colors.bgContent)
     .shadow(ShadowStyle.OUTER_FLOATING_SM)
+    .clip(true)
     .translate({ x: this.dragX, y: this.dragY })
     .gesture(PanGesture({ distance: 8 })
       .onActionStart((e: GestureEvent) => {
         const f: FingerInfo | undefined = e.fingerList.length > 0 ? e.fingerList[0] : undefined;
         this.dragStartX = f !== undefined ? f.globalX : 0;
         this.dragStartY = f !== undefined ? f.globalY : 0;
-        this.panelFor = -1;
       })
       .onActionUpdate((e: GestureEvent) => {
         this.dragX = e.offsetX;

@@ -72,7 +72,7 @@ export function defaultPenSlots(): PenSlot[] {
     new PenSlot(BrushKind.Pencil, '#5B6474', 4.0),
     new PenSlot(BrushKind.Highlighter, '#EAC54F', 34, false),
     new PenSlot(BrushKind.Fineliner, '#2C2F36', 1.2, false),
-    new PenSlot(BrushKind.Brush, '#1F2329', 4.0),
+    new PenSlot(BrushKind.Brush, '#2C2F36', 4.0),
     new PenSlot(BrushKind.Calligraphy, '#2C2F36', 7.0),
     new PenSlot(BrushKind.Marker, '#F0586A', 12, false, 0.8)
   ];

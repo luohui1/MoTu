@@ -27,12 +27,13 @@ import { AssetPickerOverlay } from '../workspace/AssetPickers';
 import { ContinuationState } from '../system/Continuation';
 import { StoreKeys } from '../common/WantKeys';
 import { Colors } from '../design/Tokens';
-import { PEN_BAR_DEFAULT_DOCK, PEN_BAR_DOCK, PEN_BAR_FOLDED } from '../design/InkToolbar';
+import { PEN_BAR_DEFAULT_DOCK, PEN_BAR_DOCK, PEN_BAR_FOLDED, PEN_BAR_PROPS } from '../design/InkToolbar';
 
-// 笔栏停靠位置 / 收起状态跨启动保留：PersistentStorage 要在任何 @StorageLink 读到它们之前登记（官方用法：入口页顶层调用）
+// 笔栏停靠位置 / 收起 / 属性展开状态跨启动保留：PersistentStorage 要在任何 @StorageLink 读到它们之前登记（官方用法：入口页顶层调用）
 PersistentStorage.persistProps([
   { key: PEN_BAR_DOCK, defaultValue: PEN_BAR_DEFAULT_DOCK },
-  { key: PEN_BAR_FOLDED, defaultValue: false }
+  { key: PEN_BAR_FOLDED, defaultValue: false },
+  { key: PEN_BAR_PROPS, defaultValue: false }
 ]);
 
 @Entry({ useSharedStorage: true })

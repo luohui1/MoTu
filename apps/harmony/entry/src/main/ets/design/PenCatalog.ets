@@ -114,12 +114,15 @@ export function quickLevels(group: PenGroup): number[] {
   }
 }
 
-/** 绘图选项卡的一排颜色：书写笔 10 色（黑、深灰、墨图蓝、红、橙、黄、绿、青、紫、粉） */
-export const DRAW_COLORS: string[] = ['#1F2329', '#5B6474', '#2F80ED', '#E84026', '#F7731E', '#F7CE00', '#64BB5C',
-  '#14B8A6', '#8B5CF6', '#EC4899'];
+/**
+ * 绘图选项卡的一排颜色：书写笔 8 色（墨黑、深灰、蓝、红、橙、黄、绿、紫）；8 个刚好与笔、粗细、压感排在一屏里。
+ * 黑 / 灰 / 蓝 / 荧光黄 / 马克红与默认笔刷槽（PenDock.defaultPenSlots）同色，默认状态下色板里就能看到选中的那个。
+ */
+export const DRAW_COLORS: string[] = ['#2C2F36', '#5B6474', '#3B82F6', '#E84026', '#F7731E', '#F7CE00', '#64BB5C',
+  '#8B5CF6'];
 /** 荧光笔 / 马克笔的一排颜色（浅一些） */
-export const DRAW_HIGHLIGHT_COLORS: string[] = ['#F7E382', '#B8E6A8', '#A1E6F6', '#FFA9DC', '#F7D281', '#C9B8F5',
-  '#F0586A', '#F59E0B', '#2DB47C', '#3B82F6'];
+export const DRAW_HIGHLIGHT_COLORS: string[] = ['#EAC54F', '#B8E6A8', '#A1E6F6', '#FFA9DC', '#F7D281', '#C9B8F5',
+  '#F0586A', '#3B82F6'];
 
 /** 预设色（取自同机华为笔记面板）；面板里显示“当前色 + 最近 5 色” */
 export const WRITING_COLORS: string[] = ['#000000', '#E84026', '#F7CE00', '#64BB5C', '#46B2E3', '#5E5CE6'];

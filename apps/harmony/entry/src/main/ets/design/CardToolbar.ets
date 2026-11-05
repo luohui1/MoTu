@@ -6,12 +6,11 @@
  *     插入：卡片 / 下游 / 同级 / 容器 / 连线 · 手写 / 公式；
  *     卡片：一排卡片颜色 · 胶囊 / 折叠下游 · 复制 / 删除；多选：对齐 / 等距 / 等宽 · 复制 / 删除；
  *     连线：层级线 / 关系线 · 无箭头 / 单向 / 双向 · 标签 · 删除；容器：一排颜色 · 重命名 / 解散 · 删除；
- *     笔刷不在这里：用户要笔刷单独一条（2026-11-05），改由画布上的独立笔栏 design/InkToolbar.ets 管（可停底部 / 左 / 右）；
- *     下面的 drawRow 已不再显示，留着等 ohos-shell 决定删不删；
+ *     笔刷不在这里：用户要笔刷单独一条、放右边（2026-11-05），由画布上的独立笔栏 design/InkToolbar.ets 管；
  *     视图：整理 / 适应全图 · 网格吸附 / 带下游 / 批注 · 导出。
  *   渐进式：选中文字 / 点中公式 / 打开手写面板 → 自动切到“开始”；选中连线 / 容器 / 多张卡片 → 自动切到对应选项卡；
- *   点“笔” → 只切到笔模式（笔刷在独立笔栏里选）。
- * 按钮是系统 Button + SymbolGlyph + Text。
+ *   点“笔” → 只切到写字状态（笔刷在独立笔栏里选）。
+ * 按钮是系统 Button + SymbolGlyph + Text；颜色圆点（Swatch）选中时外加一圈同色描边。
  */
 import { SelInfo, RichRun } from '../engine/CanvasState';
 import { EngineCommands } from '../engine/EngineCommands';
@@ -20,10 +19,6 @@ import { Colors, Radius } from './Tokens';
 import { ColorChoice, FontChoice, TEXT_COLORS, TextStyles } from '../engine/TextStyles';
 import { AppModel } from '../model/AppModel';
 import { AppActions } from '../model/AppActions';
-import { BrushKind, PenSlot, TOOL_ERASER, TOOL_LASSO } from './PenDock';
-import {
-  DRAW_COLORS, DRAW_HIGHLIGHT_COLORS, levelToWidth, PenGroup, penSpec, PenSpec, quickLevels, widthToLevel
-} from './PenCatalog';
 
 class CardColor {
   name: string;
@@ -69,29 +64,6 @@ const TAB_HOME: string = 'home';
 const TAB_INSERT: string = 'insert';
 const TAB_CTX: string = 'ctx';
 const TAB_VIEW: string = 'view';
-const TAB_DRAW: string = 'draw';
-
-/** 笔型图标（系统 SymbolGlyph） */
-function brushSymbol(kind: BrushKind): Resource {
-  switch (kind) {
-    case BrushKind.Ballpoint:
-      return $r('sys.symbol.ballpointpen_tip');
-    case BrushKind.Pencil:
-      return $r('sys.symbol.pencil_tip');
-    case BrushKind.Highlighter:
-      return $r('sys.symbol.highlighter_tip');
-    case BrushKind.Marker:
-      return $r('sys.symbol.marker_tip');
-    case BrushKind.Fineliner:
-      return $r('sys.symbol.pencil_line');
-    case BrushKind.Brush:
-      return $r('sys.symbol.paintbrush');
-    case BrushKind.Calligraphy:
-      return $r('sys.symbol.beautiful_pen_tip_fill');
-    default:
-      return $r('sys.symbol.pen_tip');
-  }
-}
 
 const BTN_W: number = 46;
 const BTN_H: number = 44;
@@ -137,40 +109,40 @@ struct BarBtn {
   }
 }
 
-/** 一支笔：图标 + 名字，底下一条当前颜色（选中时抬起一点，底色高亮） */
+/**
+ * 一个颜色圆点：选中时外面一圈同色描边（原来是白勾，黄色、浅绿上看不清；学 iOS / Goodnotes 选色）。
+ * hex 为空 = 默认文字色。
+ */
 @Component
-struct PenBtn {
-  @Prop icon: Resource;
+struct Swatch {
+  @Prop hex: string = '';
+  @Prop picked: boolean = false;
+  @Prop on: boolean = true;
+  @Prop dot: number = 22;
   @Prop label: string = '';
-  @Prop color: string = '#2C2F36';
-  @Prop alpha: number = 1;
-  @Prop active: boolean = false;
   onTap: () => void = () => {
   };
 
   build() {
-    Column({ space: 2 }) {
-      SymbolGlyph(this.icon)
-        .fontSize(21)
-        .fontColor([this.active ? Colors.accent : Colors.textPrimary])
-      Text(this.label)
-        .fontSize(10)
-        .maxLines(1)
-        .fontColor(this.active ? Colors.accent : Colors.textSecondary)
-      Row()
-        .width(18)
-        .height(3)
-        .borderRadius(1.5)
-        .backgroundColor(this.color)
-        .opacity(this.alpha)
+    Stack() {
+      Circle()
+        .width(this.dot + 9)
+        .height(this.dot + 9)
+        .fillOpacity(0)
+        .stroke(this.hex.length > 0 ? this.hex : Colors.textPrimary)
+        .strokeWidth(2)
+        .opacity(this.picked ? 1 : 0)
+      Circle()
+        .width(this.dot)
+        .height(this.dot)
+        .fill(this.hex.length > 0 ? this.hex : Colors.textPrimary)
+        .stroke(Colors.lineSubtle)
+        .strokeWidth(1)
     }
-    .width(50)
-    .height(BTN_H + 2)
-    .justifyContent(FlexAlign.Center)
-    .borderRadius(10)
-    .backgroundColor(this.active ? Colors.accentSoft : Color.Transparent)
-    .translate({ y: this.active ? -1 : 0 })
-    .animation({ duration: 150, curve: Curve.EaseOut })
+    .width(this.dot + 12)
+    .height(BTN_H)
+    .opacity(this.on ? 1 : 0.35)
+    .enabled(this.on)
     .accessibilityText(this.label)
     .onClick(() => this.onTap())
   }
@@ -437,21 +409,10 @@ export struct NoteToolbar {
   @Builder
   swatches() {
     ForEach(CARD_COLORS, (c: CardColor) => {
-      Stack() {
-        Circle()
-          .width(24)
-          .height(24)
-          .fill(c.hex)
-        if (this.sel.color === c.name) {
-          SymbolGlyph($r('sys.symbol.checkmark'))
-            .fontSize(13)
-            .fontColor([Color.White])
-        }
-      }
-      .width(32)
-      .height(BTN_H)
-      .accessibilityText(`颜色 ${c.name}`)
-      .onClick(() => this.pickSwatch(c.name))
+      Swatch({
+        hex: c.hex, dot: 24, picked: this.sel.color === c.name, label: `颜色 ${c.name}`,
+        onTap: () => this.pickSwatch(c.name)
+      })
     }, (c: CardColor) => c.name)
   }
 
@@ -488,23 +449,10 @@ export struct NoteToolbar {
       })
       this.divider()
       ForEach(TEXT_COLORS, (c: ColorChoice) => {
-        Stack() {
-          Circle()
-            .width(22)
-            .height(22)
-            .fill(c.hex.length > 0 ? c.hex : Colors.textPrimary)
-            .opacity(this.canStyle() ? 1 : 0.35)
-          if (this.dispColor() === c.hex && this.canStyle()) {
-            SymbolGlyph($r('sys.symbol.checkmark'))
-              .fontSize(12)
-              .fontColor([Color.White])
-          }
-        }
-        .width(30)
-        .height(BTN_H)
-        .accessibilityText(c.label)
-        .enabled(this.canStyle())
-        .onClick(() => this.onTextStyle('color', c.hex))
+        Swatch({
+          hex: c.hex, picked: this.canStyle() && this.dispColor() === c.hex, on: this.canStyle(), label: c.label,
+          onTap: () => this.onTextStyle('color', c.hex)
+        })
       }, (c: ColorChoice) => c.label)
       this.divider()
       ForEach(TextStyles.fonts(), (f: FontChoice) => {
@@ -629,108 +577,6 @@ export struct NoteToolbar {
     BarBtn({ icon: $r('sys.symbol.trash'), label: '删除', onTap: () => this.send(EngineCommands.deleteFrame(this.sel.id)) })
   }
 
-  /** 当前用的笔刷槽（橡皮 / 套索 / 选择时 -1） */
-  private curPen(): number {
-    const t: number = this.model.penTool;
-    return t >= 0 && t < this.model.penSlots.length ? t : -1;
-  }
-
-  private penSpecOf(i: number): PenSpec {
-    return penSpec(this.model.penSlots[i].kind);
-  }
-
-  private penLevel(i: number): number {
-    return widthToLevel(this.model.penSlots[i].width, this.penSpecOf(i));
-  }
-
-  private setPenLevel(i: number, lv: number): void {
-    const sp: PenSpec = this.penSpecOf(i);
-    const v: number = Math.min(sp.levelMax, Math.max(sp.levelMin, lv));
-    this.actions?.setSlotWidth(i, levelToWidth(v, sp));
-  }
-
-  private penColors(i: number): string[] {
-    return this.penSpecOf(i).group === PenGroup.Highlight ? DRAW_HIGHLIGHT_COLORS : DRAW_COLORS;
-  }
-
-  /** 选一支笔：同时切到笔工具（选择 / 橡皮 / 套索时也一样） */
-  private pickPen(i: number): void {
-    this.actions?.selectTool(i);
-  }
-
-  /** 绘图：8 种笔 · 橡皮 / 套索 · 当前笔的粗细 / 颜色 / 压感，全部直接在栏里 */
-  @Builder
-  drawRow() {
-    ForEach(this.model.penSlots, (s: PenSlot, i: number) => {
-      PenBtn({
-        icon: brushSymbol(s.kind), label: penSpec(s.kind).name, color: s.color, alpha: s.opacity,
-        active: this.model.penTool === i, onTap: () => this.pickPen(i)
-      })
-    }, (s: PenSlot, i: number) => `${i}-${s.kind}`)
-    this.divider()
-    BarBtn({
-      icon: $r('sys.symbol.eraser_line'), label: '橡皮', active: this.model.penTool === TOOL_ERASER,
-      onTap: () => this.actions?.selectTool(TOOL_ERASER)
-    })
-    BarBtn({
-      icon: $r('sys.symbol.circle_dashed'), label: '套索', active: this.model.penTool === TOOL_LASSO,
-      onTap: () => this.actions?.selectTool(TOOL_LASSO)
-    })
-    if (this.curPen() >= 0) {
-      this.divider()
-      Text('粗细')
-        .fontSize(11)
-        .fontColor(Colors.textSecondary)
-        .margin({ right: 2 })
-      TextBtn({ text: '−', onTap: () => this.setPenLevel(this.curPen(), this.penLevel(this.curPen()) - 1) })
-      Text(`${this.penLevel(this.curPen())}`)
-        .fontSize(14)
-        .width(26)
-        .textAlign(TextAlign.Center)
-        .fontColor(Colors.textPrimary)
-      TextBtn({ text: '+', onTap: () => this.setPenLevel(this.curPen(), this.penLevel(this.curPen()) + 1) })
-      ForEach(quickLevels(this.penSpecOf(this.curPen()).group), (lv: number, k: number) => {
-        Stack() {
-          Circle()
-            .width(6 + k * 5)
-            .height(6 + k * 5)
-            .fill(this.penLevel(this.curPen()) === lv ? Colors.accent : Colors.textPrimary)
-        }
-        .width(34)
-        .height(34)
-        .borderRadius(17)
-        .backgroundColor(this.penLevel(this.curPen()) === lv ? Colors.accentSoft : Color.Transparent)
-        .accessibilityText(`粗细 ${lv}`)
-        .onClick(() => this.setPenLevel(this.curPen(), lv))
-      }, (lv: number, k: number) => `${k}-${lv}`)
-      this.divider()
-      ForEach(this.penColors(this.curPen()), (c: string) => {
-        Stack() {
-          Circle()
-            .width(22)
-            .height(22)
-            .fill(c)
-          if (this.model.penSlots[this.curPen()].color.toUpperCase() === c.toUpperCase()) {
-            SymbolGlyph($r('sys.symbol.checkmark'))
-              .fontSize(12)
-              .fontColor([Color.White])
-          }
-        }
-        .width(30)
-        .height(BTN_H)
-        .accessibilityText(`颜色 ${c}`)
-        .onClick(() => this.actions?.selectColor(c))
-      }, (c: string) => c)
-      if (this.penSpecOf(this.curPen()).pressure) {
-        this.divider()
-        TextBtn({
-          text: '压感', active: this.model.penSlots[this.curPen()].pressure, minW: 0,
-          onTap: () => this.actions?.setSlotPressure(this.curPen(), !this.model.penSlots[this.curPen()].pressure)
-        })
-      }
-    }
-  }
-
   @Builder
   viewRow() {
     BarBtn({ icon: $r('sys.symbol.wand_and_stars'), label: '整理', onTap: () => this.send(EngineCommands.tidy()) })
@@ -818,8 +664,6 @@ export struct NoteToolbar {
             this.homeRow()
           } else if (this.tab === TAB_INSERT) {
             this.insertRow()
-          } else if (this.tab === TAB_DRAW) {
-            this.drawRow()
           } else if (this.tab === TAB_CTX && this.sel.kind === 'card') {
             this.cardRow()
           } else if (this.tab === TAB_CTX && this.sel.kind === 'cards') {
