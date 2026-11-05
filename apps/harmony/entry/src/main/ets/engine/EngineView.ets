@@ -13,7 +13,7 @@ import { AppActions } from '../model/AppActions';
 import { AppModel } from '../model/AppModel';
 import { NoteKind } from '../workspace/NoteMeta';
 import { Colors, Motion, Radius } from '../design/Tokens';
-import { InkToolbar } from '../design/InkToolbar';
+import { InkToolbar, PEN_BAR_DEFAULT_DOCK, penBarEdges, penBarShift } from '../design/InkToolbar';
 import { MapTool } from '../design/MapToolbar';
 import { NoteToolbar } from '../design/CardToolbar';
 import { CanvasState, CardInfo, NeededImage, NodeRectInfo, RichRun, SelInfo, TextSelInfo } from './CanvasState';
@@ -135,6 +135,8 @@ export struct EngineView {
   /** 顶部被浮动顶栏遮住的高度（导图工具条放在它下面） */
   @Prop topInset: number = 0;
   @Consume('app') model: AppModel;
+  /** 笔栏停在哪（底部 / 左 / 右，笔栏自己拖动改，PersistentStorage 记住） */
+  @StorageLink('motu.penBar.dock') penBarDock: number = PEN_BAR_DEFAULT_DOCK;
   actions?: AppActions;
   @State private preview: boolean = false;
   @State private gpu: boolean = true;
@@ -508,7 +510,7 @@ export struct EngineView {
     this.inkBarOpen = false;
   }
 
-  /** 拿起笔：切回上次用的笔（笔刷、颜色、粗细在顶部“绘图”选项卡里直接改） */
+  /** 拿起笔：切回上次用的笔（笔刷、颜色、粗细在独立笔栏 InkToolbar 里改） */
   private choosePen(): void {
     if (this.mapTool() === MapTool.Pen) {
       return;
@@ -1363,14 +1365,15 @@ export struct EngineView {
   }
 
   /**
-   * 手写工具栏（Pen Kit 同款形式）。自身居中定位（left 50% 再左移半个自身宽），不用整行透明包裹：
-   * 透明包裹会让点工具栏的触摸同时落到下面的画布上（真机：点“下游”前选中先被画布取消了）。
+   * 笔栏（Pen Kit 同款形式，笔刷单独一条，可拖到底部 / 左侧 / 右侧）。自身按停靠边定位（底部：left 50% 再左移半个自身宽；
+   * 左右：top 50% 再上移半个自身高），不用整行透明包裹：透明包裹会让点工具栏的触摸同时落到下面的画布上
+   * （真机：点“下游”前选中先被画布取消了）。
    */
   @Builder
   inkToolbar() {
     InkToolbar({ actions: this.actions, onFit: () => this.send(EngineCommands.fit(0, 0)) })
-      .position({ left: '50%', bottom: this.isMap() ? 12 : 16 + this.model.safeBottom })
-      .translate({ x: '-50%' })
+      .position(penBarEdges(this.penBarDock, this.isMap() ? 12 : 16 + this.model.safeBottom))
+      .translate(penBarShift(this.penBarDock))
       .transition(TransitionEffect.OPACITY.animation({ duration: Motion.fastMs, curve: Curve.EaseOut }))
   }
 
@@ -1565,10 +1568,11 @@ export struct EngineView {
           .transition(TransitionEffect.OPACITY.animation({ duration: Motion.fastMs, curve: Curve.EaseOut }))
       }
 
-      if (!this.preview && this.kind === NoteKind.Ink) {
-        this.inkToolbar()
-      } else if (!this.preview && this.isMap() && this.inking) {
+      // 导图：手写面板开着时让位给面板，其余时候笔栏一直在（点一支笔就进入书写）
+      if (!this.preview && this.isMap() && this.inking) {
         this.inkPanel()
+      } else if (!this.preview && (this.kind === NoteKind.Ink || this.isMap())) {
+        this.inkToolbar()
       }
 
       if (this.statsText.length > 0) {

@@ -6,11 +6,11 @@
  *     插入：卡片 / 下游 / 同级 / 容器 / 连线 · 手写 / 公式；
  *     卡片：一排卡片颜色 · 胶囊 / 折叠下游 · 复制 / 删除；多选：对齐 / 等距 / 等宽 · 复制 / 删除；
  *     连线：层级线 / 关系线 · 无箭头 / 单向 / 双向 · 标签 · 删除；容器：一排颜色 · 重命名 / 解散 · 删除；
- *     绘图：一排 8 种笔（钢笔 / 圆珠笔 / 铅笔 / 荧光笔 / 针管笔 / 毛笔 / 书法笔 / 马克笔）· 橡皮 / 套索 ·
- *           当前笔的粗细（− 档位 + 与三个常用档）· 一排颜色 · 压感（学 Word 的“绘图”选项卡，取代画布底部浮着的笔刷条）；
+ *     笔刷不在这里：用户要笔刷单独一条（2026-11-05），改由画布上的独立笔栏 design/InkToolbar.ets 管（可停底部 / 左 / 右）；
+ *     下面的 drawRow 已不再显示，留着等 ohos-shell 决定删不删；
  *     视图：整理 / 适应全图 · 网格吸附 / 带下游 / 批注 · 导出。
  *   渐进式：选中文字 / 点中公式 / 打开手写面板 → 自动切到“开始”；选中连线 / 容器 / 多张卡片 → 自动切到对应选项卡；
- *   点“笔” → 自动切到“绘图”。
+ *   点“笔” → 只切到笔模式（笔刷在独立笔栏里选）。
  * 按钮是系统 Button + SymbolGlyph + Text。
  */
 import { SelInfo, RichRun } from '../engine/CanvasState';
@@ -763,7 +763,6 @@ export struct NoteToolbar {
         ToolToggle({
           icon: $r('sys.symbol.pen_tip'), label: '笔', active: this.tool === MapTool.Pen,
           onTap: () => {
-            this.tab = TAB_DRAW;  // 渐进式：拿起笔 → 绘图选项卡
             this.onPen();
           }
         })
@@ -773,9 +772,6 @@ export struct NoteToolbar {
         } })
         TabItem({ text: '插入', active: this.tab === TAB_INSERT, onTap: () => {
           this.tab = TAB_INSERT;
-        } })
-        TabItem({ text: '绘图', active: this.tab === TAB_DRAW, onTap: () => {
-          this.tab = TAB_DRAW;
         } })
         if (this.ctxLabel().length > 0) {
           TabItem({ text: this.ctxLabel(), active: this.tab === TAB_CTX, contextual: true, onTap: () => {

@@ -27,6 +27,13 @@ import { AssetPickerOverlay } from '../workspace/AssetPickers';
 import { ContinuationState } from '../system/Continuation';
 import { StoreKeys } from '../common/WantKeys';
 import { Colors } from '../design/Tokens';
+import { PEN_BAR_DEFAULT_DOCK, PEN_BAR_DOCK, PEN_BAR_FOLDED } from '../design/InkToolbar';
+
+// 笔栏停靠位置 / 收起状态跨启动保留：PersistentStorage 要在任何 @StorageLink 读到它们之前登记（官方用法：入口页顶层调用）
+PersistentStorage.persistProps([
+  { key: PEN_BAR_DOCK, defaultValue: PEN_BAR_DEFAULT_DOCK },
+  { key: PEN_BAR_FOLDED, defaultValue: false }
+]);
 
 @Entry({ useSharedStorage: true })
 @Preview({ title: 'MatePad 横屏 · 平板主布局', deviceType: 'tablet' })
