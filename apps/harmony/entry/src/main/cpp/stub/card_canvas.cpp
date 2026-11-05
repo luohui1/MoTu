@@ -17,6 +17,11 @@ constexpr float kGrid = 8, kColGap = 72, kRowGap = 16;
 constexpr float kFrameBar = 32;
 /** 移动把手：圆心在选中框顶上方 kHandleGap（视图 vp），半径 kHandleR，命中半径 kHandleHit（不与上连接点的 14 重叠） */
 constexpr float kHandleGap = 36, kHandleR = 14, kHandleHit = 20;
+/**
+ * 加下一级的“＋”钮：圆心在选中卡片右边缘外 kAddGap（视图 vp）、垂直居中，半径 kAddR，命中半径 kAddHit。
+ * 离右上 / 右下角把手至少 24 vp（卡片矮到 36 vp 时两者判定也不重叠）
+ */
+constexpr float kAddGap = 24, kAddR = 11, kAddHit = 16;
 const char *kColorCycle[] = {"sky", "rose", "amber", "mint", "violet", "teal", "lemon", "pink"};
 
 constexpr float kFormulaGap = 6;  // 标题与公式的间距
@@ -927,6 +932,28 @@ bool CardCanvas::hitMoveHandle(float cx, float cy, float zoom) const
     return moveHandle(zoom, hx, hy) && std::hypot(cx - hx, cy - hy) <= kHandleHit / zoom;
 }
 
+bool CardCanvas::addChildBtn(float zoom, float &bx, float &by) const
+{
+    // 只选中一张卡片时才有；拖动、改大小、框选、选字时收起，免得跟着晃
+    if (selCards.size() != 1 || !selLink.empty() || !selFrame.empty() || drag_ == Drag::CardMove ||
+        drag_ == Drag::CardResize || drag_ == Drag::Box || drag_ == Drag::TextSel) {
+        return false;
+    }
+    auto r = rects.find(selCards[0]);
+    if (r == rects.end()) {
+        return false;
+    }
+    bx = r->second.r() + kAddGap / std::max(zoom, 0.01f);
+    by = r->second.y + r->second.h / 2;
+    return true;
+}
+
+bool CardCanvas::hitAddChild(float cx, float cy, float zoom) const
+{
+    float bx = 0, by = 0;
+    return addChildBtn(zoom, bx, by) && std::hypot(cx - bx, cy - by) <= kAddHit / std::max(zoom, 0.01f);
+}
+
 float CardCanvas::cornerThr(const CRect &r, float zoom)
 {
     // 视图 14 逻辑像素，但不超过卡片短边的 1/5：画布缩小、卡片在屏幕上很小时，四角的判定范围不能盖住文字
@@ -1286,6 +1313,12 @@ bool CardCanvas::down(float cx, float cy, const std::string &device, const std::
     guideY_.clear();
     dragOrig_.clear();
     relayout();
+    // 卡片右侧“＋”：松手时还在钮上才加下一级（按下后滑走 = 取消）
+    if (hitAddChild(cx, cy, zoom)) {
+        drag_ = Drag::AddPress;
+        dragId_ = primary();
+        return true;
+    }
     // 移动把手：按下即开始移动（不用先过 6 vp 阈值）
     if (hitMoveHandle(cx, cy, zoom)) {
         touch();
@@ -1553,6 +1586,32 @@ bool CardCanvas::up(float cx, float cy, bool cancel, double tMs)
     guideY_.clear();
     bool changed = false;
     switch (drag) {
+        case Drag::AddPress: {
+            // 卡片右侧“＋”：与工具栏“下游”、Tab 同一做法；新卡片选中并请外壳打开手写面板写标题（同双击空白建卡）
+            float bx = 0, by = 0;
+            if (cancel || card(dragId_) == nullptr || !addChildBtn(zoom_, bx, by) ||
+                std::hypot(cx - bx, cy - by) > kAddHit / std::max(zoom_, 0.01f)) {
+                break;
+            }
+            touch();
+            if (Card *pc = card(dragId_); pc != nullptr && pc->collapsed) {
+                pc->collapsed = false;  // 折叠着加下一级会看不见：先展开（与加卡片算一步撤销）
+                relayout();
+            }
+            const std::string id = addChildCard(dragId_);
+            selCards = {id};
+            selLink.clear();
+            selFrame.clear();
+            ++selRev;
+            relayout();
+            editCard = id;
+            editPart = "title";
+            editIndex = 0;
+            editMath = -1;
+            ++editRev;
+            changed = true;
+            break;
+        }
         case Drag::CardPress:
             if (!cancel) {
                 tapCard(dragId_, downX_, downY_);
@@ -1680,6 +1739,21 @@ bool CardCanvas::tapEmpty(float cx, float cy, double tMs)
     return false;
 }
 
+std::string CardCanvas::addChildCard(const std::string &p)
+{
+    // 新建相连子卡片：放在右侧，排在已有子卡片下面
+    const CRect r = rects[p];
+    float y = r.y;
+    for (const auto &c : treeChildren(p)) {
+        if (rects.count(c) != 0) {
+            y = std::max(y, rects[c].b() + kRowGap);
+        }
+    }
+    const std::string id = addCard(r.r() + kColGap, y, "", colorFor(p));
+    addLink(p, id, "tree");
+    return id;
+}
+
 bool CardCanvas::key(const std::string &k, std::string &result)
 {
     result = "{\"ok\":true}";
@@ -1708,15 +1782,7 @@ bool CardCanvas::key(const std::string &k, std::string &result)
         const CRect r = rects[p];
         std::string id;
         if (k == "Tab") {
-            // 新建相连子卡片：放在右侧，排在已有子卡片下面
-            float y = r.y;
-            for (const auto &c : treeChildren(p)) {
-                if (rects.count(c) != 0) {
-                    y = std::max(y, rects[c].b() + kRowGap);
-                }
-            }
-            id = addCard(r.r() + kColGap, y, "", colorFor(p));
-            addLink(p, id, "tree");
+            id = addChildCard(p);
         } else {
             // 同级 = 与当前卡片连到同一个上游卡片；没有上游就放在下方、不连线
             const std::string up = treeParent(p);
@@ -2696,6 +2762,21 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
         }
     }
 
+    // 4c. 加下一级的“＋”钮（选中一张卡片时在右侧，视图上固定大小）：一小段引线 + 强调色圆 + 白色加号
+    float ax = 0, ay = 0;
+    if (want(false) && addChildBtn(z, ax, ay)) {
+        const float cx = X(ax), cy = Y(ay), R = kAddR * s;
+        const bool pressed = drag_ == Drag::AddPress;
+        const float edge = cx - kAddGap * s;  // 卡片右边缘（视图）
+        r.segment(edge, cy, cx - R, cy, 0.9f * s, 0.9f * s, withAlpha(t.accent, 0.55f));
+        r.fillCircle(cx, cy + 1.5f * s, R, Rgba{0.06f, 0.09f, 0.16f, 0.12f});
+        r.fillCircle(cx, cy, pressed ? R * 0.9f : R, t.accent);
+        const float a = 5 * s, hw = 1.3f * s;
+        const Rgba white{1, 1, 1, 1};
+        r.segment(cx - a, cy, cx + a, cy, hw, hw, white);
+        r.segment(cx, cy - a, cx, cy + a, hw, hw, white);
+    }
+
     // 5. 拉线目标高亮
     if (drag_ == Drag::LinkFromPort && !linkTarget_.empty() && want(true)) {
         auto it = rects.find(linkTarget_);
@@ -2986,6 +3067,12 @@ std::string CardCanvas::stateJson(const CView &v) const
             o += buf;
             fp = false;
         }
+    }
+    // 加下一级的“＋”钮也列进来：外壳 C 层把笔落在这些点上交给引擎（不出墨），手指按上去也转发引擎
+    float abx = 0, aby = 0;
+    if (addChildBtn(v.zoom, abx, aby)) {
+        std::snprintf(buf, sizeof(buf), "%s[%.1f,%.1f,%.1f]", fp ? "" : ",", vx(abx), vy(aby), kAddHit);
+        o += buf;
     }
     o += "]";
     // 移动把手（外壳 C 层：笔 / 手指按在上面交给引擎移动卡片）

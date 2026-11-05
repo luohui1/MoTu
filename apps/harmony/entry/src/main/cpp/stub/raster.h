@@ -412,28 +412,47 @@ private:
     }
     /**
      * 折线：等宽时一条路径一次描边（半透明也不会在关节叠色）。
-     * 变宽（压感）时与书写中的 GPU 胶囊（view/gl_renderer.cpp kInkFs）同一几何：每个点一个半径 w/2 的圆，
-     * 每段一个两端半宽分别为 w0/2、w1/2 的四边形，全部按同一方向放进一条路径一次填充（非零环绕 = 并集）。
-     * 原来每段用两端平均宽度画圆头线：相邻点压力有起伏时（真笔 240/360 Hz 报点、一帧多个历史点），
-     * 粗的点撑不起轮廓，抬笔后整笔比书写中细（2026-11-03 用户真机反馈“写完会变细”，手写方案.md 5.4）。
+     * 变宽（压感）时与书写中的 GPU 胶囊（view/gl_renderer.cpp kInkFs）同一宽度规则（每点半径 w/2、段内线性插值），
+     * 原来每段用两端平均宽度画圆头线：相邻点压力有起伏时，粗的点撑不起轮廓，抬笔后整笔比书写中细
+     * （2026-11-03 用户真机反馈“写完会变细”，手写方案.md 5.4）。
+     * 性能（2026-11-05 用户“现在很卡”）：原先每个点一个圆 + 每段一个四边形放进一条路径，真笔 240/360 Hz 报点一笔几千个点，
+     * 一张导图 4 万点 → 路径几万个子形状，整帧重画 60–100 ms。现在：
+     *   1. 屏幕坐标里抽稀：离上一个保留点不到 0.8 像素、宽度差不到 0.3 像素的点并掉（端点总保留）；
+     *   2. 沿笔迹两侧偏移半宽围成一个轮廓（左边一路过去、右边一路回来），整段一个多边形；
+     *   3. 转得比笔宽还急的地方（偏移线会打折、非零填充可能抠出空洞）在那个点断开、另起一段，并在断点补一个圆；
+     *      两端补圆做圆头。宽度规则不变，所以不会回到“写完变细”。
      */
     void polylineNd(const float *xy, const float *ws, size_t n, Rgba c)
     {
+        // 1. 抽稀
+        dx_.clear();
+        dy_.clear();
+        dr_.clear();
         float wmin = ws[0], wmax = ws[0];
-        float x0 = xy[0], y0 = xy[1], x1 = x0, y1 = y0;
         for (size_t i = 0; i < n; ++i) {
+            const float x = xy[i * 2], y = xy[i * 2 + 1], r = std::max(0.25f, ws[i] / 2);
+            if (!dx_.empty() && i + 1 < n) {
+                const float ddx = x - dx_.back(), ddy = y - dy_.back();
+                if (ddx * ddx + ddy * ddy < 0.64f && std::fabs(r - dr_.back()) < 0.15f) {
+                    continue;
+                }
+            }
+            dx_.push_back(x);
+            dy_.push_back(y);
+            dr_.push_back(r);
             wmin = std::min(wmin, ws[i]);
             wmax = std::max(wmax, ws[i]);
-            x0 = std::min(x0, xy[i * 2]);
-            y0 = std::min(y0, xy[i * 2 + 1]);
-            x1 = std::max(x1, xy[i * 2]);
-            y1 = std::max(y1, xy[i * 2 + 1]);
         }
-        if (wmax - wmin < 0.25f) {
+        const size_t m = dx_.size();
+        if (wmax - wmin < 0.25f || m < 2) {
+            if (m < 2) {
+                fillCircleNd(dx_[0], dy_[0], dr_[0], c);
+                return;
+            }
             OH_Drawing_PathReset(path_);
-            OH_Drawing_PathMoveTo(path_, xy[0], xy[1]);
-            for (size_t i = 1; i < n; ++i) {
-                OH_Drawing_PathLineTo(path_, xy[i * 2], xy[i * 2 + 1]);
+            OH_Drawing_PathMoveTo(path_, dx_[0], dy_[0]);
+            for (size_t i = 1; i < m; ++i) {
+                OH_Drawing_PathLineTo(path_, dx_[i], dy_[i]);
             }
             setPen((wmin + wmax) / 2, c);
             OH_Drawing_CanvasAttachPen(canvas_, pen_);
@@ -441,47 +460,88 @@ private:
             OH_Drawing_CanvasDetachPen(canvas_);
             return;
         }
-        (void)x0;
-        (void)y0;
-        (void)x1;
-        (void)y1;
+        // 2. 每点的单位切线（中间点用前后两段方向之和）
+        tx_.assign(m, 0);
+        ty_.assign(m, 0);
+        for (size_t i = 0; i < m; ++i) {
+            const size_t a = i == 0 ? 0 : i - 1, b = i + 1 < m ? i + 1 : m - 1;
+            float vx = dx_[b] - dx_[a], vy = dy_[b] - dy_[a];
+            float l = std::hypot(vx, vy);
+            if (l < 1e-4f) {
+                vx = 1;
+                vy = 0;
+                l = 1;
+            }
+            tx_[i] = vx / l;
+            ty_[i] = vy / l;
+        }
         OH_Drawing_PathReset(path_);
         OH_Drawing_PathSetFillType(path_, PATH_FILL_TYPE_WINDING);
-        for (size_t i = 0; i < n; ++i) {
-            const float r = std::max(0.25f, ws[i] / 2);
-            OH_Drawing_PathAddCircle(path_, xy[i * 2], xy[i * 2 + 1], r, PATH_DIRECTION_CW);
-        }
-        for (size_t i = 1; i < n; ++i) {
-            const float ax = xy[i * 2 - 2], ay = xy[i * 2 - 1], bx = xy[i * 2], by = xy[i * 2 + 1];
-            const float dx = bx - ax, dy = by - ay, len = std::hypot(dx, dy);
-            if (len < 1e-3f) {
-                continue;  // 两点重合：圆已经覆盖
+        // 一段 [s, e]：右边一路过去、左边一路回来（y 向下坐标里有向面积为正，与顺时针圆同向，非零环绕下是并集）
+        auto ribbon = [&](size_t s, size_t e) {
+            if (e <= s) {
+                return;
             }
-            const float nx = -dy / len, ny = dx / len;
-            const float r0 = std::max(0.25f, ws[i - 1] / 2), r1 = std::max(0.25f, ws[i] / 2);
-            float qx[4] = {ax + nx * r0, bx + nx * r1, bx - nx * r1, ax - nx * r0};
-            float qy[4] = {ay + ny * r0, by + ny * r1, by - ny * r1, ay - ny * r0};
-            // 与圆同为顺时针（y 向下坐标里有向面积为正），非零环绕下才是并集，不会互相抵消出空洞
-            float area = 0;
-            for (int k = 0; k < 4; ++k) {
-                area += qx[k] * qy[(k + 1) % 4] - qx[(k + 1) % 4] * qy[k];
+            for (size_t i = s; i <= e; ++i) {
+                const float nx = -ty_[i], ny = tx_[i];
+                const float px = dx_[i] - nx * dr_[i], py = dy_[i] - ny * dr_[i];
+                if (i == s) {
+                    OH_Drawing_PathMoveTo(path_, px, py);
+                } else {
+                    OH_Drawing_PathLineTo(path_, px, py);
+                }
             }
-            if (area < 0) {
-                std::swap(qx[1], qx[3]);
-                std::swap(qy[1], qy[3]);
-            }
-            OH_Drawing_PathMoveTo(path_, qx[0], qy[0]);
-            for (int k = 1; k < 4; ++k) {
-                OH_Drawing_PathLineTo(path_, qx[k], qy[k]);
+            for (size_t k = e + 1; k-- > s;) {
+                const float nx = -ty_[k], ny = tx_[k];
+                OH_Drawing_PathLineTo(path_, dx_[k] + nx * dr_[k], dy_[k] + ny * dr_[k]);
             }
             OH_Drawing_PathClose(path_);
+        };
+        auto circle = [&](size_t i) { OH_Drawing_PathAddCircle(path_, dx_[i], dy_[i], dr_[i], PATH_DIRECTION_CW); };
+        // 3. 急转弯处断开：转角 θ 大于“两侧较短一段 / 半宽”（局部曲率半径小于半宽，内侧偏移线会打折）或大于 40°
+        size_t start = 0;
+        circle(0);
+        for (size_t i = 1; i + 1 < m; ++i) {
+            const float ax = dx_[i] - dx_[i - 1], ay = dy_[i] - dy_[i - 1];
+            const float bx = dx_[i + 1] - dx_[i], by = dy_[i + 1] - dy_[i];
+            const float la = std::hypot(ax, ay), lb = std::hypot(bx, by);
+            if (la < 1e-4f || lb < 1e-4f) {
+                continue;
+            }
+            const float cosv = std::max(-1.0f, std::min(1.0f, (ax * bx + ay * by) / (la * lb)));
+            const float theta = std::acos(cosv);
+            if (theta > 0.7f || theta * dr_[i] > std::min(la, lb)) {
+                // 断点两边各用这一段自己的方向收尾 / 起头，再补圆盖住关节
+                tx_[i] = ax / la;
+                ty_[i] = ay / la;
+                ribbon(start, i);
+                tx_[i] = bx / lb;
+                ty_[i] = by / lb;
+                circle(i);
+                start = i;
+            }
         }
+        ribbon(start, m - 1);
+        circle(m - 1);
         // 一次填充：半透明的笔整笔只合成一次，不再需要 SaveLayer
         OH_Drawing_BrushSetColor(brush_, argb(c));
         OH_Drawing_CanvasAttachBrush(canvas_, brush_);
         OH_Drawing_CanvasDrawPath(canvas_, path_);
         OH_Drawing_CanvasDetachBrush(canvas_);
     }
+
+    void fillCircleNd(float x, float y, float r, Rgba c)
+    {
+        OH_Drawing_PathReset(path_);
+        OH_Drawing_PathAddCircle(path_, x, y, r, PATH_DIRECTION_CW);
+        OH_Drawing_BrushSetColor(brush_, argb(c));
+        OH_Drawing_CanvasAttachBrush(canvas_, brush_);
+        OH_Drawing_CanvasDrawPath(canvas_, path_);
+        OH_Drawing_CanvasDetachBrush(canvas_);
+    }
+
+    // polylineNd 的工作缓冲（抽稀后的点、半径、切线），复用免得每笔都申请
+    std::vector<float> dx_, dy_, dr_, tx_, ty_;
 #endif
 
     static uint8_t to8(float v) { return static_cast<uint8_t>(std::lround(clamp01(v) * 255.0f)); }

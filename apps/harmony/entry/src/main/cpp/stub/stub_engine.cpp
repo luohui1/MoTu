@@ -24,6 +24,10 @@
 #include "stub/card_canvas.h"
 #include "stub/raster.h"
 #include "stub/stub_text.h"
+#include <chrono>
+#if defined(__OHOS__)
+#include "common/log.h"
+#endif
 
 using motu::Json;
 using motu::jsonQuote;
@@ -875,9 +879,11 @@ std::string onPointer(MotuEngine *e, const Json &j)
                 e->drag = MotuEngine::Drag::Lasso;
             }
         } else if (isMap && penLike && e->tool == "pen" &&
-                   (e->canvas.hitMoveHandle(cx, cy, e->zoom) || e->canvas.hitResize(cx, cy, e->zoom)) &&
+                   (e->canvas.hitAddChild(cx, cy, e->zoom) || e->canvas.hitMoveHandle(cx, cy, e->zoom) ||
+                    e->canvas.hitResize(cx, cy, e->zoom)) &&
                    e->canvas.down(cx, cy, device, e->tool, tMs, e->zoom)) {
-            e->drag = MotuEngine::Drag::Canvas;  // 笔落在移动把手上移动卡片、四角把手上改大小，不写字（连接点已不能拖）
+            // 笔落在“＋”上加下一级、移动把手上移动卡片、四角把手上改大小，不写字（连接点已不能拖）
+            e->drag = MotuEngine::Drag::Canvas;
         } else if (penLike && e->tool == "pen") {
             inkBegin(e);
             inkAdd(e, x, y, pressure);
@@ -1451,9 +1457,33 @@ void drawPaper(MotuEngine *e, motu::Raster &r, float scale)
     }
 }
 
+/** 本次渲染画了几笔 / 几个点（分项计时日志用） */
+size_t g_drawnStrokes = 0, g_drawnPts = 0;
+
 void drawStroke(motu::Raster &r, const std::vector<Pt> &pts, const Stroke &s, float zoom, float panX, float panY,
                 float scale, float alphaMul)
 {
+    if (pts.empty()) {
+        return;
+    }
+    // 整笔在画布外就不画（缩放后导图很大时，大部分笔迹在屏幕外）
+    {
+        float x0 = pts[0].x, y0 = pts[0].y, x1 = x0, y1 = y0;
+        for (const auto &p : pts) {
+            x0 = std::min(x0, p.x);
+            y0 = std::min(y0, p.y);
+            x1 = std::max(x1, p.x);
+            y1 = std::max(y1, p.y);
+        }
+        const float k = zoom * scale, m = (std::max(s.width, motu::kHighlighterMinW) * 2 + 2) * k;
+        const float sx0 = (x0 * zoom + panX) * scale - m, sy0 = (y0 * zoom + panY) * scale - m;
+        const float sx1 = (x1 * zoom + panX) * scale + m, sy1 = (y1 * zoom + panY) * scale + m;
+        if (sx1 < 0 || sy1 < 0 || sx0 > static_cast<float>(r.width()) || sy0 > static_cast<float>(r.height())) {
+            return;
+        }
+    }
+    ++g_drawnStrokes;
+    g_drawnPts += pts.size();
     Rgba c = motu::rgbaFromHex(s.color.c_str(), motu::rgbaFromHex("#2C2F36", {}));
     c.a *= motu::brushAlpha(s.brush) * alphaMul;
     // 笔宽：与书写中（原生层）同一个计算器，按内容坐标逐点算，再换到屏幕（stub/brush.h）
@@ -1588,6 +1618,8 @@ void renderScene(MotuEngine *e, uint8_t *buf, uint32_t width, uint32_t height, f
             drawPaper(e, r, scale);
         }
     }
+    using Clock = std::chrono::steady_clock;
+    const auto t0 = Clock::now();
     if (isMap) {
         const motu::TextFn text = [&](const std::string &s, float x, float yc, float fs, Rgba c, bool bold,
                                       const std::string &family) {
@@ -1595,6 +1627,9 @@ void renderScene(MotuEngine *e, uint8_t *buf, uint32_t width, uint32_t height, f
         };
         e->canvas.render(r, viewOf(e, scale), cardTheme(e), text, layer);
     }
+    const auto t1 = Clock::now();
+    g_drawnStrokes = 0;
+    g_drawnPts = 0;
     for (const auto &s : e->m.strokes) {
         // 附着在被拖卡片上的笔迹跟着卡片动，属于动的一层；批注层笔迹不动
         const bool mv = isMap && !s.node.empty() && e->canvas.moving(s.node);
@@ -1610,6 +1645,18 @@ void renderScene(MotuEngine *e, uint8_t *buf, uint32_t width, uint32_t height, f
         }
         drawStroke(r, s.pts, s, e->zoom, e->panX + ox * e->zoom, e->panY + oy * e->zoom, scale, 1);
     }
+    const auto t2 = Clock::now();
+#if defined(__OHOS__)
+    {
+        const double cardsMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
+        const double inkMs = std::chrono::duration<double, std::milli>(t2 - t1).count();
+        LOGI("[引擎分项] 底色+网格+卡片 %{public}.1f / 笔迹 %{public}.1f ms（画了 %{public}d 笔 %{public}d 点，共 %{public}d 笔）",
+             cardsMs, inkMs, static_cast<int>(g_drawnStrokes), static_cast<int>(g_drawnPts),
+             static_cast<int>(e->m.strokes.size()));
+    }
+#else
+    (void)t2;
+#endif
     if (layer != Layer::Moving) {
         drawSelection(e, r, scale);
     }

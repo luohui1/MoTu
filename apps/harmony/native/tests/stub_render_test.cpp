@@ -401,6 +401,86 @@ int main(int argc, char **argv)
         apply(e, R"({"cmd":"add_child","parent":"$selection","title":"完全行为能力"})");
         expect(stateNum(e, "card_count") == cards0 + 1 && stateNum(e, "link_count") == links0 + 1, "“下游”按钮新建下一级 + 层级线");
 
+        // b1. 选中卡片右侧的“＋”（右边缘外 24 vp、垂直居中）：笔点一下 = 新建下一级 + 层级线，不留墨；
+        //     新卡片选中并请求编辑标题；按下滑走不建；一步撤销回去。验完撤销、重新选中“完全行为能力”（后面用例依赖）
+        {
+            // 卡片可能在视口右边外：先记下视口、居中到它，验完还原（后面的用例依赖原视口）
+            float vpx = 0, vpy = 0, vz = 1;
+            {
+                const std::string s0 = state(e);
+                const size_t vi = s0.find("\"viewport\":{\"pan_x\":");
+                if (vi != std::string::npos) {
+                    std::sscanf(s0.c_str() + vi, "\"viewport\":{\"pan_x\":%f,\"pan_y\":%f,\"zoom\":%f", &vpx, &vpy, &vz);
+                }
+            }
+            apply(e, R"({"cmd":"focus","node":"$selection"})");
+            const NodeInfo par = nodeByTitle(e, "完全行为能力");
+            const float bx = par.x + par.w + 24, by = par.y + par.h / 2;
+            motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
+            {
+                // 钮上避开加号的一点（右上 45° 方向 8 vp）应是强调色 #2F80ED（BGRA：B 大、R 小）
+                const int px = static_cast<int>((bx + 6) * scale), py = static_cast<int>((by - 6) * scale);
+                const bool in = px >= 0 && py >= 0 && px < static_cast<int>(W) && py < static_cast<int>(H);
+                const uint8_t *p = in ? frame.data() + (static_cast<size_t>(py) * W + px) * 4 : nullptr;
+                expect(p != nullptr && p[0] > 180 && p[2] < 120, "选中卡片右侧画出“＋”钮");
+                writePng(outDir + "/frame_add_child_btn.png", frame, W, H);
+            }
+            expect(state(e).find(",\"ports\":[") != std::string::npos &&
+                       state(e).find(",16.0]]") != std::string::npos,
+                   "“＋”列进 ports（外壳据此不出墨、转发引擎）");
+            const double c0 = stateNum(e, "card_count"), l0 = stateNum(e, "link_count"), s0 = stateNum(e, "stroke_count");
+            pointer(e, "down", "pen", bx, by);
+            pointer(e, "move", "pen", bx + 40, by + 40);
+            pointer(e, "up", "pen", bx + 40, by + 40);
+            expect(stateNum(e, "card_count") == c0 && stateNum(e, "stroke_count") == s0, "按在“＋”上滑走：不建卡片、不留墨");
+            pointer(e, "down", "pen", bx, by);
+            pointer(e, "up", "pen", bx, by);
+            expect(stateNum(e, "card_count") == c0 + 1 && stateNum(e, "link_count") == l0 + 1 &&
+                       stateNum(e, "stroke_count") == s0,
+                   "笔点“＋” = 新建下一级 + 层级线，不留墨");
+            motu::Json st;
+            std::string newId, newParent, selId, editPart;
+            if (motu::parseJson(state(e), st)) {
+                if (const motu::Json *er = st.get("edit_req")) {
+                    newId = er->str("id");
+                    editPart = er->str("part");
+                }
+                if (const motu::Json *sl = st.get("sel")) {
+                    selId = sl->str("id");
+                }
+                if (const motu::Json *nodes = st.get("nodes")) {
+                    for (const auto &j : nodes->arr) {
+                        if (j.str("id") == newId) {
+                            newParent = j.str("parent");
+                        }
+                    }
+                }
+            }
+            expect(!newId.empty() && newParent == par.id && selId == newId && editPart == "title",
+                   "新卡片挂在被点的卡片下、选中、请求编辑标题");
+            // 手指点也一样（新卡片现在是选中的那张，它右侧的“＋”）
+            const NodeInfo kid = nodeByTitle(e, "");
+            pointer(e, "down", "finger", kid.x + kid.w + 24, kid.y + kid.h / 2);
+            pointer(e, "up", "finger", kid.x + kid.w + 24, kid.y + kid.h / 2);
+            expect(stateNum(e, "card_count") == c0 + 2, "手指点“＋”也新建下一级");
+            apply(e, R"({"cmd":"undo"})");
+            apply(e, R"({"cmd":"undo"})");
+            expect(stateNum(e, "card_count") == c0 && stateNum(e, "link_count") == l0, "每次“＋”一步撤销");
+            const NodeInfo back = nodeByTitle(e, "完全行为能力");
+            auto selIdNow = [&]() {
+                motu::Json s2;
+                return motu::parseJson(state(e), s2) && s2.get("sel") != nullptr ? s2.get("sel")->str("id") : std::string();
+            };
+            if (selIdNow() != back.id) {
+                pointer(e, "down", "finger", back.x + back.w / 2, back.y + back.h / 2);
+                pointer(e, "up", "finger", back.x + back.w / 2, back.y + back.h / 2);
+            }
+            expect(selIdNow() == back.id, "撤销后重新选中“完全行为能力”");
+            char vpCmd[160];
+            std::snprintf(vpCmd, sizeof(vpCmd), "{\"cmd\":\"set_viewport\",\"pan_x\":%.3f,\"pan_y\":%.3f,\"zoom\":%.4f}", vpx, vpy, vz);
+            apply(e, vpCmd);
+        }
+
         // b2. 移动把手：笔按在选中卡片上方的四向箭头上拖动 = 移动卡片（笔工具下也不写字）；拖动中分层绘制，连画两帧一致
         motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
         {

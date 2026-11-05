@@ -166,6 +166,9 @@ public:
     /** 移动把手：选中卡片包围框上方的四向箭头圆钮（视图半径 13 vp），按住拖动 = 移动选中的卡片 */
     bool moveHandle(float zoom, float &hx, float &hy) const;
     bool hitMoveHandle(float cx, float cy, float zoom) const;
+    /** 加下一级的“＋”钮：只选中一张卡片时在它右侧（视图半径 11 vp），点一下 = 工具栏“下游” */
+    bool addChildBtn(float zoom, float &bx, float &by) const;
+    bool hitAddChild(float cx, float cy, float zoom) const;
     /** 选中卡片的四角把手（视图半径 14 vp）：拖动改宽度和高度 */
     bool hitResize(float cx, float cy, float zoom) const;
     bool bounds(float &x0, float &y0, float &x1, float &y1) const;
@@ -231,9 +234,12 @@ public:
     const std::string &dropTarget() const { return dropTarget_; }
 
 private:
-    enum class Drag { None, CardPress, CardMove, CardResize, LinkPress, LinkFromPort, FramePress, FrameMove, FrameResize, Box, TextSel };
+    enum class Drag { None, CardPress, CardMove, CardResize, LinkPress, LinkFromPort, FramePress, FrameMove, FrameResize, Box, TextSel,
+                      AddPress };
     Drag drag_ = Drag::None;
     std::string dragId_;
+    /** 在卡片 p 右侧新建一张下一级并连上层级线（排在已有下一级下面），返回新卡片 id；不存撤销点、不改选中 */
+    std::string addChildCard(const std::string &p);
     int dragSide_ = 0;
     bool resizeLeft_ = false;
     float downX_ = 0, downY_ = 0, lastX_ = 0, lastY_ = 0, curX_ = 0, curY_ = 0;
