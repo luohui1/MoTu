@@ -11,6 +11,10 @@
  *   渐进式：选中文字 / 点中公式 / 打开手写面板 → 自动切到“开始”；选中连线 / 容器 / 多张卡片 → 自动切到对应选项卡；
  *   点“笔” → 只切到写字状态（笔刷在独立笔栏里选）。
  * 按钮是系统 Button + SymbolGlyph + Text；颜色圆点（Swatch）选中时外加一圈同色描边。
+ * 整理（用户 2026-11-05：“最上面 UI 改进一下，现在太乱了”）：
+ *   - “选择 / 笔”是一个分段开关（灰底胶囊里白色滑块），和选项卡隔开一段距离，不再用竖线分；
+ *   - 按钮分组靠留白（gap），不画竖分隔线；两行底色统一（白），只在整块底部一条细线；
+ *   - 没选中东西时，“开始”不摆一排灰掉的按钮，换成一行提示；“插入”里要先选卡片的几项同样收成一行提示；行高不变，画布不跳。
  */
 import { SelInfo, RichRun } from '../engine/CanvasState';
 import { EngineCommands } from '../engine/EngineCommands';
@@ -68,6 +72,9 @@ const TAB_VIEW: string = 'view';
 const BTN_W: number = 46;
 const BTN_H: number = 44;
 const TAB_ROW_H: number = 38;
+/** 分段开关选中滑块的阴影 */
+const SEG_SHADOW_ON: ShadowOptions = { radius: 4, color: '#1F0F172A', offsetY: 1 };
+const SEG_SHADOW_OFF: ShadowOptions = { radius: 0, color: Color.Transparent };
 const TOOL_ROW_H: number = 50;
 
 /**
@@ -206,30 +213,43 @@ struct TabItem {
   }
 }
 
-/** 选择 / 笔：图标 + 字，横排的小开关 */
+/** 选择 / 笔：分段开关（灰底胶囊，选中的一段白底 + 浅阴影） */
 @Component
-struct ToolToggle {
-  @Prop icon: Resource;
-  @Prop label: string = '';
-  @Prop active: boolean = false;
-  onTap: () => void = () => {
+struct ModeSwitch {
+  @Prop penActive: boolean = true;
+  onSelect: () => void = () => {
+  };
+  onPen: () => void = () => {
   };
 
-  build() {
+  @Builder
+  seg(icon: Resource, label: string, on: boolean, onTap: () => void) {
     Row({ space: 4 }) {
-      SymbolGlyph(this.icon)
-        .fontSize(17)
-        .fontColor([this.active ? Colors.accent : Colors.textPrimary])
-      Text(this.label)
+      SymbolGlyph(icon)
+        .fontSize(16)
+        .fontColor([on ? Colors.accent : Colors.textSecondary])
+      Text(label)
         .fontSize(13)
-        .fontColor(this.active ? Colors.accent : Colors.textPrimary)
+        .fontWeight(on ? FontWeight.Medium : FontWeight.Normal)
+        .fontColor(on ? Colors.textPrimary : Colors.textSecondary)
     }
-    .height(30)
-    .padding({ left: 10, right: 10 })
+    .height(28)
+    .padding({ left: 12, right: 12 })
     .borderRadius(Radius.pill)
-    .backgroundColor(this.active ? Colors.accentSoft : Color.Transparent)
-    .accessibilityText(this.label)
-    .onClick(() => this.onTap())
+    .backgroundColor(on ? Colors.bgContent : Color.Transparent)
+    .shadow(on ? SEG_SHADOW_ON : SEG_SHADOW_OFF)
+    .accessibilityText(label)
+    .onClick(onTap)
+  }
+
+  build() {
+    Row({ space: 2 }) {
+      this.seg($r('sys.symbol.arrow_up_left'), '选择', !this.penActive, () => this.onSelect())
+      this.seg($r('sys.symbol.pen_tip'), '笔', this.penActive, () => this.onPen())
+    }
+    .padding(2)
+    .borderRadius(Radius.pill)
+    .backgroundColor('#EEF0F3')
   }
 }
 
@@ -396,13 +416,27 @@ export struct NoteToolbar {
     }
   }
 
+  /** 按钮分组：只留白，不画竖线 */
   @Builder
   divider() {
-    Divider()
-      .vertical(true)
-      .height(28)
-      .margin({ left: 6, right: 6 })
-      .color(Colors.lineSubtle)
+    Row()
+      .width(14)
+      .height(1)
+  }
+
+  /** 一行提示（没选中东西时代替一排灰按钮） */
+  @Builder
+  hint(text: string) {
+    Row({ space: 6 }) {
+      SymbolGlyph($r('sys.symbol.info_circle'))
+        .fontSize(15)
+        .fontColor([Colors.textTertiary])
+      Text(text)
+        .fontSize(13)
+        .fontColor(Colors.textTertiary)
+    }
+    .height(TOOL_ROW_H)
+    .padding({ left: 6 })
   }
 
   /** 一排卡片 / 容器颜色（直接点，不弹窗） */
@@ -419,6 +453,15 @@ export struct NoteToolbar {
   /** 开始：文字格式（选中的字 / 整张卡片），全部直接在栏里 */
   @Builder
   homeRow() {
+    if (this.canStyle()) {
+      this.homeTools()
+    } else {
+      this.hint('选中卡片或卡片里的一段字，就能改字号、粗细、颜色和字体')
+    }
+  }
+
+  @Builder
+  homeTools() {
     Text(this.targetLabel())
       .fontSize(11)
       .fontColor(this.textSel ? Colors.accent : Colors.textSecondary)
@@ -472,28 +515,27 @@ export struct NoteToolbar {
   @Builder
   insertRow() {
     BarBtn({ icon: $r('sys.symbol.rectangle_badge_plus'), label: '卡片', onTap: () => this.onAdd('card') })
-    BarBtn({
-      icon: $r('sys.symbol.arrow_right_to_line'), label: '下游', on: this.sel.kind === 'card',
-      onTap: () => this.onAdd('child')
-    })
-    BarBtn({
-      icon: $r('sys.symbol.arrow_down_and_rectangle'), label: '同级', on: this.sel.kind === 'card',
-      onTap: () => this.onAdd('sibling')
-    })
     BarBtn({ icon: $r('sys.symbol.square_dashed'), label: '容器', onTap: () => this.onAddFrame() })
-    BarBtn({
-      icon: $r('sys.symbol.line_diagonal_arrow'), label: this.linking ? '点目标' : '连线', active: this.linking,
-      on: this.sel.kind === 'card', onTap: () => this.onLink()
-    })
     this.divider()
-    BarBtn({
-      icon: $r('sys.symbol.hand_draw'), label: '手写', on: this.sel.kind === 'card',
-      active: this.inking && this.inkMode === 0, onTap: () => this.onInk(0)
-    })
-    BarBtn({
-      icon: $r('sys.symbol.square_root'), label: '公式', on: this.sel.kind === 'card',
-      active: this.inking && this.inkMode === 1, onTap: () => this.onInk(1)
-    })
+    if (this.sel.kind === 'card') {
+      BarBtn({ icon: $r('sys.symbol.arrow_right_to_line'), label: '下游', onTap: () => this.onAdd('child') })
+      BarBtn({ icon: $r('sys.symbol.arrow_down_and_rectangle'), label: '同级', onTap: () => this.onAdd('sibling') })
+      BarBtn({
+        icon: $r('sys.symbol.line_diagonal_arrow'), label: this.linking ? '点目标' : '连线', active: this.linking,
+        onTap: () => this.onLink()
+      })
+      this.divider()
+      BarBtn({
+        icon: $r('sys.symbol.hand_draw'), label: '手写', active: this.inking && this.inkMode === 0,
+        onTap: () => this.onInk(0)
+      })
+      BarBtn({
+        icon: $r('sys.symbol.square_root'), label: '公式', active: this.inking && this.inkMode === 1,
+        onTap: () => this.onInk(1)
+      })
+    } else {
+      this.hint('选中一张卡片后，可以加下游 / 同级、连线、手写和公式')
+    }
   }
 
   @Builder
@@ -602,17 +644,14 @@ export struct NoteToolbar {
     Column() {
       // 上一行：工具 · 选项卡 · 撤销 / 重做
       Row() {
-        ToolToggle({
-          icon: $r('sys.symbol.arrow_up_left'), label: '选择', active: this.tool === MapTool.Select,
-          onTap: () => this.onSelect()
+        ModeSwitch({
+          penActive: this.tool === MapTool.Pen,
+          onSelect: () => this.onSelect(),
+          onPen: () => this.onPen()
         })
-        ToolToggle({
-          icon: $r('sys.symbol.pen_tip'), label: '笔', active: this.tool === MapTool.Pen,
-          onTap: () => {
-            this.onPen();
-          }
-        })
-        this.divider()
+        Row()
+          .width(16)
+          .height(1)
         TabItem({ text: '开始', active: this.tab === TAB_HOME, onTap: () => {
           this.tab = TAB_HOME;
         } })
@@ -685,7 +724,7 @@ export struct NoteToolbar {
       .scrollBar(BarState.Off)
       .width('100%')
       .height(TOOL_ROW_H)
-      .backgroundColor(Colors.bgMap)
+      .backgroundColor(Colors.bgContent)
     }
     .width('100%')
     .backgroundColor(Colors.bgContent)
