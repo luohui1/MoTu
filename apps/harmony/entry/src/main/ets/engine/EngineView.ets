@@ -590,6 +590,14 @@ export struct EngineView {
     this.annotationsOn = st.annotations !== false;
     this.canUndo = st.can_undo === true;
     this.canRedo = st.can_redo === true;
+    if (!this.preview && this.noteId === this.model.openedId) {
+      if (this.model.canUndo !== this.canUndo) {
+        this.model.canUndo = this.canUndo;
+      }
+      if (this.model.canRedo !== this.canRedo) {
+        this.model.canRedo = this.canRedo;
+      }
+    }
     if (st.toast !== undefined && st.toast.rev !== this.lastToastRev) {
       this.lastToastRev = st.toast.rev;
       if (st.toast.text.length > 0) {

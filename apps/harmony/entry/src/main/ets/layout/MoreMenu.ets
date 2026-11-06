@@ -11,6 +11,24 @@ function applyOverride(model: AppModel, o: LayoutOverride): void {
   model.layout = Breakpoint.mode(model.widthVp, o);
 }
 
+/** 编辑页顶栏 ⋯（07 R1）：主题 / 纸张、加标签、移动到；开发用的东西不放这里（R7） */
+@Builder
+export function noteMenu(model: AppModel, actions: AppActions | undefined, isInk: boolean) {
+  Menu() {
+    if (isInk) {
+      MenuItem({ content: '纸张…' })
+        .onClick(() => actions?.openPicker(PickerKind.Paper))
+    } else {
+      MenuItem({ content: '导图主题…' })
+        .onClick(() => actions?.openPicker(PickerKind.Theme))
+    }
+    MenuItem({ content: '加标签…' })
+      .onClick(() => actions?.startTagging([model.openedId]))
+    MenuItem({ content: '移动到…' })
+      .onClick(() => actions?.startMove(model.openedId))
+  }
+}
+
 @Builder
 export function moreMenu(model: AppModel, actions: AppActions | undefined) {
   Menu() {

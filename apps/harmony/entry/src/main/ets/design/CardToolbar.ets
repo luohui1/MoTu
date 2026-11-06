@@ -944,31 +944,8 @@ export struct NoteToolbar {
         TabItem({ text: '视图', active: this.tab === TAB_VIEW, onTap: () => {
           this.tab = TAB_VIEW;
         } })
+        // 撤销 / 重做在编辑页顶栏（07 R1：‹ 返回 · 标题 · ↶ ↷ · 分享 · ⋯），这里不再放第二套
         Blank()
-        Button({ type: ButtonType.Circle, stateEffect: true }) {
-          SymbolGlyph($r('sys.symbol.undo'))
-            .fontSize(19)
-            .fontColor([this.canUndo ? Colors.textPrimary : Colors.textTertiary])
-        }
-        .width(36)
-        .height(36)
-        .backgroundColor(Color.Transparent)
-        .enabled(this.canUndo)
-        .focusable(false)
-        .accessibilityText('撤销')
-        .onClick(() => this.onUndo())
-        Button({ type: ButtonType.Circle, stateEffect: true }) {
-          SymbolGlyph($r('sys.symbol.redo'))
-            .fontSize(19)
-            .fontColor([this.canRedo ? Colors.textPrimary : Colors.textTertiary])
-        }
-        .width(36)
-        .height(36)
-        .backgroundColor(Color.Transparent)
-        .enabled(this.canRedo)
-        .focusable(false)
-        .accessibilityText('重做')
-        .onClick(() => this.onRedo())
       }
       .width('100%')
       .height(TAB_ROW_H)

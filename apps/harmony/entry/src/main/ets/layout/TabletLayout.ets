@@ -1,8 +1,8 @@
 /*
  * 平板布局（对照华为笔记 / Goodnotes：左侧可收起的笔记列表 + 顶部一条工具栏 + 干净的内容区）：
  *   - SideBarContainer（AUTO：宽屏嵌入、窄屏覆盖）承载笔记列表，工具栏左端按钮收起 / 展开；
- *   - 顶部工具栏（所有笔记同一条，跟手写页一致）：侧栏开关 · 首页 · 打开的笔记标签（点一下切换，× 关掉；
- *     用户 2026-11-05：“不支持多个笔记快速切换”）· 搜索 · 新建 · 更多；撤销重做等编辑工具在各自页面里；
+ *   - 顶栏两种（07 打磨清单 R1，2026-11-06 去掉标签页条）：首页“侧栏开关 · 当前位置 · 搜索 · ＋”；
+ *     编辑页“‹ 返回 · 可改的标题 · ↶ ↷ · 分享 · ⋯”；
  *     图标全部用系统 SymbolGlyph（sys.symbol.*，名称取自 SDK ets-loader/sysResource.js）；
  *   - 手写笔记用 Pen Kit 自带工具栏；导图页底部是同样形式的一条浮动工具（见 EngineView.mapDock）。
  * 依据：
@@ -14,70 +14,55 @@ import { AppModel, HomeSection, SIDEBAR_EMBED_MIN } from '../model/AppModel';
 import { Colors, Dims, Motion } from '../design/Tokens';
 import { ContentArea } from './ContentArea';
 import { HomeSidebar } from './HomeSidebar';
-import { moreMenu } from './MoreMenu';
+import { noteMenu } from './MoreMenu';
 import { NoteKind, NoteMeta } from '../workspace/NoteMeta';
 
 const TOOLBAR_HEIGHT: number = 52;
 
-/** 笔记类型 → 系统 Symbol 图标（与侧栏目录树一致） */
-function tabSymbol(kind: NoteKind): Resource {
-  switch (kind) {
-    case NoteKind.Ink:
-      return $r('sys.symbol.stylus_and_scribble');
-    case NoteKind.Rich:
-      return $r('sys.symbol.doc_text');
-    case NoteKind.Canvas:
-      return $r('sys.symbol.paintbrush');
-    case NoteKind.StudySet:
-      return $r('sys.symbol.book_pages');
-    default:
-      return $r('sys.symbol.point_bottomleft_forward_to_point_topright_scurvepath');
-  }
-}
-
-/** 顶栏的一个笔记标签：图标 + 名字 + ×；选中的标签白底浅阴影、字用强调色 */
+/** 编辑页顶栏的标题：直接改（回车 / 失焦提交，空 = “未命名”）；换笔记时跟着换 */
 @Component
-struct NoteTab {
-  @Prop label: string = '';
-  @Prop kind: NoteKind = NoteKind.Map;
-  @Prop active: boolean = false;
-  onTap: () => void = () => {
-  };
-  onClose: () => void = () => {
-  };
+struct TitleField {
+  @Prop @Watch('onTitle') title: string = '';
+  @Prop noteId: string = '';
+  @State private draft: string = '';
+  actions?: AppActions;
+
+  aboutToAppear(): void {
+    this.draft = this.title;
+  }
+
+  onTitle(): void {
+    this.draft = this.title;
+  }
+
+  private commit(): void {
+    const t: string = this.draft.trim();
+    const next: string = t.length > 0 ? t : '未命名';
+    if (next !== this.title) {
+      this.actions?.renameNote(this.noteId, next);
+    }
+  }
 
   build() {
-    Row({ space: 6 }) {
-      SymbolGlyph(tabSymbol(this.kind))
-        .fontSize(15)
-        .fontColor([this.active ? Colors.accent : Colors.textSecondary])
-      Text(this.label.length > 0 ? this.label : '未命名')
-        .fontSize(14)
-        .fontWeight(this.active ? FontWeight.Medium : FontWeight.Normal)
-        .fontColor(this.active ? Colors.textPrimary : Colors.textSecondary)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .constraintSize({ maxWidth: 150 })
-      Button({ type: ButtonType.Circle, stateEffect: true }) {
-        SymbolGlyph($r('sys.symbol.xmark'))
-          .fontSize(11)
-          .fontColor([Colors.textTertiary])
-      }
-      .width(22)
-      .height(22)
+    TextInput({ text: this.draft, placeholder: '未命名' })
+      .fontSize(17)
+      .fontWeight(FontWeight.Medium)
+      .fontColor(Colors.textPrimary)
+      .placeholderColor(Colors.textTertiary)
       .backgroundColor(Color.Transparent)
-      .responseRegion({ x: -11, y: -11, width: 44, height: 44 })
-      .accessibilityText(`关闭 ${this.label}`)
-      .onClick(() => this.onClose())
-    }
-    .height(36)
-    .padding({ left: 12, right: 6 })
-    .borderRadius(18)
-    .backgroundColor(this.active ? Colors.accentSoft : Color.Transparent)
-    .accessibilityText(this.label)
-    .onClick(() => this.onTap())
+      .height(40)
+      .padding({ left: 8, right: 8 })
+      .constraintSize({ maxWidth: 420 })
+      .enterKeyType(EnterKeyType.Done)
+      .accessibilityText('笔记标题')
+      .onChange((v: string) => {
+        this.draft = v;
+      })
+      .onSubmit(() => this.commit())
+      .onBlur(() => this.commit())
   }
 }
+
 const SIDEBAR_WIDTH: number = 300;
 /** 侧栏最小宽度；加上内容区最小宽度 = SIDEBAR_EMBED_MIN（AUTO 嵌入 / 浮层分界） */
 const MIN_SIDEBAR_WIDTH: number = 260;
@@ -118,18 +103,9 @@ export struct TabletLayout {
     return this.model.heightVp > this.model.widthVp;
   }
 
-  /** 顶栏标签：还存在的笔记（删掉的自动不显示） */
-  private tabNotes(): NoteMeta[] {
-    const out: NoteMeta[] = [];
-    for (const id of this.model.openTabs) {
-      for (const n of this.model.notes) {
-        if (n.id === id) {
-          out.push(n);
-          break;
-        }
-      }
-    }
-    return out;
+  private isInk(): boolean {
+    const n: NoteMeta | undefined = this.model.openedNote();
+    return n !== undefined && n.kind === NoteKind.Ink;
   }
 
   @Builder
@@ -146,76 +122,74 @@ export struct TabletLayout {
   }
 
   @Builder
-  topToolbar() {
-    Row({ space: 4 }) {
-      this.toolButton(this.model.sidebarOpen ? $r('sys.symbol.close_sidebar') : $r('sys.symbol.open_sidebar'), () => {
-        this.model.sidebarOpen = !this.model.sidebarOpen;
-      })
-      // 首页 / 当前分区：没打开笔记时高亮；打开着笔记时点它回到笔记所在的笔记本 / 分区
-      Row({ space: 6 }) {
-        SymbolGlyph($r('sys.symbol.house'))
-          .fontSize(16)
-          .fontColor([this.model.openedId.length === 0 ? Colors.accent : Colors.textSecondary])
-        if (this.model.openedId.length === 0 || this.tabNotes().length === 0) {
-          Text(this.title())
-            .fontSize(15)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.model.openedId.length === 0 ? Colors.textPrimary : Colors.textSecondary)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .constraintSize({ maxWidth: this.portrait() ? 140 : 220 })
-        }
-      }
-      .height(36)
-      .padding({ left: 12, right: 12 })
-      .borderRadius(18)
-      .backgroundColor(this.model.openedId.length === 0 ? Colors.accentSoft : Color.Transparent)
-      .accessibilityText('首页')
-      .onClick(() => {
-        if (this.model.openedId.length > 0) {
-          this.actions?.closeNote();
-        }
-      })
-      // 打开的笔记标签：放不下时左右滑
-      Scroll() {
-        Row({ space: 4 }) {
-          ForEach(this.tabNotes(), (n: NoteMeta) => {
-            NoteTab({
-              label: n.title, kind: n.kind, active: n.id === this.model.openedId,
-              onTap: () => {
-                if (n.id !== this.model.openedId) {
-                  this.actions?.openNote(n.id);
-                }
-              },
-              onClose: () => this.actions?.closeTab(n.id)
-            })
-          }, (n: NoteMeta) => `${n.id}:${n.title}:${n.kind}:${n.id === this.model.openedId}`)
-        }
-        // 标签少时靠左紧跟“首页”（Scroll 内容比视口窄时默认居中）
-        .constraintSize({ minWidth: '100%' })
-        .justifyContent(FlexAlign.Start)
-      }
-      .scrollable(ScrollDirection.Horizontal)
-      .scrollBar(BarState.Off)
-      .edgeEffect(EdgeEffect.Spring)
-      .layoutWeight(1)
-      .margin({ left: 4 })
-      this.toolButton($r('sys.symbol.magnifyingglass'), () => this.actions?.openSearch())
-      this.toolButton($r('sys.symbol.plus'), () => this.actions?.startNew())
-      Button({ type: ButtonType.Circle, stateEffect: true }) {
-        SymbolGlyph($r('sys.symbol.more'))
-          .fontSize(22)
-          .fontColor([Colors.textPrimary])
-      }
-      .width(Dims.hitTouch)
-      .height(Dims.hitTouch)
-      .backgroundColor(Color.Transparent)
-      .bindMenu(moreMenu(this.model, this.actions))
+  iconButton(icon: Resource, label: string, on: boolean, onTap: () => void) {
+    Button({ type: ButtonType.Circle, stateEffect: true }) {
+      SymbolGlyph(icon)
+        .fontSize(22)
+        .fontColor([on ? Colors.textPrimary : Colors.textTertiary])
     }
-    .width('100%')
-    .height(TOOLBAR_HEIGHT)
-    .padding({ left: 12, right: 12 })
-    .alignItems(VerticalAlign.Center)
+    .width(Dims.hitTouch)
+    .height(Dims.hitTouch)
+    .backgroundColor(Color.Transparent)
+    .enabled(on)
+    .accessibilityText(label)
+    .onClick(onTap)
+  }
+
+  /**
+   * 顶栏只有两种（07 R1，去掉打开笔记的标签页条：同一时间只开一篇，返回就回列表，和华为笔记一样）：
+   *   首页：侧栏开关 · 当前位置 · 搜索 · ＋；
+   *   编辑页：‹ 返回 · 可改的标题 · ↶ ↷（导图；手写页用 Pen Kit 自带的）· 分享 · ⋯。不放搜索 / 新建 / 布局。
+   */
+  @Builder
+  topToolbar() {
+    if (this.model.openedId.length > 0) {
+      Row({ space: 4 }) {
+        this.toolButton($r('sys.symbol.chevron_left'), () => this.actions?.closeNote())
+        TitleField({ title: this.model.openedNote()?.title ?? '', noteId: this.model.openedId, actions: this.actions })
+          .layoutWeight(1)
+        if (!this.isInk()) {
+          this.iconButton($r('sys.symbol.undo'), '撤销', this.model.canUndo, () => this.actions?.undo())
+          this.iconButton($r('sys.symbol.redo'), '重做', this.model.canRedo, () => this.actions?.redo())
+        }
+        this.iconButton($r('sys.symbol.share'), '分享', true, () => this.actions?.exportNote(this.model.openedId))
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
+          SymbolGlyph($r('sys.symbol.more'))
+            .fontSize(22)
+            .fontColor([Colors.textPrimary])
+        }
+        .width(Dims.hitTouch)
+        .height(Dims.hitTouch)
+        .backgroundColor(Color.Transparent)
+        .accessibilityText('更多')
+        .bindMenu(noteMenu(this.model, this.actions, this.isInk()))
+      }
+      .width('100%')
+      .height(TOOLBAR_HEIGHT)
+      .padding({ left: 4, right: 12 })
+      .alignItems(VerticalAlign.Center)
+    } else {
+      Row({ space: 4 }) {
+        this.toolButton(this.model.sidebarOpen ? $r('sys.symbol.close_sidebar') : $r('sys.symbol.open_sidebar'), () => {
+          this.model.sidebarOpen = !this.model.sidebarOpen;
+        })
+        Text(this.title())
+          .fontSize(17)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(Colors.textPrimary)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ maxWidth: this.portrait() ? 200 : 360 })
+          .margin({ left: 8 })
+        Blank()
+        this.toolButton($r('sys.symbol.magnifyingglass'), () => this.actions?.openSearch())
+        this.toolButton($r('sys.symbol.plus'), () => this.actions?.startNew())
+      }
+      .width('100%')
+      .height(TOOLBAR_HEIGHT)
+      .padding({ left: 12, right: 12 })
+      .alignItems(VerticalAlign.Center)
+    }
   }
 
   /**

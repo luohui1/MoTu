@@ -169,6 +169,9 @@ export class AppModel {
   searchBackend: string = '';
   /** 当前打开的笔记 id（空 = 未打开） */
   openedId: string = '';
+  /** 当前打开的导图能否撤销 / 重做（EngineView 读引擎状态写进来，编辑页顶栏 ↶ ↷ 用；07 R1） */
+  canUndo: boolean = false;
+  canRedo: boolean = false;
   /** 顶栏标签：打开过的笔记（按打开顺序，最多 OPEN_TABS_MAX 个），点标签快速切换 */
   openTabs: string[] = [];
   /** 列表里高亮的笔记 id（PC 单击选中、双击打开） */
