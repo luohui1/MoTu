@@ -118,6 +118,7 @@ struct MotuEngine {
     std::vector<Pt> lasso;                 // 套索路径（内容坐标）
     std::vector<size_t> selStrokes;        // 套索选中的笔迹下标
     bool minimap = true;
+    float miniInsetR = 0, miniInsetB = 0;  // 缩略图避开外壳的笔栏（右侧 / 底部停靠时）
     std::vector<Pt> predicted;
     float lastX = 0, lastY = 0, downX = 0, downY = 0;
     double downMs = 0;          // 本次按下的时间
@@ -778,8 +779,8 @@ bool minimapRect(MotuEngine *e, float &x, float &y, float &w, float &h)
     }
     w = 160;
     h = 110;
-    x = e->viewW - w - 16;
-    y = e->viewH - h - 16;
+    x = e->viewW - w - 16 - e->miniInsetR;
+    y = e->viewH - h - 16 - e->miniInsetB;
     return true;
 }
 
@@ -1070,7 +1071,7 @@ std::string onKey(MotuEngine *e, const Json &j)
 }
 
 /** 适应全图：卡片、容器和批注墨迹都放进视口（最大 1.5 倍） */
-void fitRect(MotuEngine *e, float x0, float y0, float x1, float y1);
+void fitRect(MotuEngine *e, float x0, float y0, float x1, float y1, float left = 0);
 
 void fitAll(MotuEngine *e)
 {
@@ -1102,18 +1103,20 @@ void fitAll(MotuEngine *e)
 }
 
 /** 把内容范围 [x0,x1]×[y0,y1] 放进视图（四周留 64，底部再让出工具条，最大 150%） */
-void fitRect(MotuEngine *e, float x0, float y0, float x1, float y1)
+void fitRect(MotuEngine *e, float x0, float y0, float x1, float y1, float left)
 {
+    // left：视图左侧被外壳面板（大纲栏）盖住的宽度，内容放在剩下的区域里
     const float m = 64;
-    const float z = std::min(1.5f, std::min((e->viewW - m * 2) / std::max(1.0f, x1 - x0), (e->viewH - m * 2 - 120) / std::max(1.0f, y1 - y0)));
+    const float vw = std::max(120.0f, e->viewW - left);
+    const float z = std::min(1.5f, std::min((vw - m * 2) / std::max(1.0f, x1 - x0), (e->viewH - m * 2 - 120) / std::max(1.0f, y1 - y0)));
     e->zoom = std::max(0.25f, z);
-    e->panX = e->viewW / 2 - (x0 + x1) / 2 * e->zoom;
+    e->panX = left + vw / 2 - (x0 + x1) / 2 * e->zoom;
     e->panY = (e->viewH - 120) / 2 - (y0 + y1) / 2 * e->zoom;
     e->viewInit = true;
 }
 
 /** 聚焦分支（文档/06 D3）：视图放下这张卡片和它看得见的全部下游 */
-bool fitBranch(MotuEngine *e, const std::string &rootId)
+bool fitBranch(MotuEngine *e, const std::string &rootId, float left)
 {
     e->canvas.relayout();
     std::vector<std::string> stack{rootId};
@@ -1149,7 +1152,7 @@ bool fitBranch(MotuEngine *e, const std::string &rootId)
     if (!any || e->viewW <= 0) {
         return false;
     }
-    fitRect(e, x0, y0, x1, y1);
+    fitRect(e, x0, y0, x1, y1, left);
     return true;
 }
 
@@ -1290,7 +1293,7 @@ std::string applyOne(MotuEngine *e, const Json &j)
         if (id == "$selection") {
             id = e->canvas.primary();
         }
-        if (id.empty() || !fitBranch(e, id)) {
+        if (id.empty() || !fitBranch(e, id, std::max(0.0f, static_cast<float>(j.num("left", 0))))) {
             return fail("node not found", -4);
         }
         ++e->rev;
@@ -1327,6 +1330,13 @@ std::string applyOne(MotuEngine *e, const Json &j)
     }
     if (cmd == "set_minimap") {
         e->minimap = j.boolean("on", !e->minimap);
+        ++e->rev;
+        return ok();
+    }
+    if (cmd == "set_minimap_inset") {
+        // 外壳的笔栏停在右侧 / 底部时，缩略图往里让（视图逻辑像素）
+        e->miniInsetR = std::max(0.0f, static_cast<float>(j.num("right", 0)));
+        e->miniInsetB = std::max(0.0f, static_cast<float>(j.num("bottom", 0)));
         ++e->rev;
         return ok();
     }

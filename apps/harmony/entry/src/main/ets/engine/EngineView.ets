@@ -14,7 +14,7 @@ import { AppModel, ViewMode } from '../model/AppModel';
 import { OutlinePanel } from './OutlinePanel';
 import { NoteKind } from '../workspace/NoteMeta';
 import { Colors, Motion, Radius } from '../design/Tokens';
-import { InkToolbar, PEN_BAR_DEFAULT_DOCK, penBarEdges, penBarShift } from '../design/InkToolbar';
+import { InkToolbar, PEN_BAR_DEFAULT_DOCK, PenBarDock, penBarEdges, penBarShift } from '../design/InkToolbar';
 import { MapTool } from '../design/MapToolbar';
 import { NoteToolbar } from '../design/CardToolbar';
 import { CanvasState, CardInfo, NeededImage, NodeRectInfo, RichRun, SelInfo, TextSelInfo } from './CanvasState';
@@ -143,7 +143,7 @@ export struct EngineView {
   @Prop topInset: number = 0;
   @Consume('app') model: AppModel;
   /** 笔栏停在哪（底部 / 左 / 右，笔栏自己拖动改，PersistentStorage 记住） */
-  @StorageLink('motu.penBar.dock') penBarDock: number = PEN_BAR_DEFAULT_DOCK;
+  @StorageLink('motu.penBar.dock') @Watch('pushMinimapInset') penBarDock: number = PEN_BAR_DEFAULT_DOCK;
   actions?: AppActions;
   @State private preview: boolean = false;
   @State private gpu: boolean = true;
@@ -286,6 +286,7 @@ export struct EngineView {
       this.inkBarOpen = false;
       this.send(EngineCommands.setFingerInk(this.model.fingerInk));
       this.send(EngineCommands.setMinimap(false));
+      this.pushMinimapInset();
     }
     Log.i(`EngineView 打开 ${this.noteId} ${nativeEngine.backendInfo()}`);
   }
@@ -666,6 +667,16 @@ export struct EngineView {
     if (px !== undefined && this.handle !== 0) {
       nativeEngine.setImage(this.handle, r.key, px.buf, px.w, px.h);
     }
+  }
+
+  /** 缩略图避开笔栏：笔栏停右侧时右边让出笔栏宽，停底部时下边让出（真机：停右侧时把缩略图盖住了一半） */
+  pushMinimapInset(): void {
+    if (this.handle === 0 || !this.isMap()) {
+      return;
+    }
+    const right: number = this.penBarDock === PenBarDock.Right ? 92 : 0;
+    const bottom: number = this.penBarDock === PenBarDock.Bottom ? 88 : 0;
+    this.send(EngineCommands.setMinimapInset(right, bottom));
   }
 
   // ---------------- 卡片图片（文档/06 D1） ----------------

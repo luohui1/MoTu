@@ -25,6 +25,7 @@ import { AppModel, ViewMode } from '../model/AppModel';
 import { AppActions } from '../model/AppActions';
 import { HIGHLIGHTS, ParaKind, RichFmt } from '../engine/RichDoc';
 import { ThemeInfo } from '../engine/AssetCatalog';
+import { OUTLINE_W } from '../engine/OutlinePanel';
 
 class CardColor {
   name: string;
@@ -651,7 +652,7 @@ export struct NoteToolbar {
     BarBtn({ icon: $r('sys.symbol.fullscreen'), label: '适应全图', onTap: () => this.onFit() })
     BarBtn({
       icon: $r('sys.symbol.scope'), label: '聚焦分支', on: this.sel.kind === 'card',
-      onTap: () => this.send(EngineCommands.fitBranch())
+      onTap: () => this.send(EngineCommands.fitBranch(this.model.viewMode === ViewMode.Outline ? OUTLINE_W : 0))
     })
     BarBtn({
       icon: $r('sys.symbol.square_grid_2x2'), label: '缩略图', active: this.minimapOn,

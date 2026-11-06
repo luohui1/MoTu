@@ -65,7 +65,7 @@ $fps = if (Test-Path $fpsFile) { Get-Content $fpsFile -Encoding utf8 } else { @(
 Snap 'perf-1000-panned'
 
 $report = @(
-    "性能基线（真机 MatePad 11.5 S，横屏，$(Get-Date -Format 'yyyy-MM-dd HH:mm')；1000 张卡片 + 1500 条线，tools/perf-baseline.ps1）",
+    "性能基线（真机 MatePad 11.5 S，横屏，$((Shell 'date "+%Y-%m-%d %H:%M"') -join '')（平板时间）；1000 张卡片 + 1500 条线，tools/perf-baseline.ps1）",
     "冷启动（系统拉起进程 → EngineView 打开这篇笔记）：$cold ms",
     '手指平移 5 下时的合成器帧率（每秒一行，只看有拖动的那几秒）：'
 ) + ($fps | ForEach-Object { "  $_" })

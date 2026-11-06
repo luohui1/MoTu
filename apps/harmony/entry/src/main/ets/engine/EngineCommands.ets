@@ -170,6 +170,18 @@ class PaperCmd {
   id: string = 'blank';
 }
 
+class FitBranchCmd {
+  cmd: string = 'fit_branch';
+  /** 视图左侧被大纲栏盖住的宽度（逻辑像素） */
+  left: number = 0;
+}
+
+class MinimapInsetCmd {
+  cmd: string = 'set_minimap_inset';
+  right: number = 0;
+  bottom: number = 0;
+}
+
 class DebugFillCmd {
   cmd: string = 'debug_fill';
   cards: number = 1000;
@@ -477,6 +489,14 @@ export class EngineCommands {
     return JSON.stringify(new SwitchCmd('set_minimap', on));
   }
 
+  /** 缩略图避开笔栏：右侧 / 底部让出的宽度（逻辑像素） */
+  static setMinimapInset(right: number, bottom: number): string {
+    const c: MinimapInsetCmd = new MinimapInsetCmd();
+    c.right = right;
+    c.bottom = bottom;
+    return JSON.stringify(c);
+  }
+
   /** 调试：性能基线（文档/06 D6）清空后铺 cards 张卡片 + links 条线 */
   static debugFill(cards: number, links: number): string {
     const c: DebugFillCmd = new DebugFillCmd();
@@ -491,8 +511,10 @@ export class EngineCommands {
   }
 
   /** 聚焦分支（文档/06 D3）：视图放下选中卡片和它看得见的全部下游 */
-  static fitBranch(): string {
-    return JSON.stringify(new CmdOnly('fit_branch'));
+  static fitBranch(left: number = 0): string {
+    const c: FitBranchCmd = new FitBranchCmd();
+    c.left = left;
+    return JSON.stringify(c);
   }
 
   static fit(width: number, height: number): string {
