@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <chrono>
 #include <set>
 
 namespace motu {
@@ -1271,6 +1272,44 @@ void CardCanvas::tidy(const std::vector<std::string> &ids)
     relayout();
 }
 
+namespace {
+constexpr double kAnimMs = 220;
+double steadyMs()
+{
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+}  // namespace
+
+float CardCanvas::animRemain(double nowMs) const
+{
+    if (anim_.empty()) {
+        return 0;
+    }
+    const double t = (nowMs - animStart_) / kAnimMs;
+    if (t >= 1) {
+        return 0;
+    }
+    const float u = static_cast<float>(1 - std::max(0.0, t));
+    return u * u * u;  // 缓出：剩余比例 (1 − t)³
+}
+
+bool CardCanvas::animate(double nowMs)
+{
+    const float k = animRemain(nowMs);
+    if (k <= 0) {
+        anim_.clear();
+        return false;
+    }
+    for (const auto &kv : anim_) {
+        auto it = rects.find(kv.first);
+        if (it != rects.end()) {
+            it->second.x += kv.second.first * k;
+            it->second.y += kv.second.second * k;
+        }
+    }
+    return true;
+}
+
 void CardCanvas::autoTidy(const std::string &id)
 {
     // 往上找树根；遇到手动拖过的（pinned）卡片就停在它：它和它上面的都不动，只排它下面
@@ -1294,9 +1333,47 @@ void CardCanvas::autoTidy(const std::string &id)
             }
         }
     }
-    if (ids.size() > 1) {
-        tidy(ids);
+    if (ids.size() <= 1) {
+        return;
     }
+    // 记下整理前的显示位置（上一段动画没走完的，从当前显示位置接着走）
+    const double now = steadyMs();
+    const float kPrev = animRemain(now);
+    std::map<std::string, std::pair<float, float>> from;
+    for (const auto &k : ids) {
+        if (const Card *c = card(k)) {
+            float fx = c->x, fy = c->y;
+            auto a = anim_.find(k);
+            if (a != anim_.end()) {
+                fx += a->second.first * kPrev;
+                fy += a->second.second * kPrev;
+            }
+            from[k] = {fx, fy};
+        }
+    }
+    tidy(ids);
+    if (!animOn) {
+        anim_.clear();
+        return;
+    }
+    std::map<std::string, std::pair<float, float>> next;
+    for (const auto &kv : anim_) {
+        if (from.count(kv.first) == 0 && card(kv.first) != nullptr && kPrev > 0) {
+            next[kv.first] = {kv.second.first * kPrev, kv.second.second * kPrev};  // 别处还在走的，按当前位置重新起算
+        }
+    }
+    for (const auto &kv : from) {
+        const Card *c = card(kv.first);
+        if (c == nullptr) {
+            continue;
+        }
+        const float dx = kv.second.first - c->x, dy = kv.second.second - c->y;
+        if (std::fabs(dx) + std::fabs(dy) > 0.5f) {
+            next[kv.first] = {dx, dy};
+        }
+    }
+    anim_ = next;
+    animStart_ = now;
 }
 
 bool CardCanvas::reparent(const std::string &id, const std::string &parent)
@@ -1508,6 +1585,8 @@ bool CardCanvas::move(float cx, float cy)
                 selFrame.clear();
             }
             touch();
+            anim_.clear();  // 手拖接管位置，整理动画不再走
+            relayout();
             beginMove();
             drag_ = Drag::CardMove;
             // fallthrough
@@ -1975,6 +2054,12 @@ std::string CardCanvas::command(const Json &j, const CView &v, bool &changed)
     auto centerY = [&]() { return (v.viewH / 2 - v.panY) / v.zoom; };
     auto okNode = [](const std::string &id) { return "{\"ok\":true,\"node\":" + quote(id) + "}"; };
 
+    if (cmd == "set_anim") {
+        // 整理动画开关（07 M4）：关掉后加层级直接跳到排好的位置
+        animOn = j.boolean("on", true);
+        anim_.clear();
+        return "{\"ok\":true}";
+    }
     if (cmd == "debug_fill") {
         // 性能基线（文档/06 D6）：清空后铺 cards 张卡片（40 列网格）+ links 条线
         // （前 cards−1 条是层级线、每张挂 3 个下游成一棵树，其余为固定种子的随机关系线），只排一次版
@@ -2616,6 +2701,7 @@ std::string CardCanvas::command(const Json &j, const CView &v, bool &changed)
                 c->pinned = false;  // 用户主动整理：手动位置也一起排
             }
         }
+        anim_.clear();
         tidy(ids);
         changed = true;
         return "{\"ok\":true}";
@@ -3411,7 +3497,7 @@ std::string CardCanvas::stateJson(const CView &v) const
     auto vx = [&](float cx) { return cx * v.zoom + v.panX; };
     auto vy = [&](float cy) { return cy * v.zoom + v.panY; };
     char buf[200];
-    std::string o = ",\"nodes\":[";
+    std::string o = animating(steadyMs()) ? ",\"animating\":true,\"nodes\":[" : ",\"nodes\":[";
     bool first = true;
     for (const auto &c : d->cards) {
         auto it = rects.find(c.id);

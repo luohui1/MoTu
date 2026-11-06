@@ -172,6 +172,7 @@ private:
     std::vector<std::pair<float, float>> ports_;  // 选中卡片的连接点（内容坐标，持 vpMu_）
     std::vector<float> portsR_;                    // 每个点的判定半径（内容坐标）
     bool hasHandle_ = false;                      // 选中卡片的移动把手（内容坐标，持 vpMu_）
+    bool animating_ = false;                      // 引擎状态 animating（整理动画中）：工作线程画完接着排下一帧（持 engine_->mu）
     bool darkInk_ = false;                        // 引擎是深色主题：书写中的墨色也按 motu::inkForTheme 翻亮（持 vpMu_）
     float handleX_ = 0, handleY_ = 0;
     /** 落在连接点 / 移动把手上：笔不出墨、手指不平移，交给引擎 */

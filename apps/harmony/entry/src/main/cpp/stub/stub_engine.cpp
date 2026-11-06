@@ -2157,6 +2157,9 @@ int32_t motu_engine_render_rgba(MotuEngine *e, uint32_t width, uint32_t height, 
     using Layer = motu::CardCanvas::Layer;
     if (isMap) {
         e->canvas.relayout();
+        // 07 M4 整理动画：按时间把动画中的卡片挪到当前显示位置（文档里是终点）
+        e->canvas.animate(std::chrono::duration<double, std::milli>(
+                              std::chrono::steady_clock::now().time_since_epoch()).count());
     }
     const size_t n = static_cast<size_t>(width) * height * 4;
     if (isMap && e->canvas.layeredDrag()) {

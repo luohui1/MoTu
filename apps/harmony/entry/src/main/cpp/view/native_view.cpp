@@ -312,6 +312,9 @@ void NativeView::workerLoop()
             }
             if (render) {
                 renderContentLocked(seq);
+                if (animating_) {
+                    enqueue({}, true, 0);  // 07 M4：整理动画还在走，接着出下一帧（220 ms 内）
+                }
             }
             // 低清底图：排队的活都做完了才画（不耽误手势后的清晰重画）
             bool idle = false;
@@ -425,6 +428,7 @@ void NativeView::readStateLocked()
     handleX_ = hx;
     handleY_ = hy;
     darkInk_ = st.boolean("dark", false);
+    animating_ = st.boolean("animating", false);
     std::copy(mini, mini + 4, miniRect_);
 }
 

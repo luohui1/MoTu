@@ -245,8 +245,20 @@ public:
     std::string addCard(float cx, float cy, const std::string &title, const std::string &color);
     std::string addLink(const std::string &from, const std::string &to, const std::string &kind);
     void tidy(const std::vector<std::string> &ids);
-    /** 07 M4：加下游 / 同级 / ＋ 后把新卡片所在的这棵树按向右逻辑图排好（跳过 pinned，组根不动） */
+    /** 07 M4：加下游 / 同级 / ＋ 后把新卡片所在的这棵树按向右逻辑图排好（跳过 pinned，组根不动），220 ms 缓出动画 */
     void autoTidy(const std::string &id);
+    /**
+     * 整理动画：文档里存的是终点，显示位置 = 终点 + 偏移 × 剩余比例（(1 − t)³，220 ms）。
+     * 画之前调 animate：把动画中的卡片矩形挪到当前显示位置；返回 false = 动画已结束（偏移清空）。
+     * 状态 JSON 先 relayout，报的仍是终点（外壳覆盖层、命中缓存不跟着晃）。
+     */
+    bool animate(double nowMs);
+    bool animating(double nowMs) const { return animRemain(nowMs) > 0; }
+    std::map<std::string, std::pair<float, float>> anim_;
+    double animStart_ = 0;
+    /** 整理动画开关（set_anim；关掉 = 直接跳到终点，给“减弱动态效果”和像素测试用） */
+    bool animOn = true;
+    float animRemain(double nowMs) const;
     /** 换上一级：id 挂到 parent 下面（去掉原来进来的层级线），再把 parent 整棵子树整理一遍 */
     bool reparent(const std::string &id, const std::string &parent);
     /** 正在拖的卡片停在哪张卡片上（松手就挂到它下面），没有为空 */

@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "common/mini_json.h"
@@ -228,6 +229,7 @@ int main(int argc, char **argv)
     MotuEngine *e = motu_engine_new(assets.empty() ? nullptr : assets.c_str());
     expect(e != nullptr, "motu_engine_new");
     expect(motu_engine_new_map_note(e, "民事法律行为") == 0, "new_map_note");
+    apply(e, R"({"cmd":"set_anim","on":false})");  // 后面有加完就按位置取像素的用例：整理动画直接跳到终点
     motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
     std::string r = apply(e, R"({"cmd":"add_child","parent":"$root","title":"意思表示"})");
     expect(r.find("\"node\"") != std::string::npos, "add_child 返回新卡片 id");
@@ -1397,6 +1399,14 @@ cd"}]})");
                 kid[k] = nodeByTitle(et, "子" + std::to_string(k));
             }
             const NodeInfo r1 = nodeByTitle(et, "排版根");
+            // 220 ms 缓出动画：刚加完状态里 animating，画过、过了 260 ms 再画一帧就结束（状态报的始终是终点）
+            {
+                const bool animOn = state(et).find("\"animating\":true") != std::string::npos;
+                std::this_thread::sleep_for(std::chrono::milliseconds(260));
+                motu_engine_render_rgba(et, W, H, scale, frame.data(), frame.size());
+                const bool animOff = state(et).find("\"animating\":true") == std::string::npos;
+                expect(animOn && animOff, "整理动画：加完 animating，260 ms 后结束");
+            }
             bool sameX = true, evenGap = true;
             const float gap0 = kid[2].y - (kid[1].y + kid[1].h);
             for (int k = 2; k <= 5; ++k) {
@@ -1499,6 +1509,7 @@ cd"}]})");
 #endif
             MotuEngine *ey = motu_engine_new(assets.c_str());
             motu_engine_open_map_note(ey, sn.c_str());
+            ::apply(ey, R"({"cmd":"set_anim","on":false})");
             const char *shapes[] = {"", "rect", "pill", "ellipse", "underline", "none"};
             for (int i = 0; i < 6; ++i) {
                 ::apply(ey, R"({"cmd":"add_child","parent":"$root","title":"形)" + std::to_string(i) + R"("})");
