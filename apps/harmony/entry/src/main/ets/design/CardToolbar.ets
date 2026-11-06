@@ -318,6 +318,9 @@ export struct NoteToolbar {
   /** 容器改名 / 连线标签 */
   onEdit: () => void = () => {
   };
+  /** 插入 → 图片：选中的卡片放一张图（文档/06 D1） */
+  onInsertImage: () => void = () => {
+  };
   onFit: () => void = () => {
   };
   onExport: () => void = () => {
@@ -553,8 +556,9 @@ export struct NoteToolbar {
         icon: $r('sys.symbol.square_root'), label: '公式', active: this.inking && this.inkMode === 1,
         onTap: () => this.onInk(1)
       })
+      BarBtn({ icon: $r('sys.symbol.picture'), label: '图片', onTap: () => this.onInsertImage() })
     } else {
-      this.hint('选中一张卡片后，可以加下游 / 同级、连线、手写和公式')
+      this.hint('选中一张卡片后，可以加下游 / 同级、连线、手写、公式和图片')
     }
   }
 

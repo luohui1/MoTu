@@ -27,6 +27,12 @@ import { EngineSink } from './EngineSink';
 import { EngineCommands, MOD_ALT, MOD_CTRL, MOD_META, MOD_SHIFT } from './EngineCommands';
 import { hasModifier } from '../layout/Shortcuts';
 import { DropHandler, DropItem, DropKind } from '../system/DropHandler';
+import { ImportedImage, RichImages } from './RichImages';
+import { RichFiles } from './RichDoc';
+
+/** 卡片图片：默认显示宽（逻辑像素）、交给引擎的像素长边 */
+const CARD_IMG_W: number = 240;
+const CARD_IMG_EDGE: number = 1024;
 
 let viewSeq: number = 0;
 
@@ -206,6 +212,8 @@ export struct EngineView {
   private formulaTarget: string = 'card';
   /** 已在渲染 / 已交给引擎的公式图 key（images_needed 去重） */
   private imagesSent: Set<string> = new Set<string>();
+  /** 全屏看大图（空 = 关） */
+  @State private viewUri: string = '';
   private selKey: string = '';
   /** 选中的最新位置（不放进 @State，免得拖动时每帧刷新工具栏） */
   private selRect: number[] = [];
@@ -336,6 +344,12 @@ export struct EngineView {
    */
   private beginEditPart(nodeId: string, part: string, index: number = -1, math: number = -1): void {
     const onSel: boolean = this.sel.kind === 'card' && this.sel.id === nodeId;
+    if (part === 'image' && onSel && (this.sel.image ?? '').length > 0) {
+      // 点卡片里的图片：全屏看大图
+      this.closeInk();
+      this.viewUri = RichFiles.uriOf(`${this.imagesDir()}/${this.sel.image}`);
+      return;
+    }
     if (part === 'formula' && onSel && (this.sel.formula ?? '').length > 0) {
       this.closeInk();
       this.openFormula();
@@ -633,7 +647,15 @@ export struct EngineView {
   }
 
   private async supplyImage(need: NeededImage): Promise<void> {
-    const r: FormulaImage = await FormulaService.render(need.tex);
+    if (need.file !== undefined && need.file.length > 0) {
+      // 卡片图片：读笔记目录 images/ 里的文件
+      const px: FormulaPixels | undefined = await RichImages.pixels(`${this.imagesDir()}/${need.file}`, CARD_IMG_EDGE);
+      if (px !== undefined && this.handle !== 0) {
+        nativeEngine.setImage(this.handle, need.key, px.buf, px.w, px.h);
+      }
+      return;
+    }
+    const r: FormulaImage = await FormulaService.render(need.tex ?? '');
     if (!r.ok || r.key !== need.key || this.handle === 0) {
       return;
     }
@@ -641,6 +663,74 @@ export struct EngineView {
     if (px !== undefined && this.handle !== 0) {
       nativeEngine.setImage(this.handle, r.key, px.buf, px.w, px.h);
     }
+  }
+
+  // ---------------- 卡片图片（文档/06 D1） ----------------
+
+  /** 笔记目录 images/（与富文本同一处） */
+  private imagesDir(): string {
+    const base: string = this.actions === undefined ? '' : this.actions.notePath(this.noteId);
+    const slash: number = base.lastIndexOf('/');
+    return slash > 0 ? `${base.substring(0, slash)}/images` : '';
+  }
+
+  /** 选中的卡片放一张图（第一张）：入库 → 解码交给引擎 → 卡片记下文件名与显示尺寸 */
+  private async insertCardImage(uris: string[]): Promise<void> {
+    if (uris.length === 0) {
+      return;
+    }
+    if (this.sel.kind !== 'card' || this.handle === 0) {
+      this.actions?.showToast('先选中一张卡片，再放图片');
+      return;
+    }
+    const node: string = this.sel.id;
+    const dir: string = this.imagesDir();
+    if (dir.length === 0) {
+      return;
+    }
+    const imp: ImportedImage | undefined = await RichImages.importImage(uris[0], dir);
+    if (imp === undefined) {
+      this.actions?.showToast('图片读取失败');
+      return;
+    }
+    const px: FormulaPixels | undefined = await RichImages.pixels(`${dir}/${imp.name}`, CARD_IMG_EDGE);
+    if (px === undefined || this.handle === 0) {
+      return;
+    }
+    const key: string = `img:${imp.name}`;
+    nativeEngine.setImage(this.handle, key, px.buf, px.w, px.h);
+    this.imagesSent.add(key);
+    const ui: UIContext = this.getUIContext();
+    const w: number = Math.min(CARD_IMG_W, ui.px2vp(imp.w));
+    this.send(EngineCommands.setCardImage(node, imp.name, w, w * imp.h / Math.max(1, imp.w)));
+  }
+
+  @Builder
+  imageViewer() {
+    Stack({ alignContent: Alignment.TopEnd }) {
+      // 看大图：系统图像分析（长按选字、抠主体）
+      Image(this.viewUri)
+        .width('100%')
+        .height('100%')
+        .objectFit(ImageFit.Contain)
+        .enableAnalyzer(true)
+      Button({ type: ButtonType.Circle }) {
+        SymbolGlyph($r('sys.symbol.xmark'))
+          .fontSize(20)
+          .fontColor([Color.White])
+      }
+      .width(44)
+      .height(44)
+      .margin({ top: this.model.safeTop + 12, right: 16 })
+      .backgroundColor('#66000000')
+      .accessibilityText('关闭')
+      .onClick(() => {
+        this.viewUri = '';
+      })
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(Color.Black)
   }
 
   // ---------------- 连线（工具栏按钮） ----------------
@@ -1400,6 +1490,9 @@ export struct EngineView {
       },
       onSelect: () => this.chooseSelect(),
       onPen: () => this.choosePen(),
+      onInsertImage: () => {
+        RichImages.pickPhotos(1).then((uris: string[]) => this.insertCardImage(uris));
+      },
       onUndo: () => {
         this.closeInk();
         this.actions?.undo();
@@ -1459,17 +1552,19 @@ export struct EngineView {
   private onDropData(event: DragEvent): void {
     const items: DropItem[] = DropHandler.read(event);
     let added: number = 0;
-    let images: number = 0;
+    const images: string[] = [];
     for (const it of items) {
       if (it.kind === DropKind.Text && it.text.trim().length > 0) {
         nativeEngine.applyCommand(this.handle, EngineCommands.addChild('$selection', DropHandler.titleOf(it.text)));
         added++;
-      } else if (it.kind === DropKind.Image) {
-        images++;
+      } else if (it.kind === DropKind.Image && it.uri.length > 0) {
+        images.push(it.uri);
       }
     }
-    if (images > 0) {
-      this.actions?.showToast('拖入图片：下一版接入（图片节点）');
+    if (images.length > 0) {
+      // 拖入图片：放进选中的卡片（文档/06 D1）
+      this.insertCardImage(images);
+      added++;
     }
     event.setResult(added > 0 ? DragResult.DRAG_SUCCESSFUL : DragResult.DRAG_FAILED);
   }
@@ -1607,6 +1702,12 @@ export struct EngineView {
       title: { title: '公式' },
       onDisappear: () => {
         this.formulaSheet = false;
+      }
+    })
+    .bindContentCover(this.viewUri.length > 0, this.imageViewer(), {
+      modalTransition: ModalTransition.DEFAULT,
+      onDisappear: () => {
+        this.viewUri = '';
       }
     })
   }

@@ -57,6 +57,8 @@ export class SelInfo {
   frame_title: string = '';
   /** 卡片公式 LaTeX（空 = 没有） */
   formula: string = '';
+  /** 卡片图片：笔记目录 images/ 里的文件名（空 = 没有） */
+  image?: string;
   /** 卡片标题字号（默认 15） */
   font_size: number = 15;
   /** 卡片正文（富文本段；纯文字正文为一段） */
@@ -70,7 +72,10 @@ export class SelInfo {
 /** 还没拿到图的公式：外壳渲染后 setImage */
 export class NeededImage {
   key: string = '';
-  tex: string = '';
+  /** 公式：LaTeX（外壳渲染） */
+  tex?: string;
+  /** 图片：笔记目录 images/ 里的文件名（外壳读文件解码） */
+  file?: string;
 }
 
 /** edit_req / toast：rev 变了才处理 */

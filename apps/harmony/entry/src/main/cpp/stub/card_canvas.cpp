@@ -525,6 +525,15 @@ static float formulaScale(const Card &c, float w)
     return c.fw > avail && c.fw > 0 ? avail / c.fw : 1.0f;
 }
 
+/** 图片在宽 w 的卡片里的缩放（放得下 = 1） */
+static float imageScale(const Card &c, float w)
+{
+    const float avail = w - kBar - kPadL - kPadR;
+    return c.iw > avail && c.iw > 0 ? avail / c.iw : 1.0f;
+}
+
+static bool hasImageBlock(const Card &c) { return !c.image.empty() && c.iw > 0 && c.ih > 0; }
+
 CardCanvas::CardParts CardCanvas::parts(const Card &c) const
 {
     CardParts p;
@@ -538,11 +547,17 @@ CardCanvas::CardParts CardCanvas::parts(const Card &c) const
         p.bodyB = y + bl->second.h + kBodyGap;
         y = p.bodyB;
     }
+    auto r = rects.find(c.id);
     if (!c.formula.empty() && c.fw > 0 && c.fh > 0) {
-        auto r = rects.find(c.id);
         const float k = r != rects.end() ? formulaScale(c, r->second.w) : 1.0f;
         p.formY = y + (n > 0 ? kFormulaGap : 0);
         p.formB = p.formY + c.fh * k;
+        y = p.formB;
+    }
+    if (c.density == 1 && hasImageBlock(c)) {
+        const float k = r != rects.end() ? imageScale(c, r->second.w) : 1.0f;
+        p.imgY = y + (y > kPadY ? kFormulaGap : 0);
+        p.imgB = p.imgY + c.ih * k;
     }
     return p;
 }
@@ -558,6 +573,9 @@ std::string CardCanvas::partAt(const std::string &id, float cx, float cy) const
     const CardParts p = parts(*c);
     const float ly = cy - r->second.y;
     // 块与块之间的空隙按中线分给上下两块
+    if (p.imgB > p.imgY && ly >= p.imgY - kFormulaGap / 2) {
+        return "image";
+    }
     if (p.formB > p.formY && ly >= p.formY - kFormulaGap / 2) {
         return "formula";
     }
@@ -731,12 +749,17 @@ void CardCanvas::relayout()
             // 公式按原大小放得下就加宽卡片（最宽 kMaxResizeW），再宽就缩小公式
             w = std::max(w, std::min(kMaxResizeW, c.fw + kBar + kPadL + kPadR + 2));
         }
+        const bool hasImage = c.density == 1 && hasImageBlock(c);
+        if (hasImage && c.w <= 0) {
+            // 图片同公式：放得下就加宽卡片，再宽就等比缩小
+            w = std::max(w, std::min(kMaxResizeW, c.iw + pads + 2));
+        }
         RichLayout body;
         if (hasBody) {
             body = layoutBody(c, w - pads);
         }
-        // 没写标题、只有公式或正文时不占标题行（手写编辑把标题并进正文 / 删空标题后，第一行就是正文，不留空白行）
-        std::vector<std::string> ls = ((hasFormula || hasBody) && c.title.empty())
+        // 没写标题、只有公式 / 正文 / 图片时不占标题行（手写编辑把标题并进正文 / 删空标题后，第一行就是正文，不留空白行）
+        std::vector<std::string> ls = ((hasFormula || hasBody || hasImage) && c.title.empty())
                                           ? std::vector<std::string>()
                                           : wrap(c.title, font, w - kBar - kPadL - kPadR);
         float h = kPadY * 2 + static_cast<float>(ls.size()) * lineHOf(c);
@@ -746,6 +769,10 @@ void CardCanvas::relayout()
         }
         if (hasFormula) {
             h += formulaScale(c, w) * c.fh + (ls.empty() ? 0 : kFormulaGap);
+        }
+        if (hasImage) {
+            const bool above = !ls.empty() || (hasBody && body.h > 0) || hasFormula;
+            h += imageScale(c, w) * c.ih + (above ? kFormulaGap : 0);
         }
         h = std::max(kMinH, h);
         autoH[c.id] = h;
@@ -2128,6 +2155,15 @@ std::string CardCanvas::command(const Json &j, const CView &v, bool &changed)
                 c->fw = c->formula.empty() ? 0 : static_cast<float>(j.num("formula_w"));
                 c->fh = c->formula.empty() ? 0 : static_cast<float>(j.num("formula_h"));
             }
+            if (j.get("image") != nullptr) {
+                // 图片：笔记目录 images/ 里的文件名 + 显示尺寸（外壳解码后按 img:<文件名> 交像素）；空串 = 去掉图片
+                c->image = j.str("image");
+                c->iw = c->image.empty() ? 0 : static_cast<float>(j.num("image_w"));
+                c->ih = c->image.empty() ? 0 : static_cast<float>(j.num("image_h"));
+                if (!c->image.empty() && c->density == 0) {
+                    c->density = 1;  // 胶囊卡片放了图片：展开成卡片，免得看不见
+                }
+            }
             if (j.get("font_size") != nullptr) {
                 const float fs = static_cast<float>(j.num("font_size"));
                 c->font = fs > 0 && std::fabs(fs - kFont) > 0.01f ? std::max(10.0f, std::min(48.0f, fs)) : 0;  // 15 / 0 = 默认
@@ -2712,6 +2748,25 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
                          S(kBodyFont), t.subText, false);
             }
         }
+        // 图片（外壳解码后交来；还没到时画浅色占位框）；胶囊卡片不显示图片，右上角挂一个“图”角标
+        if (hasImageBlock(c)) {
+            if (c.density == 1) {
+                const CardParts cp = parts(c);
+                const float k = imageScale(c, b.w);
+                auto img = images.find(c.imageKey());
+                const float iw = S(c.iw * k), ih = S(c.ih * k);
+                if (img != images.end()) {
+                    r.drawImage(img->second.px.data(), img->second.w, img->second.h, tx, y + S(cp.imgY), iw, ih);
+                } else {
+                    r.fillRoundRect(tx, y + S(cp.imgY), iw, ih, S(6), motu::withAlpha(t.subText, 0.12f));
+                    drawText("图片", tx + iw / 2 - S(13), y + S(cp.imgY) + ih / 2, S(kBodyFont), t.subText, false);
+                }
+            } else {
+                const float bw = S(26), bh = S(16);
+                r.fillRoundRect(x + w - bw - S(6), y - bh / 2, bw, bh, S(8), cc);
+                drawText("图", x + w - bw - S(6) + S(7), y, S(11), t.cardFill, false);
+            }
+        }
         // 折叠钮（左侧色条外）+ 折叠后的下游数字角标
         if (!treeChildren(c.id).empty()) {
             const float bx = x - S(11), by = y + h / 2;
@@ -2833,6 +2888,11 @@ std::string CardCanvas::toJson() const
         if (!c.rich.empty()) {
             f += ",\"rich\":" + runsJson(c.rich);
         }
+        if (!c.image.empty()) {
+            char ib[96];
+            std::snprintf(ib, sizeof(ib), ",\"iw\":%.1f,\"ih\":%.1f", c.iw, c.ih);
+            f += ",\"image\":" + quote(c.image) + ib;
+        }
         if (!c.tcolor.empty()) {
             f += ",\"tcolor\":" + quote(c.tcolor);
         }
@@ -2885,6 +2945,9 @@ void CardCanvas::fromJson(const Json &j)
             c.fw = static_cast<float>(cj.num("fw"));
             c.fh = static_cast<float>(cj.num("fh"));
             c.rich = runsFromJson(cj.get("rich"));
+            c.image = cj.str("image");
+            c.iw = static_cast<float>(cj.num("iw"));
+            c.ih = static_cast<float>(cj.num("ih"));
             c.tcolor = cj.str("tcolor");
             c.tfamily = cj.str("tfont");
             c.tbold = cj.boolean("tbold");
@@ -3012,7 +3075,8 @@ std::string CardCanvas::stateJson(const CView &v) const
             extra = ",\"id\":" + quote(c->id) + ",\"color\":" + quote(c->color) + ",\"density\":" +
                     quote(c->density == 0 ? "capsule" : "card") + ",\"collapsed\":" + (c->collapsed ? "true" : "false") +
                     ",\"has_children\":" + (treeChildren(c->id).empty() ? "false" : "true") + ",\"body\":" + quote(c->body) +
-                    ",\"formula\":" + quote(c->formula) + ",\"font_size\":" + std::to_string(static_cast<int>(fontOf(*c))) +
+                    ",\"formula\":" + quote(c->formula) + ",\"image\":" + quote(c->image) +
+                    ",\"font_size\":" + std::to_string(static_cast<int>(fontOf(*c))) +
                     ",\"rich\":" + runsJson(bodyRuns(*c)) + ",\"title_color\":" + quote(c->tcolor) +
                     ",\"title_font\":" + quote(c->tfamily) + ",\"title_bold\":" + (c->tbold ? "true" : "false");
         }
@@ -3097,6 +3161,14 @@ std::string CardCanvas::stateJson(const CView &v) const
                 ask(r.key, r.s);
             }
         }
+    }
+    // 图片：带 file（笔记目录 images/ 里的文件名），外壳去读文件解码
+    for (const auto &c : d->cards) {
+        const std::string key = c.imageKey();
+        if (key.empty() || images.count(key) != 0 || !asked.insert(key).second) {
+            continue;
+        }
+        o += std::string(asked.size() > 1 ? "," : "") + "{\"key\":" + quote(key) + ",\"file\":" + quote(c.image) + "}";
     }
     o += "]";
     o += ",\"edit_req\":{\"id\":" + quote(editCard) + ",\"part\":" + quote(editPart) + ",\"index\":" +

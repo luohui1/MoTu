@@ -948,17 +948,30 @@ cd"}]})");
     std::printf("4b. 存盘 / 读回 / 旧版节点树转换\n");
     {
         const std::string note = outDir + "/cards_note";
+        // 上一次运行留下的存盘文件会被读进来（卡片数就不对了），先删掉
+#ifdef _WIN32
+        std::error_code rmErr;
+        std::filesystem::remove(std::filesystem::u8path(note + ".stub.json"), rmErr);
+#else
+        std::remove((note + ".stub.json").c_str());
+#endif
         MotuEngine *e2 = motu_engine_new(assets.empty() ? nullptr : assets.c_str());
         motu_engine_open_map_note(e2, note.c_str());
         apply(e2, R"({"cmd":"add_child","parent":"$root","title":"甲"})");
         apply(e2, R"({"cmd":"add_child","parent":"$root","title":"乙"})");
         apply(e2, R"({"cmd":"set_card","node":"$selection","title_color":"#E5484D","rich":[{"t":"text","s":"混排 "},)"
                   R"({"t":"math","tex":"a^2","key":"fk_save","w":20,"h":16},{"t":"text","s":"后","size":18}]})");
+        // 卡片图片（文档/06 D1）：引擎按 img:<文件名> 要像素，images_needed 带文件名
+        apply(e2, R"({"cmd":"set_card","node":"$selection","image":"pic.png","image_w":200,"image_h":120})");
+        expect(state(e2).find("\"key\":\"img:pic.png\",\"file\":\"pic.png\"") != std::string::npos,
+               "卡片放图片：images_needed 要文件");
+        expect(state(e2).find("\"image\":\"pic.png\"") != std::string::npos, "选中信息里有图片文件名");
         motu_engine_free(e2);
         MotuEngine *e3 = motu_engine_new(assets.empty() ? nullptr : assets.c_str());
         motu_engine_open_map_note(e3, note.c_str());
         expect(stateNum(e3, "card_count") == 3 && stateNum(e3, "link_count") == 2, "存盘后读回：3 张卡片 2 条线");
         expect(state(e3).find("\"key\":\"fk_save\",\"tex\":\"a^2\"") != std::string::npos, "读回后正文行内公式要图");
+        expect(state(e3).find("\"file\":\"pic.png\"") != std::string::npos, "读回后卡片图片还在");
         motu_engine_free(e3);
         const std::string legacy = outDir + "/legacy_note";
 #ifdef _WIN32

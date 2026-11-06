@@ -17,6 +17,7 @@ import { image } from '@kit.ImageKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { Log } from '../common/Log';
+import { FormulaPixels } from './FormulaService';
 
 const MAX_EDGE: number = 2048;
 
@@ -55,6 +56,39 @@ export class RichImages {
     } catch (e) {
       Log.w(`拍照失败 ${(e as BusinessError).code} ${(e as BusinessError).message}`);
       return [];
+    }
+  }
+
+  /** 读图片文件，解码成交给引擎的预乘 BGRA / RGBA 像素（长边 ≤ maxEdge）；失败返回 undefined */
+  static async pixels(path: string, maxEdge: number): Promise<FormulaPixels | undefined> {
+    let src: image.ImageSource | undefined = undefined;
+    let pm: image.PixelMap | undefined = undefined;
+    try {
+      src = image.createImageSource(path);
+      const info: image.ImageInfo = await src.getImageInfo();
+      const k: number = Math.min(1, maxEdge / Math.max(1, Math.max(info.size.width, info.size.height)));
+      const w: number = Math.max(1, Math.round(info.size.width * k));
+      const h: number = Math.max(1, Math.round(info.size.height * k));
+      pm = await src.createPixelMap({ desiredSize: { width: w, height: h }, desiredPixelFormat: image.PixelMapFormat.RGBA_8888 });
+      const pinfo: image.ImageInfo = pm.getImageInfoSync();
+      const buf: ArrayBuffer = new ArrayBuffer(pm.getPixelBytesNumber());
+      await pm.readPixelsToBuffer(buf);
+      if (pinfo.alphaType === image.AlphaType.UNPREMUL) {
+        const px: Uint8Array = new Uint8Array(buf);
+        for (let i = 0; i < px.length; i += 4) {
+          const a: number = px[i + 3] / 255;
+          px[i] = Math.round(px[i] * a);
+          px[i + 1] = Math.round(px[i + 1] * a);
+          px[i + 2] = Math.round(px[i + 2] * a);
+        }
+      }
+      return new FormulaPixels(buf, pinfo.size.width, pinfo.size.height);
+    } catch (e) {
+      Log.w(`图片解码失败 ${path} ${JSON.stringify(e)}`);
+      return undefined;
+    } finally {
+      pm?.release();
+      src?.release();
     }
   }
 

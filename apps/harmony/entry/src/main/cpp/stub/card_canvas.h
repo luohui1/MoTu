@@ -38,6 +38,11 @@ struct Card {
     std::string formula;    // LaTeX，空 = 没有
     std::string fkey;       // 图的键
     float fw = 0, fh = 0;   // 显示尺寸（逻辑像素）
+    // 图片（文档/06 D1：拖入 / 插入的图片成卡片内容块）：笔记目录 images/ 里的文件名；
+    // 像素由外壳解码后按 imageKey() 交给引擎（images_needed 里带 file 让外壳去读）
+    std::string image;      // 文件名，空 = 没有
+    float iw = 0, ih = 0;   // 显示尺寸（逻辑像素，卡片宽放不下时等比缩小）
+    std::string imageKey() const { return image.empty() ? std::string() : "img:" + image; }
 };
 
 /** 外壳渲染好的图（预乘 BGRA），不进撤销快照、不存盘（打开笔记后外壳按 images_needed 重新交来） */
@@ -177,9 +182,10 @@ public:
         float titleB = 0;               // 标题行底（不含下内边距）
         float bodyY = 0, bodyB = 0;     // 正文
         float formY = 0, formB = 0;     // 公式图
+        float imgY = 0, imgB = 0;       // 图片
     };
     CardParts parts(const Card &c) const;
-    /** (cx, cy) 落在卡片的哪一块：title / body / formula */
+    /** (cx, cy) 落在卡片的哪一块：title / body / formula / image */
     std::string partAt(const std::string &id, float cx, float cy) const;
     /** 四角改大小把手的判定半径（内容坐标） */
     static float cornerThr(const CRect &r, float zoom);

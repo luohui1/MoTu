@@ -196,6 +196,10 @@ class SetCardCmd {
   formula_key?: string;
   formula_w?: number;
   formula_h?: number;
+  /** 图片：笔记目录 images/ 里的文件名（空串 = 去掉图片）、显示尺寸（逻辑像素） */
+  image?: string;
+  image_w?: number;
+  image_h?: number;
   /** 标题字号（逻辑像素，15 = 默认） */
   font_size?: number;
   /** 正文富文本（文字样式段 + 行内公式）；引擎同时更新纯文字 body */
@@ -505,6 +509,16 @@ export class EngineCommands {
     c.formula_key = key;
     c.formula_w = Math.round(w * 100) / 100;
     c.formula_h = Math.round(h * 100) / 100;
+    return JSON.stringify(c);
+  }
+
+  /** 卡片图片（文档/06 D1）：像素先用 setImage('img:<文件名>') 交给引擎（不交也行，引擎会在 images_needed 里要）；file 空串 = 去掉 */
+  static setCardImage(node: string, file: string, w: number, h: number): string {
+    const c: SetCardCmd = new SetCardCmd();
+    c.node = node;
+    c.image = file;
+    c.image_w = Math.round(w * 10) / 10;
+    c.image_h = Math.round(h * 10) / 10;
     return JSON.stringify(c);
   }
 
