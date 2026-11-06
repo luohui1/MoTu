@@ -116,7 +116,7 @@ const SCHEMA: string[] = [
 ];
 
 const NOTE_COLUMNS: string[] = ['id', 'notebook_id', 'folder_id', 'type', 'title', 'summary', 'starred', 'pinned',
-  'docs', 'created_at', 'updated_at', 'deleted_at'];
+  'docs', 'created_at', 'updated_at', 'deleted_at', 'paper'];
 
 function kindOf(type: string): NoteKind {
   switch (type) {
@@ -204,6 +204,7 @@ export class NoteStore {
       for (const sql of SCHEMA) {
         this.db.executeSync(sql);
       }
+      this.ensureColumn('note', 'paper', "TEXT NOT NULL DEFAULT ''");
       if (!this.exists('notebook', DEFAULT_NOTEBOOK, false)) {
         const now: number = Date.now();
         const v: relationalStore.ValuesBucket = {
@@ -222,6 +223,26 @@ export class NoteStore {
       this.db.executeSync('DELETE FROM folder WHERE deleted_at > 0 AND deleted_at < ?', [cut]);
     } catch (e) {
       fail('建表 / 迁移', e as Object);
+    }
+  }
+
+  /** 旧库补列（SQLite 没有 ADD COLUMN IF NOT EXISTS，先查 PRAGMA table_info） */
+  private ensureColumn(table: string, column: string, decl: string): void {
+    try {
+      const rs: relationalStore.ResultSet = this.db.querySqlSync(`PRAGMA table_info(${table})`);
+      let has: boolean = false;
+      while (rs.goToNextRow()) {
+        if (rs.getString(rs.getColumnIndex('name')) === column) {
+          has = true;
+        }
+      }
+      rs.close();
+      if (!has) {
+        this.db.executeSync(`ALTER TABLE ${table} ADD COLUMN ${column} ${decl}`);
+        Log.i(`笔记数据库：${table} 补列 ${column}`);
+      }
+    } catch (e) {
+      fail(`补列 ${table}.${column}`, e as Object);
     }
   }
 
@@ -449,6 +470,7 @@ export class NoteStore {
       m.created = rs.getLong(rs.getColumnIndex('created_at'));
       m.updated = rs.getLong(rs.getColumnIndex('updated_at'));
       m.deletedAt = rs.getLong(rs.getColumnIndex('deleted_at'));
+      m.paper = rs.getString(rs.getColumnIndex('paper'));
     } catch (e) {
       fail('读笔记行', e as Object);
     }
@@ -475,20 +497,26 @@ export class NoteStore {
 
   insertNote(m: NoteMeta): void {
     this.exec(`INSERT OR REPLACE INTO note (id, notebook_id, folder_id, type, title, summary, starred, pinned, docs,
-      created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      created_at, updated_at, deleted_at, paper) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [m.id, m.notebookId.length > 0 ? m.notebookId : DEFAULT_NOTEBOOK, m.folderId, m.kind.toString(), m.title,
-        m.summary, m.starred ? 1 : 0, m.pinned ? 1 : 0, JSON.stringify(m.docs), m.created, m.updated, m.deletedAt]);
+        m.summary, m.starred ? 1 : 0, m.pinned ? 1 : 0, JSON.stringify(m.docs), m.created, m.updated, m.deletedAt,
+        m.paper]);
   }
 
-  /** 改元数据（标题、位置、收藏、置顶、文档）；touch = 同时更新修改时间 */
+  /** 改元数据（标题、位置、收藏、置顶、文档、纸张）；touch = 同时更新修改时间 */
   updateNote(m: NoteMeta, touch: boolean): void {
     if (touch) {
       m.updated = Date.now();
     }
     this.exec(`UPDATE note SET notebook_id = ?, folder_id = ?, title = ?, summary = ?, starred = ?, pinned = ?, docs = ?,
-      updated_at = ?, deleted_at = ? WHERE id = ?`,
+      updated_at = ?, deleted_at = ?, paper = ? WHERE id = ?`,
       [m.notebookId.length > 0 ? m.notebookId : DEFAULT_NOTEBOOK, m.folderId, m.title, m.summary, m.starred ? 1 : 0,
-        m.pinned ? 1 : 0, JSON.stringify(m.docs), m.updated, m.deletedAt, m.id]);
+        m.pinned ? 1 : 0, JSON.stringify(m.docs), m.updated, m.deletedAt, m.paper, m.id]);
+  }
+
+  /** 手写笔记换纸张（pen-strokes 手写页“页面设置”调） */
+  setNotePaper(id: string, paper: string): void {
+    this.exec('UPDATE note SET paper = ? WHERE id = ?', [paper, id]);
   }
 
   touch(id: string): void {

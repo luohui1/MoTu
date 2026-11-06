@@ -134,7 +134,9 @@ export interface AppActions {
   setPenDoubleTap(mode: string): void;
   setStylusOnly(on: boolean): void;
   setAppearance(mode: string): void;
-  /** 模板中心；"使用"笔记模板 = 新建富文本笔记（标题取模板名） */
+  /** 模板中心；"手写纸张 → 使用" = 新建手写笔记并把纸张 id 存进 NoteMeta.paper */
   openTemplates(): void;
-  useNoteTemplate(templateId: string, name: string): void;
+  newInkWithPaper(paperId: string): void;
+  /** 改某篇手写笔记的纸张（pen-strokes 手写页“页面设置”调；空串 = 用全局纸张） */
+  setNotePaper(noteId: string, paperId: string): void;
 }
