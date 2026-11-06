@@ -116,6 +116,7 @@ struct MotuEngine {
     Stroke cur;
     std::vector<Pt> lasso;                 // 套索路径（内容坐标）
     std::vector<size_t> selStrokes;        // 套索选中的笔迹下标
+    bool lassoRect = false;                // 矩形套索（set_lasso mode:"rect"）：按下点与当前点围成的矩形
     bool minimap = true;
     std::vector<Pt> predicted;
     float lastX = 0, lastY = 0, downX = 0, downY = 0;
@@ -742,6 +743,138 @@ void lassoSelect(MotuEngine *e)
     }
 }
 
+bool selectionBounds(MotuEngine *e, float &x0, float &y0, float &x1, float &y1);
+std::string onKey(MotuEngine *e, const Json &j);
+
+/** 状态片段：套索选中笔迹的包围盒（视图逻辑坐标 [x0,y0,x1,y1]，外壳据此把套索菜单放在选区旁边）；没选中时为空串 */
+std::string selBoundsJson(MotuEngine *e)
+{
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    if (e->selStrokes.empty() || !selectionBounds(e, x0, y0, x1, y1)) {
+        return "";
+    }
+    char buf[120];
+    std::snprintf(buf, sizeof(buf), ",\"sel_bounds\":[%.1f,%.1f,%.1f,%.1f]", x0 * e->zoom + e->panX,
+                  y0 * e->zoom + e->panY, x1 * e->zoom + e->panX, y1 * e->zoom + e->panY);
+    return buf;
+}
+
+/**
+ * 套索选中后的操作（第二轮 A5，照华为笔记套索菜单）：每次一步撤销。
+ *   copy 复制一份（视图上错开 16，选中复制出来的）/ color 改色（color）/ width 粗细 × factor /
+ *   scale 以选区中心缩放 factor（点和笔宽一起）/ attach 收进离选区中心最近的卡片（之后跟着卡片移动、折叠）/ delete 删除
+ */
+std::string lassoOp(MotuEngine *e, const Json &j)
+{
+    if (e->selStrokes.empty()) {
+        return fail("没有选中的笔迹", -4);
+    }
+    const std::string op = j.str("op");
+    e->canvas.relayout();
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    if (!selectionBounds(e, x0, y0, x1, y1)) {
+        return fail("选中的笔迹不可见", -4);
+    }
+    const float cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    std::vector<Stroke> &ss = e->m.strokes;
+    if (op == "delete") {
+        Json k;
+        motu::parseJson(R"({"phase":"down","key":"Delete"})", k);
+        return onKey(e, k);
+    }
+    if (op == "copy") {
+        snapshot(e);
+        const float d = 16 / std::max(e->zoom, 0.01f);
+        std::vector<size_t> fresh;
+        for (size_t idx : e->selStrokes) {
+            if (idx >= ss.size()) {
+                continue;
+            }
+            Stroke c = ss[idx];
+            for (auto &q : c.pts) {
+                q.x += d;
+                q.y += d;
+            }
+            ss.push_back(c);
+            fresh.push_back(ss.size() - 1);
+        }
+        e->selStrokes = fresh;
+    } else if (op == "color") {
+        const std::string c = j.str("color");
+        if (c.empty()) {
+            return fail("缺少 color", -1);
+        }
+        snapshot(e);
+        for (size_t idx : e->selStrokes) {
+            if (idx < ss.size()) {
+                ss[idx].color = c;
+            }
+        }
+    } else if (op == "width") {
+        const float k = std::max(0.2f, std::min(5.0f, static_cast<float>(j.num("factor", 1))));
+        snapshot(e);
+        for (size_t idx : e->selStrokes) {
+            if (idx < ss.size()) {
+                ss[idx].width = std::max(0.3f, std::min(120.0f, ss[idx].width * k));
+            }
+        }
+    } else if (op == "scale") {
+        const float k = std::max(0.1f, std::min(10.0f, static_cast<float>(j.num("factor", 1))));
+        snapshot(e);
+        for (size_t idx : e->selStrokes) {
+            if (idx >= ss.size()) {
+                continue;
+            }
+            Stroke &st = ss[idx];
+            float ox = 0, oy = 0;
+            strokeOrigin(e, st, ox, oy);
+            for (auto &q : st.pts) {
+                q.x = cx + (q.x + ox - cx) * k - ox;
+                q.y = cy + (q.y + oy - cy) * k - oy;
+            }
+            st.width = std::max(0.3f, std::min(120.0f, st.width * k));
+        }
+    } else if (op == "attach") {
+        // 离选区中心最近的卡片（到卡片矩形的距离，中心落在卡片里为 0）
+        std::string best;
+        float bestD = 1e30f;
+        for (const auto &kv : e->canvas.rects) {
+            const auto &r = kv.second;
+            const float dx = std::max(0.0f, std::max(r.x - cx, cx - r.r()));
+            const float dy = std::max(0.0f, std::max(r.y - cy, cy - r.b()));
+            const float dd = dx * dx + dy * dy;
+            if (dd < bestD) {
+                bestD = dd;
+                best = kv.first;
+            }
+        }
+        if (best.empty()) {
+            return fail("附近没有卡片", -4);
+        }
+        const auto &r = e->canvas.rects[best];
+        snapshot(e);
+        for (size_t idx : e->selStrokes) {
+            if (idx >= ss.size()) {
+                continue;
+            }
+            Stroke &st = ss[idx];
+            float ox = 0, oy = 0;
+            strokeOrigin(e, st, ox, oy);
+            for (auto &q : st.pts) {
+                q.x += ox - r.x;
+                q.y += oy - r.y;
+            }
+            st.node = best;
+        }
+        changed(e);
+        return "{\"ok\":true,\"node\":" + jsonQuote(best) + "}";
+    } else {
+        return fail("unknown lasso op: " + op, -2);
+    }
+    changed(e);
+    return ok();
+}
+
 /** 选中笔迹的包围盒（内容坐标） */
 bool selectionBounds(MotuEngine *e, float &x0, float &y0, float &x1, float &y1)
 {
@@ -939,7 +1072,16 @@ std::string onPointer(MotuEngine *e, const Json &j)
             Pt p;
             p.x = cx;
             p.y = cy;
-            e->lasso.push_back(p);
+            if (e->lassoRect && !e->lasso.empty()) {
+                // 矩形套索：起点与当前点围成的矩形（四个角，顺时针）
+                const Pt a = e->lasso[0];
+                Pt b = a, d = a;
+                b.x = cx;
+                d.y = cy;
+                e->lasso = {a, b, p, d};
+            } else {
+                e->lasso.push_back(p);
+            }
         } else if (e->drag == MotuEngine::Drag::MoveSel) {
             const float dx = (x - e->lastX) / e->zoom, dy = (y - e->lastY) / e->zoom;
             for (size_t idx : e->selStrokes) {
@@ -1288,6 +1430,13 @@ std::string applyOne(MotuEngine *e, const Json &j)
     }
     if (cmd == "set_focus_mode" || cmd == "set_layout") {
         return ok();
+    }
+    if (cmd == "set_lasso") {
+        e->lassoRect = j.str("mode", e->lassoRect ? "rect" : "free") == "rect";
+        return ok();
+    }
+    if (cmd == "lasso_op") {
+        return lassoOp(e, j);
     }
     if (cmd == "delete_selection" && !e->selStrokes.empty()) {
         Json k;
@@ -1840,7 +1989,7 @@ char *motu_engine_get_state_json(MotuEngine *e)
                     ",\"writing\":" + (e->drag == MotuEngine::Drag::Ink ? "true" : "false") + ",\"viewport\":{\"pan_x\":" +
                     std::to_string(e->panX) + ",\"pan_y\":" + std::to_string(e->panY) + ",\"zoom\":" + std::to_string(e->zoom) +
                     "},\"stroke_count\":" + std::to_string(e->m.strokes.size()) +
-                    ",\"selected_strokes\":" + std::to_string(e->selStrokes.size()) +
+                    ",\"selected_strokes\":" + std::to_string(e->selStrokes.size()) + selBoundsJson(e) +
                     ",\"card_count\":" + std::to_string(e->m.doc.cards.size()) +
                     ",\"link_count\":" + std::to_string(e->m.doc.links.size()) +
                     ",\"frame_count\":" + std::to_string(e->m.doc.frames.size()) +

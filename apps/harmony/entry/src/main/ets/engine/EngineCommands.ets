@@ -98,6 +98,20 @@ class EraserCmd {
   hl_only: boolean = false;
 }
 
+/** 套索形状：free 自由 / rect 矩形 */
+class LassoModeCmd {
+  cmd: string = 'set_lasso';
+  mode: string = 'free';
+}
+
+/** 套索选中后的操作：copy / delete / color / width / scale / attach */
+class LassoOpCmd {
+  cmd: string = 'lasso_op';
+  op: string = '';
+  color: string = '';
+  factor: number = 1;
+}
+
 /** 笔迹显示选项：荧光笔置底 */
 class InkOptionsCmd {
   cmd: string = 'set_ink_options';
@@ -375,6 +389,20 @@ export class EngineCommands {
     c.mode = mode;
     c.size = size;
     c.hl_only = hlOnly;
+    return JSON.stringify(c);
+  }
+
+  static setLasso(mode: string): string {
+    const c: LassoModeCmd = new LassoModeCmd();
+    c.mode = mode;
+    return JSON.stringify(c);
+  }
+
+  static lassoOp(op: string, color: string = '', factor: number = 1): string {
+    const c: LassoOpCmd = new LassoOpCmd();
+    c.op = op;
+    c.color = color;
+    c.factor = factor;
     return JSON.stringify(c);
   }
 

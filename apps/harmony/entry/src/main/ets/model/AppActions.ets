@@ -56,6 +56,10 @@ export interface AppActions {
   setEraserHlOnly(on: boolean): void;
   /** 荧光笔置底（画在其余笔迹下面） */
   setHlBelow(on: boolean): void;
+  /** 套索形状 free / rect（同时拿起套索） */
+  setLassoMode(mode: string): void;
+  /** 套索选中后的操作：copy / delete / color（color）/ width、scale（factor）/ attach；返回引擎结果 JSON */
+  lassoOp(op: string, color: string, factor: number): string;
   /** 笔参数面板：不透明度 0.1–1 */
   setSlotOpacity(slot: number, opacity: number): void;
   /** 笔参数面板：切换同组笔身（圆珠笔 / 钢笔、马克笔 / 荧光笔） */

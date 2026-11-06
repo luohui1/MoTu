@@ -422,6 +422,98 @@ int main(int argc, char **argv)
         motu_engine_free(ee);
     }
 
+    std::printf("2e. 套索后的操作 / 矩形套索（第二轮 A5）\n");
+    {
+        MotuEngine *ee = motu_engine_new(nullptr);
+        apply(ee, R"({"cmd":"new_note","kind":"ink","title":"lasso"})");
+        motu_engine_render_rgba(ee, W, H, scale, frame.data(), frame.size());
+        apply(ee, R"({"cmd":"set_brush","brush":"ballpoint","color":"#000000","width":2})");
+        dragLine(ee, "pen", 200, 300, 400, 300, 30);
+        dragLine(ee, "pen", 200, 340, 400, 340, 30);
+        auto bounds = [&](float &x0, float &y0, float &x1, float &y1) {
+            motu::Json st;
+            x0 = y0 = x1 = y1 = 0;
+            if (!motu::parseJson(state(ee), st)) {
+                return false;
+            }
+            const motu::Json *b = st.get("sel_bounds");
+            if (b == nullptr || b->arr.size() < 4) {
+                return false;
+            }
+            x0 = static_cast<float>(b->arr[0].n);
+            y0 = static_cast<float>(b->arr[1].n);
+            x1 = static_cast<float>(b->arr[2].n);
+            y1 = static_cast<float>(b->arr[3].n);
+            return true;
+        };
+        auto lassoBox = [&](float x0, float y0, float x1, float y1) {
+            pointer(ee, "down", "pen", x0, y0);
+            pointer(ee, "move", "pen", x1, y0);
+            pointer(ee, "move", "pen", x1, y1);
+            pointer(ee, "move", "pen", x0, y1);
+            pointer(ee, "up", "pen", x0, y0 + 2);
+        };
+        apply(ee, R"({"cmd":"set_tool","tool":"lasso"})");
+        lassoBox(180, 280, 420, 360);
+        float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        expect(stateNum(ee, "selected_strokes") == 2 && bounds(x0, y0, x1, y1) && std::fabs((x1 - x0) - 200) < 2,
+               "自由套索选中两笔，state 报 sel_bounds");
+        apply(ee, R"({"cmd":"lasso_op","op":"scale","factor":2})");
+        float a0 = 0, b0 = 0, a1 = 0, b1 = 0;
+        bounds(a0, b0, a1, b1);
+        expect(std::fabs((a1 - a0) - 400) < 3 && std::fabs((a0 + a1) / 2 - 300) < 2, "缩放 2 倍：以选区中心放大");
+        apply(ee, R"({"cmd":"undo"})");
+        apply(ee, R"({"cmd":"set_tool","tool":"lasso"})");
+        lassoBox(180, 280, 420, 360);
+        bounds(a0, b0, a1, b1);
+        expect(std::fabs((a1 - a0) - 200) < 2, "缩放一步撤销");
+        auto pxc = [&](float x, float y, int ch) {
+            return static_cast<int>(frame[(static_cast<size_t>(y * scale) * W + static_cast<size_t>(x * scale)) * 4 + ch]);
+        };
+        apply(ee, R"({"cmd":"lasso_op","op":"color","color":"#E84026"})");
+        motu_engine_render_rgba(ee, W, H, scale, frame.data(), frame.size());
+        expect(pxc(300, 300, 2) > 180 && pxc(300, 300, 0) < 100, "改色：两笔变红");
+        const int before = pxc(300, 303, 2) + pxc(300, 303, 1);
+        apply(ee, R"({"cmd":"lasso_op","op":"width","factor":4})");
+        motu_engine_render_rgba(ee, W, H, scale, frame.data(), frame.size());
+        expect(before > 400 && pxc(300, 303, 1) < 120, "粗细 × 4：线变粗（离中线 3 vp 处也有墨）");
+        apply(ee, R"({"cmd":"lasso_op","op":"copy"})");
+        bounds(a0, b0, a1, b1);
+        expect(stateNum(ee, "stroke_count") == 4 && stateNum(ee, "selected_strokes") == 2 && a0 > x0 + 10,
+               "复制：多出两笔并选中复制出来的（错开 16）");
+        apply(ee, R"({"cmd":"lasso_op","op":"delete"})");
+        expect(stateNum(ee, "stroke_count") == 2, "删除选中");
+        // 矩形套索：按下点与抬起点围成的矩形
+        apply(ee, R"({"cmd":"set_lasso","mode":"rect"})");
+        pointer(ee, "down", "pen", 180, 280);
+        pointer(ee, "move", "pen", 300, 320);
+        pointer(ee, "move", "pen", 420, 360);
+        pointer(ee, "up", "pen", 420, 360);
+        expect(stateNum(ee, "selected_strokes") == 2, "矩形套索：两点拉框选中两笔");
+        expect(apply(ee, R"({"cmd":"lasso_op","op":"attach"})").find("\"ok\":false") != std::string::npos,
+               "手写笔记没有卡片：收进卡片报错");
+        motu_engine_free(ee);
+        // 导图：卡片旁边写一笔，套索后“收进最近卡片”
+        MotuEngine *em = motu_engine_new(nullptr);
+        apply(em, R"({"cmd":"new_note","kind":"map","title":"收纳"})");
+        motu_engine_render_rgba(em, W, H, scale, frame.data(), frame.size());
+        const NodeInfo root = nodeByTitle(em, "收纳");
+        apply(em, R"({"cmd":"set_tool","tool":"pen"})");
+        apply(em, R"({"cmd":"set_brush","brush":"ballpoint","color":"#000000","width":2})");
+        const float sy = root.y + root.h + 30;
+        dragLine(em, "pen", root.x, sy, root.x + 80, sy, 20);
+        apply(em, R"({"cmd":"set_tool","tool":"lasso"})");
+        pointer(em, "down", "pen", root.x - 10, sy - 12);
+        pointer(em, "move", "pen", root.x + 95, sy - 12);
+        pointer(em, "move", "pen", root.x + 95, sy + 12);
+        pointer(em, "move", "pen", root.x - 10, sy + 12);
+        pointer(em, "up", "pen", root.x - 10, sy - 10);
+        const std::string ar = apply(em, R"({"cmd":"lasso_op","op":"attach"})");
+        expect(root.found && stateNum(em, "selected_strokes") == 1 && ar.find("\"node\":\"" + root.id + "\"") != std::string::npos,
+               "导图：套索选中的笔迹收进最近的卡片");
+        motu_engine_free(em);
+    }
+
     std::printf("3. 撤销 / 重做 / 命中测试\n");
     apply(e, R"({"cmd":"undo"})");
     expect(stateNum(e, "stroke_count") == 1, "undo 撤掉荧光笔");

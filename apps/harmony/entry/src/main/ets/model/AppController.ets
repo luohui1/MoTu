@@ -194,6 +194,16 @@ export class AppController implements AppActions {
     this.selectTool(TOOL_ERASER);
   }
 
+  setLassoMode(mode: string): void {
+    this.model.lassoMode = mode === 'rect' ? 'rect' : 'free';
+    this.selectTool(TOOL_LASSO);
+  }
+
+  lassoOp(op: string, color: string, factor: number): string {
+    const h: number = this.activeHandle();
+    return h === 0 ? '' : nativeEngine.applyCommand(h, EngineCommands.lassoOp(op, color, factor));
+  }
+
   setHlBelow(on: boolean): void {
     this.model.hlBelow = on;
     const h: number = this.activeHandle();
@@ -254,6 +264,7 @@ export class AppController implements AppActions {
         EngineCommands.setEraser(this.model.eraserMode, this.model.eraserSize, this.model.eraserHlOnly));
     } else if (t === TOOL_LASSO) {
       nativeEngine.applyCommand(handle, EngineCommands.setTool('lasso'));
+      nativeEngine.applyCommand(handle, EngineCommands.setLasso(this.model.lassoMode));
     } else if (t < this.model.penSlots.length) {
       const slot: PenSlot = this.model.penSlots[t];
       nativeEngine.applyCommand(handle, EngineCommands.setTool('pen'));

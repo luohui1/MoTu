@@ -25,7 +25,7 @@
  *   imageFeaturePicker（@hms.officeservice.imageFeaturePicker.d.ts，5.0.0(12)）
  */
 import { imageFeaturePicker, stylusInteraction } from '@kit.Penkit';
-import { SegmentButton, SegmentButtonOptions } from '@kit.ArkUI';
+import { LengthMetrics, SegmentButton, SegmentButtonOptions } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { AppActions } from '../model/AppActions';
 import { AppModel } from '../model/AppModel';
@@ -287,6 +287,11 @@ export struct InkToolbar {
   @State private eraseOptions: SegmentButtonOptions = SegmentButtonOptions.tab({
     buttons: [{ text: '精准擦' }, { text: '圈擦' }, { text: '整笔擦' }]
   });
+  /** 套索形状（SegmentButton 选中项：0 自由 / 1 矩形） */
+  @State @Watch('onLassoSeg') private lassoIdx: number[] = [0];
+  @State private lassoOptions: SegmentButtonOptions = SegmentButtonOptions.tab({
+    buttons: [{ text: '自由套索' }, { text: '矩形套索' }]
+  });
   private dragStartX: number = 0;
   private dragStartY: number = 0;
   /** 换笔前拿着的那支（捏一下笔身“换回上一支笔”用） */
@@ -304,6 +309,7 @@ export struct InkToolbar {
       this.lastPen = this.model.penTool;
     }
     this.eraseIdx = [Math.max(0, ERASE_MODES.indexOf(this.model.eraserMode))];
+    this.lassoIdx = [this.model.lassoMode === 'rect' ? 1 : 0];
     // 笔身双击 / 捏一下：笔栏在场（导图页书写时）才接，离开就退订
     if (canIUse('SystemCapability.Stylus.StylusService')) {
       try {
@@ -350,6 +356,14 @@ export struct InkToolbar {
     // 只在用户切了模式时下发（aboutToAppear 里同步初值也会触发 @Watch，不能因此把工具切成橡皮）
     if (mode !== this.model.eraserMode) {
       this.actions?.setEraser(mode, this.model.eraserSize);
+    }
+  }
+
+  onLassoSeg(): void {
+    const mode: string = (this.lassoIdx.length > 0 ? this.lassoIdx[0] : 0) === 1 ? 'rect' : 'free';
+    // 同 onEraseSeg：只在用户切了形状时下发
+    if (mode !== this.model.lassoMode) {
+      this.actions?.setLassoMode(mode);
     }
   }
 
@@ -889,11 +903,79 @@ export struct InkToolbar {
     .padding({ left: 18, right: 14, top: 16, bottom: 14 })
   }
 
-  /** 属性栏：侧边停靠时一列，底部停靠时左右两列；拿着橡皮时是橡皮属性 */
+  /** 套索面板里的一个操作钮：图标 + 字 */
+  @Builder
+  lassoBtn(icon: Resource, label: string, op: string, factor: number) {
+    Column({ space: 2 }) {
+      SymbolGlyph(icon).fontSize(18).fontColor([Colors.textPrimary])
+      Text(label).fontSize(10).fontColor(Colors.textSecondary)
+    }
+    .width(52)
+    .height(46)
+    .justifyContent(FlexAlign.Center)
+    .borderRadius(10)
+    .backgroundColor('#F2F3F5')
+    .accessibilityText(label)
+    .onClick(() => this.runLasso(op, '', factor))
+  }
+
+  /** 套索选中后的操作下发引擎；没选中时提示先圈 */
+  private runLasso(op: string, color: string, factor: number): void {
+    const r: string = this.actions?.lassoOp(op, color, factor) ?? '';
+    if (r.indexOf('没有选中') >= 0) {
+      this.actions?.showToast('先用套索圈住笔迹');
+    } else if (r.indexOf('附近没有卡片') >= 0) {
+      this.actions?.showToast('附近没有卡片');
+    } else if (op === 'attach' && r.indexOf('"ok":true') >= 0) {
+      this.actions?.showToast('已收进最近的卡片，之后跟着卡片移动');
+    }
+  }
+
+  /** 套索属性：形状（自由 / 矩形）+ 圈选后的操作（照华为笔记套索菜单） */
+  @Builder
+  lassoPanel() {
+    Column({ space: 12 }) {
+      Text('套索')
+        .fontSize(17)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(Colors.textPrimary)
+        .width('100%')
+      Divider().color(Colors.lineSubtle)
+      SegmentButton({ options: this.lassoOptions, selectedIndexes: $lassoIdx })
+      Text('圈住笔迹后：').fontSize(12).fontColor(Colors.textTertiary).width('100%')
+      Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) } }) {
+        this.lassoBtn($r('sys.symbol.plus_square_on_square'), '复制', 'copy', 1)
+        this.lassoBtn($r('sys.symbol.trash'), '删除', 'delete', 1)
+        this.lassoBtn($r('sys.symbol.minus_magnifyingglass'), '缩小', 'scale', 0.8)
+        this.lassoBtn($r('sys.symbol.plus_magnifyingglass'), '放大', 'scale', 1.25)
+        this.lassoBtn($r('sys.symbol.minus'), '变细', 'width', 0.75)
+        this.lassoBtn($r('sys.symbol.plus'), '变粗', 'width', 1.33)
+        this.lassoBtn($r('sys.symbol.square_and_arrow_down'), '收进卡片', 'attach', 1)
+      }
+      .width('100%')
+      Text('改颜色').fontSize(14).fontColor(Colors.textPrimary).width('100%')
+      Grid() {
+        ForEach(DRAW_COLORS, (c: string) => {
+          GridItem() {
+            InkDot({ hex: c, picked: false, dot: 20, onPick: (v: string) => this.runLasso('color', v, 1) })
+          }
+        }, (c: string) => c)
+      }
+      .columnsTemplate('1fr 1fr 1fr 1fr')
+      .width('100%')
+      .height(68)
+    }
+    .width(this.vertical() ? PROPS_W : 320)
+    .padding({ left: 18, right: 14, top: 16, bottom: 14 })
+  }
+
+  /** 属性栏：侧边停靠时一列，底部停靠时左右两列；拿着橡皮时是橡皮属性，拿着套索时是套索操作 */
   @Builder
   propsPanel() {
     if (this.holdingEraser()) {
       this.eraserPanel()
+    } else if (this.model.penTool === TOOL_LASSO) {
+      this.lassoPanel()
     } else if (this.vertical()) {
       Scroll() {
         Column({ space: 14 }) {
@@ -955,14 +1037,14 @@ export struct InkToolbar {
     .clip(true)
     .accessibilityText(this.toolName(tool))
     .onClick(() => {
-      if (this.model.penTool === tool && (this.slot(tool) !== undefined || tool === TOOL_ERASER)) {
-        this.toggleProps();  // 再点一次已选中的笔 / 橡皮 = 展开 / 收起属性（不弹窗）
+      if (this.model.penTool === tool && (this.slot(tool) !== undefined || tool === TOOL_ERASER || tool === TOOL_LASSO)) {
+        this.toggleProps();  // 再点一次已选中的笔 / 橡皮 / 套索 = 展开 / 收起属性（不弹窗）
       } else {
         this.pick(tool);
       }
     })
     .gesture(LongPressGesture({ duration: 400 }).onAction(() => {
-      if (this.slot(tool) !== undefined || tool === TOOL_ERASER) {
+      if (this.slot(tool) !== undefined || tool === TOOL_ERASER || tool === TOOL_LASSO) {
         this.pick(tool);
         this.paletteOpen = false;
         this.propsOpen = true;

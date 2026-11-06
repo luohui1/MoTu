@@ -177,6 +177,8 @@ export class AppModel {
   eraserHlOnly: boolean = false;
   /** 荧光笔置底：荧光笔画在其余笔迹下面（第二轮 A8，默认开） */
   hlBelow: boolean = true;
+  /** 套索形状：free 自由 / rect 矩形（第二轮 A5） */
+  lassoMode: string = 'free';
   penColor: string = '#2C2F36';
   /** 内容区左下角显示帧率 / 落笔延迟（⋯ 菜单开关，实测用） */
   showStats: boolean = false;
