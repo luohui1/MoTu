@@ -3,6 +3,8 @@
  *   - 字体只列系统自带的（MatePad 上 /system/fonts：鸿蒙黑体、思源黑体、思源宋体、鸿蒙窄体），
  *     名字以引擎 font_families（OH_Drawing_GetSystemFontConfigInfo）返回的为准，列表里没有的不显示；
  *   - 颜色为设计规范的语义色（文字用的深一档），“默认”= 跟随主题文字色（存成空串）。
+ *   - 字号档（07 打磨清单 M6）：10 / 12 / 14 / 16 / 18 / 20 / 24 / 28 / 36 / 48，工具栏下拉直接跳档，A− / A+ 跳相邻档；
+ *   - 字体下拉（07 M7）：最近用过的置顶（PersistentStorage 记住，最多 3 个）。
  */
 import { Log } from '../common/Log';
 
@@ -36,8 +38,35 @@ const ALL_FONTS: FontChoice[] = [
   new FontChoice('黑体', 'Noto Sans CJK SC'),
   new FontChoice('宋体', 'Noto Serif CJK SC'),
   new FontChoice('鸿蒙黑体', 'HarmonyOS Sans SC'),
-  new FontChoice('窄体', 'HarmonyOS Sans Condensed')
+  new FontChoice('窄体', 'HarmonyOS Sans Condensed'),
+  new FontChoice('等宽', 'Noto Sans Mono')
 ];
+
+/** 字号档（逻辑像素；07 M6，参考 XMind 下拉 / 华为笔记档位） */
+export const FONT_SIZES: number[] = [10, 12, 14, 16, 18, 20, 24, 28, 36, 48];
+
+/** 相邻档：dir > 0 取比 cur 大的第一档，否则取比 cur 小的第一档（到头停在两端） */
+export function stepFontSize(cur: number, dir: number): number {
+  if (dir > 0) {
+    for (const v of FONT_SIZES) {
+      if (v > cur + 0.05) {
+        return v;
+      }
+    }
+    return FONT_SIZES[FONT_SIZES.length - 1];
+  }
+  for (let i = FONT_SIZES.length - 1; i >= 0; i--) {
+    if (FONT_SIZES[i] < cur - 0.05) {
+      return FONT_SIZES[i];
+    }
+  }
+  return FONT_SIZES[0];
+}
+
+/** 最近用过的字体（JSON 字符串数组，字体族名，空串 = 默认）；CardToolbar 用 @StorageLink 读写，键要与装饰器里的字面量一致 */
+export const RECENT_FONTS_KEY: string = 'motu.recentFonts';
+const RECENT_FONTS_MAX: number = 3;
+PersistentStorage.persistProp(RECENT_FONTS_KEY, '[]');
 
 export const TEXT_COLORS: ColorChoice[] = [
   new ColorChoice('默认', ''),
@@ -82,6 +111,37 @@ export class TextStyles {
       return ALL_FONTS;
     }
     return ALL_FONTS.filter((f: FontChoice) => f.family.length === 0 || avail.has(f.family));
+  }
+
+  /** 最近用过的字体（只留系统里真有的），最近的在前 */
+  static recentFonts(json: string): FontChoice[] {
+    let fams: string[] = [];
+    try {
+      fams = JSON.parse(json) as string[];
+    } catch (e) {
+      fams = [];
+    }
+    const all: FontChoice[] = TextStyles.fonts();
+    const out: FontChoice[] = [];
+    for (const fam of fams) {
+      const hit: FontChoice | undefined = all.find((f: FontChoice) => f.family === fam);
+      if (hit !== undefined && out.length < RECENT_FONTS_MAX) {
+        out.push(hit);
+      }
+    }
+    return out;
+  }
+
+  /** 记一次用过的字体到最前（去重），返回新的 JSON */
+  static pushRecentFont(json: string, family: string): string {
+    let fams: string[] = [];
+    try {
+      fams = JSON.parse(json) as string[];
+    } catch (e) {
+      fams = [];
+    }
+    const next: string[] = [family].concat(fams.filter((f: string) => typeof f === 'string' && f !== family));
+    return JSON.stringify(next.slice(0, RECENT_FONTS_MAX));
   }
 
   static fontLabel(family: string): string {

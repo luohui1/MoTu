@@ -2071,7 +2071,7 @@ std::string CardCanvas::command(const Json &j, const CView &v, bool &changed)
     }
     if (cmd == "card_style") {
         // 整张卡片的文字样式（工具栏“开始”，没在编辑时）：标题和正文所有文字段一起改
-        //   op = size（value +1 / -1 一档）| color（"#RRGGBB"，空 = 默认）| font（空 = 默认）| bold / italic / underline（value true / false）
+        //   op = size（value +1 / -1 一档）| size_to（value = 标题字号，正文比标题小 2，07 M6 下拉）| color（"#RRGGBB"，空 = 默认）| font（空 = 默认）| bold / italic / underline（value true / false）
         std::vector<std::string> ids = selCards;
         if (j.get("node") != nullptr) {
             const std::string raw = j.str("node");
@@ -2083,7 +2083,7 @@ std::string CardCanvas::command(const Json &j, const CView &v, bool &changed)
             return "{\"ok\":false,\"error\":\"no selection\",\"code\":-4}";
         }
         const std::string op = j.str("op");
-        static const float steps[] = {10, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28, 32, 40, 48};
+        static const float steps[] = {10, 12, 14, 16, 18, 20, 24, 28, 36, 48};  // 与外壳 TextStyles.FONT_SIZES 一致
         auto step = [&](float cur, int dir) {
             const int n = static_cast<int>(sizeof(steps) / sizeof(steps[0]));
             if (dir > 0) {
@@ -2108,7 +2108,18 @@ std::string CardCanvas::command(const Json &j, const CView &v, bool &changed)
                 continue;
             }
             std::vector<Run> runs = bodyRuns(*c);
-            if (op == "size") {
+            if (op == "size_to") {
+                const float t = std::max(10.0f, std::min(48.0f, static_cast<float>(j.num("value", kFont))));
+                c->font = std::fabs(t - kFont) < 0.01f ? 0 : t;
+                const float bs = std::max(10.0f, t - 2);  // 正文默认 13 比标题默认 15 小 2，保持层次
+                for (Run &r : runs) {
+                    if (!r.math) {
+                        r.size = std::fabs(bs - kBodyFont) < 0.01f ? 0 : bs;
+                    } else if (r.size > 0) {
+                        r.size = bs;
+                    }
+                }
+            } else if (op == "size") {
                 const int dir = j.num("value") > 0 ? 1 : -1;
                 const float t = step(fontOf(*c), dir);
                 c->font = std::fabs(t - kFont) < 0.01f ? 0 : t;

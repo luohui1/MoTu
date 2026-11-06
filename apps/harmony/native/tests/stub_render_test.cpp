@@ -1241,6 +1241,30 @@ cd"}]})");
             }
             motu_engine_free(et);
         }
+        // 07 文档 M6：字号下拉直接跳档（card_style size_to），A− / A+ 走 10/12/14/16/18/20/24/28/36/48
+        {
+            MotuEngine *es = motu_engine_new(assets.c_str());
+            motu_engine_new_map_note(es, "字号根");
+            auto fs = [&]() {
+                motu::Json st;
+                return motu::parseJson(state(es), st) && st.get("sel") != nullptr ? st.get("sel")->num("font_size", -1) : -1;
+            };
+            apply(es, R"({"cmd":"select","node":"$root"})");
+            apply(es, R"({"cmd":"card_style","op":"size_to","value":36})");
+            const double a = fs();
+            apply(es, R"({"cmd":"card_style","op":"size","value":1})");
+            const double b = fs();
+            apply(es, R"({"cmd":"card_style","op":"size","value":-1})");
+            apply(es, R"({"cmd":"card_style","op":"size","value":-1})");
+            const double c = fs();
+            apply(es, R"({"cmd":"card_style","op":"size_to","value":15})");
+            const double d0 = fs();
+            apply(es, R"({"cmd":"card_style","op":"size","value":1})");
+            const double e0 = fs();
+            std::printf("  字号：跳 36 → %.0f，+1 → %.0f，−2 → %.0f，回默认 %.0f，+1 → %.0f\n", a, b, c, d0, e0);
+            expect(a == 36 && b == 48 && c == 28 && d0 == 15 && e0 == 16, "字号 size_to 跳档、A−/A+ 走新档位");
+            motu_engine_free(es);
+        }
         // 07 文档 M5：卡片颜色点下去立刻生效（底色 + 边线 + 色条），多选改色改全部选中的卡片
         {
             MotuEngine *ek = motu_engine_new(assets.c_str());

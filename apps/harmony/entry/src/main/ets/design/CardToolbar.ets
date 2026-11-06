@@ -2,7 +2,7 @@
  * 笔记工具栏：学 Word 的“选项卡 + 工具栏”，贴在标题栏下面，不弹窗口（用户：尽量不要拉出来窗口，做渐进式）。
  *   上一行：选择 / 笔 · 选项卡“开始 / 插入 /（卡片 | 多选 | 连线 | 容器，随选中出现）/ 视图” · 撤销 / 重做；
  *   下一行：当前选项卡的按钮，全部直接摆在栏里（放不下时左右滑）：
- *     开始：改谁（选中的字 / 整张卡片）· 字号 − / + · 粗体 / 斜体 / 下划线 · 一排文字颜色 · 字体；
+ *     开始：改谁（选中的字 / 整张卡片）· A− · 字号下拉（10–48 跳档）· A+ · 粗体 / 斜体 / 下划线 · 一排文字颜色 · 字体下拉；
  *     插入：卡片 / 下游 / 同级 / 容器 / 连线 · 手写 / 公式；
  *     卡片：一排卡片颜色 · 胶囊 / 折叠下游 · 复制 / 删除；多选：对齐 / 等距 / 等宽 · 复制 / 删除；
  *     连线：层级线 / 关系线 · 无箭头 / 单向 / 双向 · 标签 · 删除；容器：一排颜色 · 重命名 / 解散 · 删除；
@@ -20,7 +20,7 @@ import { SelInfo, RichRun } from '../engine/CanvasState';
 import { EngineCommands } from '../engine/EngineCommands';
 import { MapTool } from './MapToolbar';
 import { Colors, Radius } from './Tokens';
-import { ColorChoice, FontChoice, TEXT_COLORS, TextStyles } from '../engine/TextStyles';
+import { ColorChoice, DEFAULT_FAMILY, FONT_SIZES, FontChoice, TEXT_COLORS, TextStyles } from '../engine/TextStyles';
 import { AppModel, ViewMode } from '../model/AppModel';
 import { AppActions } from '../model/AppActions';
 import { ThemeInfo } from '../engine/AssetCatalog';
@@ -336,6 +336,8 @@ export struct NoteToolbar {
     };
   @State private tab: string = TAB_HOME;
   private lastKind: string = 'none';
+  /** 最近用过的字体（JSON；键同 TextStyles.RECENT_FONTS_KEY，PersistentStorage 记住） */
+  @StorageLink('motu.recentFonts') recentFonts: string = '[]';
 
   aboutToAppear(): void {
     this.onFonts();
@@ -486,6 +488,78 @@ export struct NoteToolbar {
     }
   }
 
+  /** 下拉按钮：当前值 + ▾，点开 bindMenu（kind = size | font） */
+  @Builder
+  dropBtn(text: string, family: string, minW: number, label: string, kind: string) {
+    Row({ space: 2 }) {
+      Text(text)
+        .fontSize(14)
+        .fontFamily(family.length > 0 ? family : DEFAULT_FAMILY)
+        .fontColor(Colors.textPrimary)
+        .maxLines(1)
+      SymbolGlyph($r('sys.symbol.chevron_down'))
+        .fontSize(12)
+        .fontColor([Colors.textSecondary])
+    }
+    .constraintSize({ minWidth: minW })
+    .height(30)
+    .padding({ left: 8, right: 6 })
+    .justifyContent(FlexAlign.SpaceBetween)
+    .borderRadius(8)
+    .backgroundColor(Colors.bgContent)
+    .margin({ left: 2, right: 2 })
+    .accessibilityText(label)
+    .bindMenu(kind === 'size' ? this.sizeMenu() : this.fontMenu())
+  }
+
+  @Builder
+  sizeMenu() {
+    Menu() {
+      ForEach(FONT_SIZES, (v: number) => {
+        MenuItem({ content: `${v}` })
+          .selected(Math.abs(this.dispSize() - v) < 0.01)
+          .selectIcon(true)
+          .onClick(() => this.onTextStyle('size_to', v))
+      }, (v: number) => `${v}`)
+    }
+  }
+
+  @Builder
+  fontItem(f: FontChoice) {
+    MenuItem({ content: f.label })
+      .contentFont({ size: 16, family: f.family.length > 0 ? f.family : DEFAULT_FAMILY })
+      .selected(this.dispFont() === f.family)
+      .selectIcon(true)
+      .onClick(() => this.pickFont(f.family))
+  }
+
+  @Builder
+  fontMenu() {
+    Menu() {
+      if (TextStyles.recentFonts(this.recentFonts).length > 0) {
+        MenuItemGroup({ header: '最近' }) {
+          ForEach(TextStyles.recentFonts(this.recentFonts), (f: FontChoice) => {
+            this.fontItem(f)
+          }, (f: FontChoice) => `r-${f.label}`)
+        }
+        MenuItemGroup({ header: '全部' }) {
+          ForEach(TextStyles.fonts(), (f: FontChoice) => {
+            this.fontItem(f)
+          }, (f: FontChoice) => f.label)
+        }
+      } else {
+        ForEach(TextStyles.fonts(), (f: FontChoice) => {
+          this.fontItem(f)
+        }, (f: FontChoice) => f.label)
+      }
+    }
+  }
+
+  private pickFont(family: string): void {
+    this.onTextStyle('font', family);
+    this.recentFonts = TextStyles.pushRecentFont(this.recentFonts, family);
+  }
+
   @Builder
   homeTools() {
     Text(this.targetLabel())
@@ -496,11 +570,8 @@ export struct NoteToolbar {
       .backgroundColor(this.textSel ? Colors.accentSoft : Colors.bgContent)
       .margin({ right: 6 })
     TextBtn({ text: 'A−', on: this.canStyle(), onTap: () => this.onTextStyle('size', -1) })
-    Text(`${this.dispSize()}`)
-      .fontSize(14)
-      .width(28)
-      .textAlign(TextAlign.Center)
-      .fontColor(this.canStyle() ? Colors.textPrimary : Colors.textTertiary)
+    // 07 M6：字号下拉直接跳档（原来只能 A− / A+ 一档一档点）
+    this.dropBtn(`${this.dispSize()}`, '', 44, `字号 ${this.dispSize()}`, 'size')
     TextBtn({ text: 'A+', on: this.canStyle(), onTap: () => this.onTextStyle('size', 1) })
     if (!this.isMathSel()) {
       this.divider()
@@ -524,12 +595,9 @@ export struct NoteToolbar {
         })
       }, (c: ColorChoice) => c.label)
       this.divider()
-      ForEach(TextStyles.fonts(), (f: FontChoice) => {
-        TextBtn({
-          text: f.label, on: this.canStyle(), active: this.canStyle() && this.dispFont() === f.family, minW: 0,
-          onTap: () => this.onTextStyle('font', f.family)
-        })
-      }, (f: FontChoice) => f.label)
+      // 07 M7：字体下拉（只列系统真有的，每项用自己的字体显示，最近用过的置顶）
+      this.dropBtn(TextStyles.fontLabel(this.dispFont()), this.dispFont(), 64, `字体 ${TextStyles.fontLabel(this.dispFont())}`,
+        'font')
     } else {
       Text('公式只能改大小')
         .fontSize(12)

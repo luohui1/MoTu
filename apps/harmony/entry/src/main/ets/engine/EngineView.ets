@@ -21,7 +21,7 @@ import { CanvasState, CardInfo, NeededImage, NodeRectInfo, RichRun, SelInfo, Tex
 import { FormulaImage, FormulaPixels, FormulaService } from './FormulaService';
 import { FormulaEditor } from './FormulaEditor';
 import { HandwritePanel, MODE_MATH, MODE_TEXT } from './HandwritePanel';
-import { TextStyles } from './TextStyles';
+import { stepFontSize, TextStyles } from './TextStyles';
 import { TOOL_HAND, TOOL_SELECT } from '../design/PenDock';
 import { Log } from '../common/Log';
 import { EngineSink } from './EngineSink';
@@ -1340,22 +1340,13 @@ export struct EngineView {
     return true;
   }
 
+  /** 字号：op size = 相邻档（value ±1），size_to = 直接跳到 value（07 M6 下拉） */
   private stepSize(cur: number, dir: number): number {
-    const steps: number[] = [10, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28, 32, 40, 48];
-    if (dir > 0) {
-      for (const v of steps) {
-        if (v > cur + 0.05) {
-          return v;
-        }
-      }
-      return steps[steps.length - 1];
-    }
-    for (let i = steps.length - 1; i >= 0; i--) {
-      if (steps[i] < cur - 0.05) {
-        return steps[i];
-      }
-    }
-    return steps[0];
+    return stepFontSize(cur, dir);
+  }
+
+  private sizeFor(op: string, cur: number, value: number): number {
+    return op === 'size_to' ? Math.max(10, Math.min(48, value)) : this.stepSize(cur, value);
   }
 
   /**
@@ -1365,8 +1356,8 @@ export struct EngineView {
   private styleInkSel(op: string, value: string | number | boolean): void {
     if (this.inkSelPart === 'title') {
       const ts: RichRun = this.inkTitleStyle;
-      if (op === 'size') {
-        ts.size = this.stepSize(ts.size ?? 15, Number(value));
+      if (op === 'size' || op === 'size_to') {
+        ts.size = this.sizeFor(op, ts.size ?? 15, Number(value));
         this.send(EngineCommands.setCardFontSize(this.inkNode, ts.size));
       } else if (op === 'color' || op === 'font' || op === 'bold') {
         if (op === 'color') {
@@ -1385,18 +1376,18 @@ export struct EngineView {
       this.textSelStyle = copyRun(ts);
       return;
     }
-    if (op === 'size') {
+    if (op === 'size' || op === 'size_to') {
       this.pinMathSizes();
     }
     const i0: number = splitRuns(this.inkRuns, this.inkSelA);
     const i1: number = splitRuns(this.inkRuns, this.inkSelB);
     for (let i = i0; i < i1; i++) {
       const r: RichRun = this.inkRuns[i];
-      if (op === 'size') {
+      if (op === 'size' || op === 'size_to') {
         if (r.t === 'math') {
-          r.size = this.stepSize(r.size ?? 13, Number(value));
+          r.size = this.sizeFor(op, r.size ?? 13, Number(value));
         } else {
-          const ns: number = this.stepSize(r.size ?? 13, Number(value));
+          const ns: number = this.sizeFor(op, r.size ?? 13, Number(value));
           r.size = Math.abs(ns - 13) < 0.01 ? undefined : ns;
         }
         continue;
