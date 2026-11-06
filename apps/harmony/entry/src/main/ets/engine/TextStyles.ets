@@ -7,6 +7,7 @@
  *   - 字体下拉（07 M7）：最近用过的置顶（PersistentStorage 记住，最多 3 个）。
  */
 import { Log } from '../common/Log';
+import { INK_COLORS } from '../design/Palette';
 
 export class FontChoice {
   label: string;
@@ -68,17 +69,13 @@ export const RECENT_FONTS_KEY: string = 'motu.recentFonts';
 const RECENT_FONTS_MAX: number = 3;
 PersistentStorage.persistProp(RECENT_FONTS_KEY, '[]');
 
-export const TEXT_COLORS: ColorChoice[] = [
-  new ColorChoice('默认', ''),
-  new ColorChoice('红', '#E5484D'),
-  new ColorChoice('橙', '#F76B15'),
-  new ColorChoice('金', '#B88A00'),
-  new ColorChoice('绿', '#30A46C'),
-  new ColorChoice('青', '#12A594'),
-  new ColorChoice('蓝', '#2F80ED'),
-  new ColorChoice('紫', '#8E4EC6'),
-  new ColorChoice('灰', '#8B8D98')
-];
+/**
+ * 卡片文字色 = design/Palette.ets 的 INK_COLORS（07 打磨清单 R4：笔色、卡片文字色同一套 9 色、同一顺序）。
+ * 第一个黑色就是“默认”：存空串、跟随主题文字色（深色下自动变亮），色点显示资源色 textPrimary。
+ */
+const INK_LABELS: string[] = ['默认', '红', '橙', '黄', '绿', '青', '蓝', '紫', '灰'];
+export const TEXT_COLORS: ColorChoice[] = INK_COLORS.map((hex: string, i: number): ColorChoice =>
+  new ColorChoice(i < INK_LABELS.length ? INK_LABELS[i] : hex, i === 0 ? '' : hex));
 
 /** 正文字号档（逻辑像素） */
 export const BODY_SIZES: number[] = [10, 12, 13, 14, 16, 18, 20, 24, 28, 32, 40];

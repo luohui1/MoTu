@@ -27,7 +27,8 @@ export const NAMED_COLORS: NamedColor[] = [
 
 /**
  * 统一 9 色（07 打磨清单 R4）：黑 / 红 / 橙 / 黄 / 绿 / 青 / 蓝 / 紫 / 灰，顺序固定。
- * 笔栏色点、笔参数面板颜色、套索改色已用它；卡片文字色、标签色随后切过来（ohos-shell）。
+ * 笔栏色点、笔参数面板颜色、套索改色、卡片文字色（engine/TextStyles.TEXT_COLORS）已用它；
+ * 标签色仍按语义色名存（换色板要迁移旧标签数据，另做）。
  * 上面的 NAMED_COLORS 是卡片 / 容器 / 封面的语义色，旧数据按名字存着，原样保留。
  */
 export const INK_COLORS: string[] = ['#2C2F36', '#F0586A', '#F59E0B', '#EAC54F', '#2DB47C', '#14B8A6', '#3B82F6',

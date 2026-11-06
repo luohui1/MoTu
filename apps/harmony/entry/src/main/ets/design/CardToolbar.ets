@@ -214,7 +214,7 @@ struct Swatch {
     }
     .width(this.dot + 12)
     .height(BTN_H)
-    .opacity(this.on ? 1 : 0.35)
+    .opacity(this.on ? 1 : 0.4)  // 07 R4：禁用态统一 40% 不透明度，不换淡彩
     .enabled(this.on)
     .accessibilityText(this.label)
     .onClick(() => this.onTap())
