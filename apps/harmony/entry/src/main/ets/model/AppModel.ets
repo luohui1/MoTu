@@ -173,6 +173,10 @@ export class AppModel {
   eraserMode: string = 'point';
   /** 擦头边长（vp） */
   eraserSize: number = 24;
+  /** 仅擦荧光笔（第二轮 A8） */
+  eraserHlOnly: boolean = false;
+  /** 荧光笔置底：荧光笔画在其余笔迹下面（第二轮 A8，默认开） */
+  hlBelow: boolean = true;
   penColor: string = '#2C2F36';
   /** 内容区左下角显示帧率 / 落笔延迟（⋯ 菜单开关，实测用） */
   showStats: boolean = false;

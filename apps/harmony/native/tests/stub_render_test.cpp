@@ -357,6 +357,45 @@ int main(int argc, char **argv)
         motu_engine_free(ee);
     }
 
+    std::printf("2d. 荧光笔置底 / 仅擦荧光笔（第二轮 A8）\n");
+    {
+        MotuEngine *ee = motu_engine_new(nullptr);
+        apply(ee, R"({"cmd":"new_note","kind":"ink","title":"hl"})");
+        motu_engine_render_rgba(ee, W, H, scale, frame.data(), frame.size());
+        // 先写一条黑色竖线（字），再用荧光笔横着划过它（后写的荧光笔）
+        apply(ee, R"({"cmd":"set_brush","brush":"pen","color":"#000000","width":4})");
+        dragLine(ee, "pen", 300, 200, 300, 400, 30);
+        apply(ee, R"({"cmd":"set_brush","brush":"highlighter","color":"#EAC54F","width":16})");
+        dragLine(ee, "pen", 200, 300, 400, 300, 30);
+        expect(stateNum(ee, "stroke_count") == 2, "一条字 + 一条荧光笔");
+        auto px = [&](float x, float y) {
+            const uint8_t *p = frame.data() + (static_cast<size_t>(y * scale) * W + static_cast<size_t>(x * scale)) * 4;
+            return static_cast<int>(p[0]) + p[1] + p[2];  // BGR 之和：越小越黑
+        };
+        motu_engine_render_rgba(ee, W, H, scale, frame.data(), frame.size());
+        const int below = px(300, 300);
+        apply(ee, R"({"cmd":"set_ink_options","hl_below":false})");
+        motu_engine_render_rgba(ee, W, H, scale, frame.data(), frame.size());
+        const int above = px(300, 300);
+        expect(below < 60 && above > below + 60, "置底时交叉处是字的黑色；关掉置底，后写的荧光盖在字上");
+        apply(ee, R"({"cmd":"set_ink_options","hl_below":true})");
+        // 仅擦荧光笔：精准擦划过交叉处，字不动、荧光笔切成两段
+        apply(ee, R"({"cmd":"set_tool","tool":"eraser"})");
+        apply(ee, R"({"cmd":"set_eraser","mode":"point","size":24,"hl_only":true})");
+        dragLine(ee, "pen", 300, 280, 300, 320, 6);
+        expect(stateNum(ee, "stroke_count") == 3, "仅擦荧光笔：荧光笔切两段，字完整");
+        // 整笔擦也只删荧光笔
+        apply(ee, R"({"cmd":"set_eraser","mode":"stroke","size":24,"hl_only":true})");
+        dragLine(ee, "pen", 250, 300, 252, 300, 1);
+        expect(stateNum(ee, "stroke_count") == 2, "仅擦荧光笔：整笔擦删掉碰到的荧光段");
+        dragLine(ee, "pen", 300, 380, 302, 380, 1);
+        expect(stateNum(ee, "stroke_count") == 2, "仅擦荧光笔：碰到字不删");
+        apply(ee, R"({"cmd":"set_eraser","mode":"stroke","size":24,"hl_only":false})");
+        dragLine(ee, "pen", 300, 380, 302, 380, 1);
+        expect(stateNum(ee, "stroke_count") == 1, "关掉后整笔擦照常删字");
+        motu_engine_free(ee);
+    }
+
     std::printf("3. 撤销 / 重做 / 命中测试\n");
     apply(e, R"({"cmd":"undo"})");
     expect(stateNum(e, "stroke_count") == 1, "undo 撤掉荧光笔");

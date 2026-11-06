@@ -52,6 +52,10 @@ export interface AppActions {
   setSlotPressure(slot: number, on: boolean): void;
   /** 橡皮模式（point / lasso / stroke）与擦头大小（vp），同时拿起橡皮 */
   setEraser(mode: string, size: number): void;
+  /** 橡皮只擦荧光笔（同时拿起橡皮） */
+  setEraserHlOnly(on: boolean): void;
+  /** 荧光笔置底（画在其余笔迹下面） */
+  setHlBelow(on: boolean): void;
   /** 笔参数面板：不透明度 0.1–1 */
   setSlotOpacity(slot: number, opacity: number): void;
   /** 笔参数面板：切换同组笔身（圆珠笔 / 钢笔、马克笔 / 荧光笔） */

@@ -688,6 +688,22 @@ export struct InkToolbar {
     }
   }
 
+  /** 荧光笔专属：置于笔迹下方（荧光不盖住字） */
+  @Builder
+  highlighterBlock() {
+    if (this.slot(this.currentPen())?.kind === BrushKind.Highlighter) {
+      Row() {
+        Text('置于笔迹下方').fontSize(14).fontColor(Colors.textPrimary)
+        Blank()
+        Toggle({ type: ToggleType.Switch, isOn: this.model.hlBelow })
+          .selectedColor(Colors.accent)
+          .onChange((on: boolean) => this.actions?.setHlBelow(on))
+      }
+      .width('100%')
+      .height(32)
+    }
+  }
+
   @Builder
   opacityBlock() {
     Column({ space: 4 }) {
@@ -830,6 +846,15 @@ export struct InkToolbar {
         .fontSize(12)
         .fontColor(Colors.textTertiary)
         .width('100%')
+      Row() {
+        Text('仅擦荧光笔').fontSize(14).fontColor(Colors.textPrimary)
+        Blank()
+        Toggle({ type: ToggleType.Switch, isOn: this.model.eraserHlOnly })
+          .selectedColor(Colors.accent)
+          .onChange((on: boolean) => this.actions?.setEraserHlOnly(on))
+      }
+      .width('100%')
+      .height(32)
       if (this.model.eraserMode !== 'lasso') {
         Column({ space: 6 }) {
           this.header('大小', `${this.model.eraserSize}`)
@@ -876,6 +901,7 @@ export struct InkToolbar {
           Divider().color(Colors.lineSubtle)
           this.widthBlock()
           this.pressureBlock()
+          this.highlighterBlock()
           this.opacityBlock()
           Divider().color(Colors.lineSubtle)
           this.colorBlock(4)
@@ -894,6 +920,7 @@ export struct InkToolbar {
           Column({ space: 10 }) {
             this.widthBlock()
             this.pressureBlock()
+            this.highlighterBlock()
             this.opacityBlock()
             this.favsSwitch()
           }

@@ -127,6 +127,7 @@ export class AppController implements AppActions {
     }
     nativeEngine.setTheme(handle, this.model.themeId, this.isDark());
     nativeEngine.applyCommand(handle, EngineCommands.setPaper(this.model.paperId));
+    nativeEngine.applyCommand(handle, EngineCommands.setInkOptions(this.model.hlBelow));
     this.pushTool(handle);
   }
 
@@ -188,6 +189,19 @@ export class AppController implements AppActions {
     this.selectTool(TOOL_ERASER);
   }
 
+  setEraserHlOnly(on: boolean): void {
+    this.model.eraserHlOnly = on;
+    this.selectTool(TOOL_ERASER);
+  }
+
+  setHlBelow(on: boolean): void {
+    this.model.hlBelow = on;
+    const h: number = this.activeHandle();
+    if (h !== 0) {
+      nativeEngine.applyCommand(h, EngineCommands.setInkOptions(on));
+    }
+  }
+
   setSlotPressure(slot: number, on: boolean): void {
     this.updateSlot(slot, (old: PenSlot) => {
       const next: PenSlot = cloneSlot(old);
@@ -236,7 +250,8 @@ export class AppController implements AppActions {
       nativeEngine.applyCommand(handle, EngineCommands.setTool('select'));
     } else if (t === TOOL_ERASER) {
       nativeEngine.applyCommand(handle, EngineCommands.setTool('eraser'));
-      nativeEngine.applyCommand(handle, EngineCommands.setEraser(this.model.eraserMode, this.model.eraserSize));
+      nativeEngine.applyCommand(handle,
+        EngineCommands.setEraser(this.model.eraserMode, this.model.eraserSize, this.model.eraserHlOnly));
     } else if (t === TOOL_LASSO) {
       nativeEngine.applyCommand(handle, EngineCommands.setTool('lasso'));
     } else if (t < this.model.penSlots.length) {

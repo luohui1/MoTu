@@ -126,6 +126,8 @@ struct MotuEngine {
     // lasso 圈擦（画一圈，圈里的部分擦掉）/ stroke 整笔擦（碰到哪笔删哪笔）
     std::string eraseMode = "stroke";  // 没收到 set_eraser 时保持旧行为（整笔擦）；外壳选橡皮时会下发用户选的模式
     float eraseSize = 24;            // 擦头边长（屏幕逻辑像素，与缩放无关）
+    bool eraseHlOnly = false;        // 仅擦荧光笔（set_eraser hl_only）：三种擦法都只动荧光笔，压在上面的字不受影响
+    bool hlBelow = true;             // 荧光笔置底（set_ink_options hl_below）：先画荧光笔再画其余笔迹，字不被荧光盖灰
     bool eraserShown = false;        // 擦头方块显示中（按下到抬起）
     float eraserX = 0, eraserY = 0;  // 擦头中心（内容坐标）
     float pinchLast = 1, pinchDx = 0, pinchDy = 0;
@@ -455,7 +457,7 @@ void eraseAt(MotuEngine *e, float cx, float cy, float radius)
     for (const auto &st : e->m.strokes) {
         float ox = 0, oy = 0;
         bool hit = false;
-        if (!strokeOrigin(e, st, ox, oy)) {
+        if (!strokeOrigin(e, st, ox, oy) || (e->eraseHlOnly && st.brush != "highlighter")) {
             keep.push_back(st);
             continue;
         }
@@ -521,7 +523,7 @@ bool cutStrokes(MotuEngine *e, float rx0, float ry0, float rx1, float ry1, float
     bool any = false;
     for (const auto &st : e->m.strokes) {
         float ox = 0, oy = 0;
-        if (!strokeOrigin(e, st, ox, oy) || st.pts.empty()) {
+        if (!strokeOrigin(e, st, ox, oy) || st.pts.empty() || (e->eraseHlOnly && st.brush != "highlighter")) {
             out.push_back(st);
             continue;
         }
@@ -1159,6 +1161,16 @@ std::string applyOne(MotuEngine *e, const Json &j)
         const std::string mode = j.str("mode", e->eraseMode);
         e->eraseMode = mode == "lasso" || mode == "stroke" ? mode : "point";
         e->eraseSize = std::max(6.0f, std::min(120.0f, static_cast<float>(j.num("size", e->eraseSize))));
+        e->eraseHlOnly = j.boolean("hl_only", e->eraseHlOnly);
+        return ok();
+    }
+    if (cmd == "set_ink_options") {
+        // 笔迹显示选项（笔栏属性里的开关）：hl_below 荧光笔置底
+        const bool below = j.boolean("hl_below", e->hlBelow);
+        if (below != e->hlBelow) {
+            e->hlBelow = below;
+            ++e->rev;
+        }
         return ok();
     }
     if (cmd == "set_brush") {
@@ -1630,20 +1642,26 @@ void renderScene(MotuEngine *e, uint8_t *buf, uint32_t width, uint32_t height, f
     const auto t1 = Clock::now();
     g_drawnStrokes = 0;
     g_drawnPts = 0;
-    for (const auto &s : e->m.strokes) {
-        // 附着在被拖卡片上的笔迹跟着卡片动，属于动的一层；批注层笔迹不动
-        const bool mv = isMap && !s.node.empty() && e->canvas.moving(s.node);
-        if (layer != Layer::All && (layer == Layer::Moving) != mv) {
-            continue;
+    // 荧光笔置底：第一遍只画荧光笔，第二遍画其余笔迹（各自保持书写先后）；关掉时一遍按书写先后全画
+    for (int pass = 0; pass < (e->hlBelow ? 2 : 1); ++pass) {
+        for (const auto &s : e->m.strokes) {
+            if (e->hlBelow && (s.brush == "highlighter") != (pass == 0)) {
+                continue;
+            }
+            // 附着在被拖卡片上的笔迹跟着卡片动，属于动的一层；批注层笔迹不动
+            const bool mv = isMap && !s.node.empty() && e->canvas.moving(s.node);
+            if (layer != Layer::All && (layer == Layer::Moving) != mv) {
+                continue;
+            }
+            float ox = 0, oy = 0;
+            if (!strokeOrigin(e, s, ox, oy)) {
+                continue;
+            }
+            if (isMap && s.node.empty() && !e->annotations) {
+                continue;  // 批注层隐藏
+            }
+            drawStroke(r, s.pts, s, e->zoom, e->panX + ox * e->zoom, e->panY + oy * e->zoom, scale, 1);
         }
-        float ox = 0, oy = 0;
-        if (!strokeOrigin(e, s, ox, oy)) {
-            continue;
-        }
-        if (isMap && s.node.empty() && !e->annotations) {
-            continue;  // 批注层隐藏
-        }
-        drawStroke(r, s.pts, s, e->zoom, e->panX + ox * e->zoom, e->panY + oy * e->zoom, scale, 1);
     }
     const auto t2 = Clock::now();
 #if defined(__OHOS__)
