@@ -57,13 +57,11 @@ export const PEN_FAVS_SHOWN: string = 'motu.penBar.favsShown';
 const FAVS_MAX: number = 5;
 /**
  * 笔身动作（第二轮 A7，Pen Kit stylusInteraction，5.1.1(19) 起）：双击笔身 / 捏一下笔身做什么。
- * 取值 'eraser'（笔 ↔ 橡皮）/ 'lastPen'（换回上一支笔）/ 'props'（展开 / 收起属性）/ 'none'。
- * 设置页（第二轮 C5）用同样的键读写 AppStorage；没设过时按下面的默认。
+ * 取值 'eraser'（笔 ↔ 橡皮）/ 'prev'（换回上一支笔）/ 'props'（展开 / 收起属性）/ 'none'。
+ * 双击读设置页（organize/SettingsPage“双击笔身”，model.penDoubleTap）；捏一下设置页还没有，读 AppStorage 键，默认换回上一支笔。
  */
-export const STYLUS_DOUBLE_TAP: string = 'motu.stylus.doubleTap';
 export const STYLUS_SQUEEZE: string = 'motu.stylus.squeeze';
-const STYLUS_DOUBLE_TAP_DEFAULT: string = 'eraser';
-const STYLUS_SQUEEZE_DEFAULT: string = 'lastPen';
+const STYLUS_SQUEEZE_DEFAULT: string = 'prev';
 
 /** 一支收藏笔：笔型 + 颜色 + 粗细 + 不透明度 + 压感，点一下整套换上 */
 interface PenFav {
@@ -298,7 +296,7 @@ export struct InkToolbar {
   private prevPen: number = -1;
   private stylusOn: boolean = false;
   private onDoubleTap = (): void => {
-    this.stylusAction(AppStorage.get<string>(STYLUS_DOUBLE_TAP) ?? STYLUS_DOUBLE_TAP_DEFAULT);
+    this.stylusAction(this.model.penDoubleTap);
   };
   private onSqueeze = (): void => {
     this.stylusAction(AppStorage.get<string>(STYLUS_SQUEEZE) ?? STYLUS_SQUEEZE_DEFAULT);
@@ -339,7 +337,7 @@ export struct InkToolbar {
   private stylusAction(action: string): void {
     if (action === 'eraser') {
       this.pick(this.holdingEraser() ? this.currentPen() : TOOL_ERASER);
-    } else if (action === 'lastPen') {
+    } else if (action === 'prev' || action === 'lastPen') {
       if (this.prevPen >= 0 && this.prevPen < this.model.penSlots.length && this.prevPen !== this.currentPen()) {
         this.pick(this.prevPen);
       } else if (!this.holdingPen()) {
