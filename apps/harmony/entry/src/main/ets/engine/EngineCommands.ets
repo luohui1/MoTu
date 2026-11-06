@@ -471,6 +471,11 @@ export class EngineCommands {
     return JSON.stringify(new SwitchCmd('set_minimap', on));
   }
 
+  /** 聚焦分支（文档/06 D3）：视图放下选中卡片和它看得见的全部下游 */
+  static fitBranch(): string {
+    return JSON.stringify(new CmdOnly('fit_branch'));
+  }
+
   static fit(width: number, height: number): string {
     const c: FitCmd = new FitCmd();
     c.width = width;

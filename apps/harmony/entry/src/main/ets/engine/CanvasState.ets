@@ -127,6 +127,8 @@ export class CanvasState {
   text_sel?: TextSelInfo;
   toast?: RevItem;
   grid: boolean = true;
+  /** 右下角缩略图是否显示 */
+  minimap?: boolean;
   /** 拖卡片时带上层级下游 */
   downstream: boolean = false;
   dragging: boolean = false;

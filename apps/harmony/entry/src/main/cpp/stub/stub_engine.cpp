@@ -15,6 +15,7 @@
 #include <cstring>
 #include <fstream>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -1069,6 +1070,8 @@ std::string onKey(MotuEngine *e, const Json &j)
 }
 
 /** 适应全图：卡片、容器和批注墨迹都放进视口（最大 1.5 倍） */
+void fitRect(MotuEngine *e, float x0, float y0, float x1, float y1);
+
 void fitAll(MotuEngine *e)
 {
     e->canvas.relayout();
@@ -1095,12 +1098,59 @@ void fitAll(MotuEngine *e)
         e->viewInit = false;
         return;
     }
+    fitRect(e, x0, y0, x1, y1);
+}
+
+/** 把内容范围 [x0,x1]×[y0,y1] 放进视图（四周留 64，底部再让出工具条，最大 150%） */
+void fitRect(MotuEngine *e, float x0, float y0, float x1, float y1)
+{
     const float m = 64;
     const float z = std::min(1.5f, std::min((e->viewW - m * 2) / std::max(1.0f, x1 - x0), (e->viewH - m * 2 - 120) / std::max(1.0f, y1 - y0)));
     e->zoom = std::max(0.25f, z);
     e->panX = e->viewW / 2 - (x0 + x1) / 2 * e->zoom;
     e->panY = (e->viewH - 120) / 2 - (y0 + y1) / 2 * e->zoom;
     e->viewInit = true;
+}
+
+/** 聚焦分支（文档/06 D3）：视图放下这张卡片和它看得见的全部下游 */
+bool fitBranch(MotuEngine *e, const std::string &rootId)
+{
+    e->canvas.relayout();
+    std::vector<std::string> stack{rootId};
+    std::set<std::string> seen;
+    bool any = false;
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    while (!stack.empty()) {
+        const std::string id = stack.back();
+        stack.pop_back();
+        if (!seen.insert(id).second) {
+            continue;
+        }
+        auto it = e->canvas.rects.find(id);
+        if (it == e->canvas.rects.end()) {
+            continue;  // 折叠后看不见的下游没有矩形，不算
+        }
+        const auto &r = it->second;
+        if (!any) {
+            x0 = r.x;
+            y0 = r.y;
+            x1 = r.x + r.w;
+            y1 = r.y + r.h;
+            any = true;
+        }
+        x0 = std::min(x0, r.x);
+        y0 = std::min(y0, r.y);
+        x1 = std::max(x1, r.x + r.w);
+        y1 = std::max(y1, r.y + r.h);
+        for (const auto &c : e->canvas.treeChildren(id)) {
+            stack.push_back(c);
+        }
+    }
+    if (!any || e->viewW <= 0) {
+        return false;
+    }
+    fitRect(e, x0, y0, x1, y1);
+    return true;
 }
 
 std::string applyOne(MotuEngine *e, const Json &j)
@@ -1232,6 +1282,17 @@ std::string applyOne(MotuEngine *e, const Json &j)
     }
     if (cmd == "fit") {
         fitAll(e);
+        ++e->rev;
+        return ok();
+    }
+    if (cmd == "fit_branch") {
+        std::string id = j.str("node", "$selection");
+        if (id == "$selection") {
+            id = e->canvas.primary();
+        }
+        if (id.empty() || !fitBranch(e, id)) {
+            return fail("node not found", -4);
+        }
         ++e->rev;
         return ok();
     }

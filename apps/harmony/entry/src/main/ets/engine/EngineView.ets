@@ -167,6 +167,7 @@ export struct EngineView {
   @State private panning: boolean = false;
   @State private gridOn: boolean = true;
   @State private downstreamOn: boolean = false;
+  @State private minimapOn: boolean = false;
   @State private annotationsOn: boolean = true;
   /** 导图页笔的设置条：默认折叠，再点工具栏的“笔”展开（手写页常显） */
   @State private inkBarOpen: boolean = false;
@@ -583,6 +584,7 @@ export struct EngineView {
     }
     this.gridOn = st.grid !== false;
     this.downstreamOn = st.downstream === true;
+    this.minimapOn = st.minimap === true;
     this.annotationsOn = st.annotations !== false;
     this.canUndo = st.can_undo === true;
     this.canRedo = st.can_redo === true;
@@ -1476,6 +1478,7 @@ export struct EngineView {
       tool: this.mapTool(),
       gridOn: this.gridOn,
       downstreamOn: this.downstreamOn,
+      minimapOn: this.minimapOn,
       annotationsOn: this.annotationsOn,
       canUndo: this.canUndo,
       canRedo: this.canRedo,

@@ -282,6 +282,7 @@ export struct NoteToolbar {
   @Prop tool: MapTool = MapTool.Pen;
   @Prop gridOn: boolean = true;
   @Prop downstreamOn: boolean = false;
+  @Prop minimapOn: boolean = false;
   @Prop annotationsOn: boolean = true;
   @Prop canUndo: boolean = false;
   @Prop canRedo: boolean = false;
@@ -647,6 +648,14 @@ export struct NoteToolbar {
   viewRow() {
     BarBtn({ icon: $r('sys.symbol.wand_and_stars'), label: '整理', onTap: () => this.send(EngineCommands.tidy()) })
     BarBtn({ icon: $r('sys.symbol.fullscreen'), label: '适应全图', onTap: () => this.onFit() })
+    BarBtn({
+      icon: $r('sys.symbol.scope'), label: '聚焦分支', on: this.sel.kind === 'card',
+      onTap: () => this.send(EngineCommands.fitBranch())
+    })
+    BarBtn({
+      icon: $r('sys.symbol.square_grid_2x2'), label: '缩略图', active: this.minimapOn,
+      onTap: () => this.send(EngineCommands.setMinimap(!this.minimapOn))
+    })
     this.divider()
     BarBtn({
       icon: $r('sys.symbol.dot_grid_2x2'), label: '网格吸附', active: this.gridOn,

@@ -857,6 +857,15 @@ int main(int argc, char **argv)
             const NodeInfo fz = nodeByTitle(e, "父甲");
             expect(std::fabs(fz.x - 120) < 1 && std::fabs(fz.y - 96) < 1 && state(e).find("\"zoom\":1.0") != std::string::npos,
                    "focus 带 zoom / x / y：100% 且卡片左上角到指定位置");
+            // 聚焦分支（文档/06 D3）：视图放下选中卡片和它的下游；之后把视图还原，后面的用例按原来的位置点
+            {
+                const std::string fb = ::apply(e, R"({"cmd":"fit_branch"})");
+                const NodeInfo fa = nodeByTitle(e, "父甲");
+                expect(fb.find("\"ok\":true") != std::string::npos && state(e).find("\"zoom\":1.0") == std::string::npos &&
+                           fa.x > 0 && fa.y > 0,
+                       "fit_branch：视图换了缩放，选中卡片在可见区里");
+                apply(e, R"({"cmd":"focus","node":"$selection","zoom":1,"x":120,"y":96})");
+            }
             // q. 手写面板实时改卡片（set_card live）：连续几次只算一步撤销；中间插进别的改动就重新算
             apply(e, R"({"cmd":"set_card","node":"$selection","title":"实时甲","live":true})");
             apply(e, R"({"cmd":"set_card","node":"$selection","title":"实时甲乙","live":true})");
