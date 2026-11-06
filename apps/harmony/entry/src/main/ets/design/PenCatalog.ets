@@ -12,6 +12,7 @@
  *       https://developer.huawei.com/consumer/cn/doc/harmonyos-references/pen-handwritecomponent
  */
 import { BrushKind } from './PenDock';
+import { INK_COLORS } from './Palette';
 
 export enum PenGroup {
   Writing = 0,
@@ -120,6 +121,12 @@ export function quickLevels(group: PenGroup): number[] {
  */
 export const DRAW_COLORS: string[] = ['#2C2F36', '#5B6474', '#3B82F6', '#E84026', '#F7731E', '#F7CE00', '#64BB5C',
   '#8B5CF6'];
+/**
+ * 笔色 = design/Palette.ets 的 INK_COLORS（07 打磨清单 R4：笔色、卡片文字色、标签色同一套 9 色、同一顺序）。
+ * 笔栏色点、属性面板颜色、套索改色都用它；荧光笔 / 马克笔也用这 9 个（透明度由笔型自己加）。
+ */
+export const PEN_PALETTE: string[] = INK_COLORS;
+
 /** 荧光笔 / 马克笔的一排颜色（浅一些） */
 export const DRAW_HIGHLIGHT_COLORS: string[] = ['#EAC54F', '#B8E6A8', '#A1E6F6', '#FFA9DC', '#F7D281', '#C9B8F5',
   '#F0586A', '#3B82F6'];

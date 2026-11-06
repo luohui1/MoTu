@@ -57,24 +57,20 @@ export function cloneSlot(old: PenSlot): PenSlot {
  * （这里不 import PenCatalog，避免循环引用；改校准时两处一起改）。
  */
 export function defaultPenSlots(): PenSlot[] {
-  // 前 4 个与原来一样（手写页 Pen Kit 只用前 4 个）；后面是新增的针管笔 / 毛笔 / 书法笔 / 马克笔
+  // 笔栏顺序（07 打磨清单 2.3，与 Pen Kit 套件栏、华为笔记一致）：钢笔 圆珠笔 铅笔 荧光笔 马克笔 毛笔；
+  // 前 4 个与原来一样（手写页 Pen Kit 只用前 4 个）。针管笔 / 书法笔不再占笔栏位置，笔型仍在（收藏笔可以用）。
+  // 颜色都取 9 色（PenCatalog.PEN_PALETTE）
   return [
     new PenSlot(BrushKind.Fountain, '#2C2F36', 2.16),
     new PenSlot(BrushKind.Ballpoint, '#3B82F6', 3.2, false),
-    new PenSlot(BrushKind.Pencil, '#5B6474', 4.0),
+    new PenSlot(BrushKind.Pencil, '#8A94A6', 4.0),
     new PenSlot(BrushKind.Highlighter, '#EAC54F', 34, false),
-    new PenSlot(BrushKind.Fineliner, '#2C2F36', 1.2, false),
-    new PenSlot(BrushKind.Brush, '#2C2F36', 4.0),
-    new PenSlot(BrushKind.Calligraphy, '#2C2F36', 7.0),
-    new PenSlot(BrushKind.Marker, '#F0586A', 12, false, 0.8)
+    new PenSlot(BrushKind.Marker, '#F0586A', 12, false, 0.8),
+    new PenSlot(BrushKind.Brush, '#2C2F36', 4.0)
   ];
 }
 
-/** 颜色点：墨黑 + 设计规范语义色里的 4 个常用墨水色 */
-export const INK_COLORS: string[] = ['#2C2F36', '#3B82F6', '#F0586A', '#2DB47C', '#EAC54F'];
-/** 配置面板里的完整色板（语义色 8 个 + 墨黑） */
-export const INK_PALETTE: string[] = ['#2C2F36', '#F0586A', '#F59E0B', '#EAC54F', '#2DB47C', '#14B8A6', '#3B82F6',
-  '#8B5CF6', '#EC4899'];
+// 笔色统一用 design/Palette.ets 的 INK_COLORS（07 打磨清单 R4）；这里原有的 INK_COLORS / INK_PALETTE 没人用，已删
 
 /** 工具索引：0–7 笔刷槽（笔刷扩到 8 种后改号，只按名字引用，不存盘），20 橡皮，21 套索 */
 export const TOOL_ERASER: number = 20;
