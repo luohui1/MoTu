@@ -10,10 +10,12 @@ import nativeEngine from 'libmotu_native.so';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { promptAction } from '@kit.ArkUI';
 import { AppActions } from './AppActions';
-import { AppModel, HomeSection, NameDialogKind, NewFlowStage, OPEN_TABS_MAX, PickerKind, ViewMode } from './AppModel';
+import { AppModel, HomeSection, NameDialogKind, NewFlowStage, OPEN_TABS_MAX, PickerKind, SortMode, ViewMode } from './AppModel';
 import { DocRef, FolderInfo, NotebookInfo, NoteKind, NoteMeta } from '../workspace/NoteMeta';
 import { Workspace } from '../workspace/Workspace';
-import { DEFAULT_NOTEBOOK, NoteStore } from '../workspace/NoteStore';
+import { DEFAULT_NOTEBOOK, NoteStore, TagInfo } from '../workspace/NoteStore';
+import { KEY_APPEARANCE, KEY_PEN_DOUBLE_TAP, KEY_SORT_MODE, KEY_STYLUS_ONLY, SettingsStore } from '../organize/SettingsStore';
+import { ExportResult, ExportService } from '../organize/ExportService';
 import { PdfImport } from '../workspace/PdfImport';
 import { EngineSink } from '../engine/EngineSink';
 import { EngineCommands } from '../engine/EngineCommands';
@@ -48,6 +50,11 @@ export class AppController implements AppActions {
   private pendingSpecs: Map<string, NewNoteSpec> = new Map<string, NewNoteSpec>();
   /** 只用来列模板 / 主题的引擎实例（不绑定 Surface） */
   private catalogHandle: number = 0;
+  /** 设置（preferences）与导出（C3 / C5） */
+  private settings: SettingsStore;
+  private exporter: ExportService;
+  /** 正在弹导出菜单 / 生成文件（防连点） */
+  private exporting: boolean = false;
 
   constructor(model: AppModel, uiContext: UIContext, context: common.UIAbilityContext, storage: LocalStorage) {
     this.model = model;
@@ -56,6 +63,30 @@ export class AppController implements AppActions {
     this.storage = storage;
     this.workspace = new Workspace(context.filesDir);
     this.pdf = new PdfImport(context, this.workspace);
+    this.settings = new SettingsStore(context);
+    this.exporter = new ExportService(context, uiContext);
+    this.loadSettings();
+  }
+
+  /** 启动时读设置（外观立即生效） */
+  private loadSettings(): void {
+    this.model.penDoubleTap = this.settings.getString(KEY_PEN_DOUBLE_TAP, 'eraser');
+    this.model.stylusOnly = this.settings.getBool(KEY_STYLUS_ONLY, false);
+    this.model.appearance = this.settings.getString(KEY_APPEARANCE, 'system');
+    this.model.sortMode = AppController.sortModeOf(this.settings.getString(KEY_SORT_MODE, SortMode.Updated));
+    this.model.searchHistory = this.settings.searchHistory();
+    this.applyAppearance(this.model.appearance);
+  }
+
+  private static sortModeOf(s: string): SortMode {
+    switch (s) {
+      case SortMode.Created:
+        return SortMode.Created;
+      case SortMode.Title:
+        return SortMode.Title;
+      default:
+        return SortMode.Updated;
+    }
   }
 
   // ---------------- 素材（素材/README.md：外壳不自带模板 / 主题 / 纸张 / 图标） ----------------
@@ -86,6 +117,12 @@ export class AppController implements AppActions {
         this.workspace.remove(id);
         this.store.purge(id);
       }
+      // 搜索索引：把落后于修改时间的笔记补上（第一次启动是全部）
+      const n: number = this.store.reindexStale(this.workspace);
+      if (n > 0) {
+        Log.i(`搜索索引：重建 ${n} 篇`);
+      }
+      this.model.searchBackend = this.store.searchBackend();
     }
     this.reloadNotes();
   }
@@ -491,9 +528,13 @@ export class AppController implements AppActions {
 
   closeNote(): void {
     this.flushAll();
-    // 回到笔记所在的位置：改动过的笔记排到"最近"前面
+    // 回到笔记所在的位置：改动过的笔记排到"最近"前面；顺手重建这篇的搜索索引（卡片文字从存盘文件读）
     if (this.model.openedId.length > 0) {
       this.store?.touch(this.model.openedId);
+      const closed: NoteMeta | undefined = this.store?.get(this.model.openedId);
+      if (closed !== undefined) {
+        this.store?.reindex(this.workspace, closed);
+      }
     }
     this.model.openedId = '';
     this.model.sidebarOpen = !this.model.sidebarFloats();
@@ -508,6 +549,7 @@ export class AppController implements AppActions {
     }
     note.title = title;
     this.store?.updateNote(note, true);
+    this.store?.reindex(this.workspace, note);
     // 导图笔记的根节点标题 = 笔记标题（交给引擎；根节点 id 约定为 "$root"）
     this.engines.get(id)?.send(EngineCommands.setTitle('$root', title));
     this.reloadNotes();
@@ -534,6 +576,8 @@ export class AppController implements AppActions {
         this.model.notebooks = this.store.notebooks();
         this.model.folders = this.store.folders();
         this.model.trash = this.model.section === HomeSection.Trash ? this.store.trash() : [];
+        this.model.tags = this.store.tags();
+        this.model.noteTagIds = this.store.noteTags();
       }
     } catch (e) {
       Log.e(`读取笔记列表失败 ${JSON.stringify(e)}`);
@@ -591,6 +635,13 @@ export class AppController implements AppActions {
     } else if (kind === NameDialogKind.NewNotebook) {
       const colors: string[] = ['sky', 'rose', 'amber', 'mint', 'violet', 'teal', 'lemon', 'pink'];
       this.model.nameColor = colors[this.model.notebooks.length % colors.length];
+    } else if (kind === NameDialogKind.NewTag) {
+      const colors: string[] = ['sky', 'rose', 'amber', 'mint', 'violet', 'teal', 'lemon', 'pink'];
+      this.model.nameColor = colors[this.model.tags.length % colors.length];
+    } else if (kind === NameDialogKind.RenameTag) {
+      const t: TagInfo | undefined = this.model.tag(targetId);
+      this.model.nameValue = t === undefined ? '' : t.name;
+      this.model.nameColor = t === undefined ? 'sky' : t.color;
     }
     this.uiContext.animateTo({ duration: Motion.baseMs, curve: Motion.base() }, () => {
       this.model.nameDialog = kind;
@@ -622,6 +673,11 @@ export class AppController implements AppActions {
       this.reloadNotes();
     } else if (kind === NameDialogKind.RenameNote) {
       this.renameNote(target, name);
+    } else if (kind === NameDialogKind.NewTag) {
+      this.addTag(name, color);
+    } else if (kind === NameDialogKind.RenameTag) {
+      this.store.updateTag(target, name, color);
+      this.reloadNotes();
     }
   }
 
@@ -681,8 +737,20 @@ export class AppController implements AppActions {
   }
 
   moveNoteTo(notebookId: string, folderId: string): void {
-    const n: NoteMeta | undefined = this.store?.get(this.model.movingNoteId);
+    const batch: string[] = this.model.movingBatch;
+    const single: string = this.model.movingNoteId;
     this.model.movingNoteId = '';
+    this.model.movingBatch = [];
+    const nb: NotebookInfo | undefined = this.model.notebook(notebookId);
+    const f: FolderInfo | undefined = folderId.length > 0 ? this.model.folder(folderId) : undefined;
+    const place: string = f !== undefined ? f.name : (nb === undefined ? '' : nb.name);
+    if (batch.length > 0) {
+      this.store?.moveMany(batch, notebookId, folderId);
+      this.reloadNotes();
+      this.showToast(`已把 ${batch.length} 篇移到"${place}"`);
+      return;
+    }
+    const n: NoteMeta | undefined = this.store?.get(single);
     if (n === undefined) {
       return;
     }
@@ -690,14 +758,13 @@ export class AppController implements AppActions {
     n.folderId = folderId;
     this.store?.updateNote(n, false);
     this.reloadNotes();
-    const nb: NotebookInfo | undefined = this.model.notebook(notebookId);
-    const f: FolderInfo | undefined = folderId.length > 0 ? this.model.folder(folderId) : undefined;
-    this.showToast(`已移到"${f !== undefined ? f.name : (nb === undefined ? '' : nb.name)}"`);
+    this.showToast(`已移到"${place}"`);
   }
 
   cancelMove(): void {
     this.uiContext.animateTo({ duration: Motion.fastMs, curve: Motion.fast() }, () => {
       this.model.movingNoteId = '';
+      this.model.movingBatch = [];
     });
   }
 
@@ -844,6 +911,325 @@ export class AppController implements AppActions {
     } else {
       this.engines.set(noteId, sink);
     }
+  }
+
+  // ---------------- 搜索（文档/04 2.8；C1） ----------------
+
+  openSearch(): void {
+    if (this.model.openedId.length > 0) {
+      this.closeNote();
+    }
+    this.model.section = HomeSection.Search;
+    this.model.notebookId = '';
+    this.model.folderId = '';
+    this.closeFloatingSidebar();
+  }
+
+  search(query: string): void {
+    this.model.searchQuery = query;
+    if (this.store === undefined || query.trim().length === 0) {
+      this.model.searchHits = [];
+      return;
+    }
+    this.model.searchHits = this.store.search(query);
+  }
+
+  openSearchHit(noteId: string, query: string): void {
+    if (query.trim().length > 0) {
+      this.model.searchHistory = this.settings.pushSearchHistory(query);
+    }
+    this.openNote(noteId);
+  }
+
+  clearSearchHistory(): void {
+    this.settings.clearSearchHistory();
+    this.model.searchHistory = [];
+  }
+
+  // ---------------- 标签（文档/04 1.1、2.9；C2） ----------------
+
+  openTag(tagId: string): void {
+    if (this.model.openedId.length > 0) {
+      this.closeNote();
+    }
+    this.model.section = HomeSection.Tags;
+    this.model.tagFilter = tagId;
+    this.model.notebookId = '';
+    this.model.folderId = '';
+    this.closeFloatingSidebar();
+  }
+
+  addTag(name: string, color: string): void {
+    const n: string = name.trim();
+    if (n.length === 0 || this.store === undefined) {
+      return;
+    }
+    const t: TagInfo = this.store.addTag(n, color);
+    // 正在给笔记挑标签时新建的，直接打上
+    if (this.model.tagSheetNote.length > 0) {
+      const ids: string[] = this.model.tagBatch.length > 0 ? this.model.tagBatch : [this.model.tagSheetNote];
+      this.store.addTagToNotes(ids, t.id);
+    }
+    this.reloadNotes();
+  }
+
+  deleteTag(tagId: string): void {
+    const t: TagInfo | undefined = this.model.tag(tagId);
+    if (t === undefined) {
+      return;
+    }
+    this.confirm('删除标签', `删除标签“${t.name}”？笔记本身不会被删。`, () => {
+      this.store?.deleteTag(tagId);
+      if (this.model.tagFilter === tagId) {
+        this.model.tagFilter = '';
+      }
+      this.reloadNotes();
+    });
+  }
+
+  startTagging(noteIds: string[]): void {
+    if (noteIds.length === 0) {
+      return;
+    }
+    this.model.tagBatch = noteIds.length > 1 ? noteIds.slice() : [];
+    this.model.tagSheetNote = noteIds[0];
+  }
+
+  toggleNoteTag(noteId: string, tagId: string): void {
+    if (this.store === undefined) {
+      return;
+    }
+    if (this.model.tagBatch.length > 0) {
+      // 多篇：这个标签只要有一篇没有就都加上，全都有了就都去掉
+      let allHave: boolean = true;
+      for (const id of this.model.tagBatch) {
+        const ids: string[] | undefined = this.model.noteTagIds[id];
+        if (ids === undefined || ids.indexOf(tagId) < 0) {
+          allHave = false;
+          break;
+        }
+      }
+      for (const id of this.model.tagBatch) {
+        const cur: string[] = (this.model.noteTagIds[id] ?? []).filter((t: string) => t !== tagId);
+        if (!allHave) {
+          cur.push(tagId);
+        }
+        this.store.setNoteTags(id, cur);
+      }
+    } else {
+      const cur: string[] = (this.model.noteTagIds[noteId] ?? []).slice();
+      const i: number = cur.indexOf(tagId);
+      if (i >= 0) {
+        cur.splice(i, 1);
+      } else {
+        cur.push(tagId);
+      }
+      this.store.setNoteTags(noteId, cur);
+    }
+    this.reloadNotes();
+  }
+
+  closeTagging(): void {
+    this.model.tagSheetNote = '';
+    this.model.tagBatch = [];
+  }
+
+  // ---------------- 多选批量（文档/04 2.2；C4） ----------------
+
+  deleteNotes(ids: string[]): void {
+    if (ids.length === 0) {
+      return;
+    }
+    if (ids.indexOf(this.model.openedId) >= 0) {
+      this.closeNote();
+    }
+    this.model.openTabs = this.model.openTabs.filter((t: string) => ids.indexOf(t) < 0);
+    this.store?.softDeleteMany(ids);
+    this.reloadNotes();
+    this.showToast(`已把 ${ids.length} 篇移到回收站，30 天内可恢复`);
+  }
+
+  restoreNotes(ids: string[]): void {
+    if (ids.length === 0) {
+      return;
+    }
+    this.store?.restoreMany(ids);
+    this.reloadNotes();
+    this.showToast(`已恢复 ${ids.length} 篇`);
+  }
+
+  purgeNotes(ids: string[]): void {
+    if (ids.length === 0) {
+      return;
+    }
+    this.confirm('彻底删除', `彻底删除这 ${ids.length} 篇笔记？删除后无法恢复。`, () => {
+      for (const id of ids) {
+        this.workspace.remove(id);
+        this.store?.purge(id);
+      }
+      this.reloadNotes();
+    });
+  }
+
+  starNotes(ids: string[], on: boolean): void {
+    if (ids.length === 0) {
+      return;
+    }
+    this.store?.setStarredMany(ids, on);
+    this.reloadNotes();
+  }
+
+  startMoveMany(ids: string[]): void {
+    if (ids.length === 0) {
+      return;
+    }
+    this.model.movingBatch = ids.slice();
+    this.startMove(ids[0]);
+  }
+
+  setSortMode(mode: string): void {
+    this.model.sortMode = AppController.sortModeOf(mode);
+    this.settings.put(KEY_SORT_MODE, this.model.sortMode);
+  }
+
+  // ---------------- 导出 / 分享（C3） ----------------
+
+  exportNote(noteId: string): void {
+    const n: NoteMeta | undefined = this.find(noteId);
+    if (n === undefined || this.exporting) {
+      return;
+    }
+    const isMap: boolean = n.kind === NoteKind.Map || n.kind === NoteKind.StudySet || n.kind === NoteKind.Canvas;
+    const labels: string[] = isMap ? ['OPML 大纲', 'PNG 图片', 'PDF'] : ['PNG 图片', 'PDF'];
+    const title: string = `导出“${n.title.length > 0 ? n.title : '未命名'}”`;
+    const opts: promptAction.ActionMenuOptions = isMap ? {
+      title: title,
+      buttons: [{ text: labels[0], color: '#0F172A' }, { text: labels[1], color: '#0F172A' }, { text: labels[2], color: '#0F172A' }]
+    } : {
+      title: title,
+      buttons: [{ text: labels[0], color: '#0F172A' }, { text: labels[1], color: '#0F172A' }]
+    };
+    this.exporting = true;
+    this.uiContext.getPromptAction().showActionMenu(opts).then((r: promptAction.ActionMenuSuccessResponse) => {
+      const text: string = r.index >= 0 && r.index < labels.length ? labels[r.index] : '';
+      if (text.length === 0) {
+        this.exporting = false;
+        return;
+      }
+      this.runExport(n, text).finally(() => {
+        this.exporting = false;
+      });
+    }).catch((e: BusinessError) => {
+      this.exporting = false;
+      Log.w(`导出菜单取消 ${e.code}`);
+    });
+  }
+
+  private async runExport(n: NoteMeta, choice: string): Promise<void> {
+    this.flushAll();
+    const title: string = n.title.length > 0 ? n.title : '未命名';
+    const isMap: boolean = n.kind === NoteKind.Map || n.kind === NoteKind.StudySet || n.kind === NoteKind.Canvas;
+    let r: ExportResult;
+    if (choice.startsWith('OPML')) {
+      r = this.exporter.exportOpml(title, this.notePath(n.id) + '.stub.json');
+    } else {
+      if (isMap) {
+        const sink: EngineSink | undefined = this.engines.get(n.id);
+        r = this.exporter.exportMapPng(title, sink === undefined ? 0 : sink.handleId());
+      } else {
+        // 手写页（Pen Kit）截 'motu-ink-pane'；富文本等其他页截 'motu-engine-pane'（ohos-shell 的 RichNoteView 用 'motu-rich-pane'）
+        const paneId: string = this.model.penKitInkOpened() ? 'motu-ink-pane' :
+          (n.kind === NoteKind.Rich ? 'motu-rich-pane' : 'motu-engine-pane');
+        r = await this.exporter.exportSnapshotPng(title, paneId);
+      }
+      if (r.path.length > 0 && choice === 'PDF') {
+        r = await this.exporter.pngToPdf(title, r.path);
+      }
+    }
+    if (r.path.length === 0) {
+      this.showToast(r.message);
+      return;
+    }
+    try {
+      await this.exporter.share(r.path, title);
+    } catch (e) {
+      const err: BusinessError = e as BusinessError;
+      Log.e(`分享面板失败 ${err.code} ${err.message}`);
+      this.showToast(`已导出到应用目录 export/，分享面板打不开（${err.code}）`);
+    }
+  }
+
+  // ---------------- 设置（文档/04 2.9；C5） ----------------
+
+  openSettings(): void {
+    if (this.model.openedId.length > 0) {
+      this.closeNote();
+    }
+    this.model.section = HomeSection.Settings;
+    this.model.notebookId = '';
+    this.model.folderId = '';
+    this.closeFloatingSidebar();
+  }
+
+  setPenDoubleTap(mode: string): void {
+    this.model.penDoubleTap = mode;
+    this.settings.put(KEY_PEN_DOUBLE_TAP, mode);
+  }
+
+  setStylusOnly(on: boolean): void {
+    this.model.stylusOnly = on;
+    this.settings.put(KEY_STYLUS_ONLY, on);
+    // 仅手写笔模式 = 手指不书写（导图页实时生效）
+    if (on && this.model.fingerInk) {
+      this.setFingerInk(false);
+    }
+  }
+
+  setAppearance(mode: string): void {
+    this.model.appearance = mode;
+    this.settings.put(KEY_APPEARANCE, mode);
+    this.applyAppearance(mode);
+  }
+
+  /** 外观：ApplicationContext.setColorMode（API 11），颜色资源与导图主题随之切换 */
+  private applyAppearance(mode: string): void {
+    let cm: ConfigurationConstant.ColorMode = ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET;
+    if (mode === 'light') {
+      cm = ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT;
+    } else if (mode === 'dark') {
+      cm = ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+    }
+    try {
+      this.context.getApplicationContext().setColorMode(cm);
+    } catch (e) {
+      const err: BusinessError = e as BusinessError;
+      Log.w(`设置外观失败 ${err.code} ${err.message}`);
+    }
+  }
+
+  // ---------------- 模板中心（文档/04 2.9；C6） ----------------
+
+  openTemplates(): void {
+    if (this.model.openedId.length > 0) {
+      this.closeNote();
+    }
+    this.model.section = HomeSection.Templates;
+    this.model.notebookId = '';
+    this.model.folderId = '';
+    this.closeFloatingSidebar();
+  }
+
+  /** 笔记模板：先走现有新建流程建富文本笔记（标题取模板名）；模板内容填充等 B7 富文本编辑器接入后由它完成 */
+  useNoteTemplate(templateId: string, name: string): void {
+    this.model.newKind = NoteKind.Rich;
+    this.model.newTitle = name;
+    this.model.newDocName = '';
+    this.model.newTemplateId = '';
+    this.pendingPdfUri = '';
+    Log.i(`模板中心：用笔记模板 ${templateId}`);
+    this.uiContext.animateTo({ duration: Motion.baseMs, curve: Motion.base() }, () => {
+      this.model.newFlow = NewFlowStage.Title;
+    });
   }
 
   // ---------------- 其他 ----------------

@@ -56,7 +56,7 @@ export struct DesktopLayout {
         .constraintSize({ maxWidth: 260 })
         .margin({ left: Dims.rail - 8, right: 8 })
       IconButton({ icon: 'search', touch: false, visualSize: 28, iconSize: 18,
-        onTap: () => this.actions?.showToast('搜索：下一版接入（FTS5 在引擎）') })
+        onTap: () => this.actions?.openSearch() })
       IconButton({ icon: 'undo-2', touch: false, visualSize: 28, iconSize: 18,
         isEnabled: this.model.openedId.length > 0, onTap: () => this.actions?.undo() })
       IconButton({ icon: 'redo-2', touch: false, visualSize: 28, iconSize: 18,
@@ -91,8 +91,8 @@ export struct DesktopLayout {
       IconButton({ icon: 'rotate-ccw', touch: false, selected: this.model.viewMode === ViewMode.Review,
         onTap: () => this.actions?.setView(ViewMode.Review) })
       IconButton({ icon: 'search', touch: false,
-        onTap: () => this.actions?.showToast('搜索：下一版接入') })
-      IconButton({ icon: 'settings', touch: false, onTap: () => this.actions?.openGallery() })
+        onTap: () => this.actions?.openSearch() })
+      IconButton({ icon: 'settings', touch: false, onTap: () => this.actions?.openSettings() })
       Blank()
       IconButton({ icon: 'plus', touch: false, glassy: true, onTap: () => this.actions?.startNew() })
     }

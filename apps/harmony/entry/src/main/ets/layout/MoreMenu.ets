@@ -47,6 +47,10 @@ export function moreMenu(model: AppModel, actions: AppActions | undefined) {
         model.inkBackend = model.inkBackend === 'penkit' ? 'engine' : 'penkit';
       })
     if (model.openedId.length > 0) {
+      MenuItem({ content: '导出 / 分享…' })
+        .onClick(() => actions?.exportNote(model.openedId))
+      MenuItem({ content: '加标签…' })
+        .onClick(() => actions?.startTagging([model.openedId]))
       MenuItem({ content: '关闭笔记' })
         .onClick(() => actions?.closeNote())
     }

@@ -98,6 +98,14 @@ export struct TabletLayout {
         return '收藏';
       case HomeSection.Trash:
         return '回收站';
+      case HomeSection.Search:
+        return '搜索';
+      case HomeSection.Tags:
+        return '标签';
+      case HomeSection.Settings:
+        return '设置';
+      case HomeSection.Templates:
+        return '模板中心';
       case HomeSection.Notebook:
         return this.model.notebook(this.model.notebookId)?.name ?? '墨图';
       default:
@@ -191,7 +199,7 @@ export struct TabletLayout {
       .edgeEffect(EdgeEffect.Spring)
       .layoutWeight(1)
       .margin({ left: 4 })
-      this.toolButton($r('sys.symbol.magnifyingglass'), () => this.actions?.showToast('搜索：下一版接入'))
+      this.toolButton($r('sys.symbol.magnifyingglass'), () => this.actions?.openSearch())
       this.toolButton($r('sys.symbol.plus'), () => this.actions?.startNew())
       Button({ type: ButtonType.Circle, stateEffect: true }) {
         SymbolGlyph($r('sys.symbol.more'))

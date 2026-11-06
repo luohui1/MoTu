@@ -28,6 +28,10 @@ function headingOf(kind: NameDialogKind): string {
       return '新建文件夹';
     case NameDialogKind.RenameFolder:
       return '重命名文件夹';
+    case NameDialogKind.NewTag:
+      return '新建标签';
+    case NameDialogKind.RenameTag:
+      return '标签名称与颜色';
     default:
       return '重命名笔记';
   }
@@ -45,8 +49,10 @@ struct NameDialog {
     this.color = this.model.nameColor;
   }
 
+  /** 带颜色选择的：笔记本（封面色）与标签（标签色） */
   private notebookKind(): boolean {
-    return this.model.nameDialog === NameDialogKind.NewNotebook || this.model.nameDialog === NameDialogKind.RenameNotebook;
+    return this.model.nameDialog === NameDialogKind.NewNotebook || this.model.nameDialog === NameDialogKind.RenameNotebook ||
+      this.model.nameDialog === NameDialogKind.NewTag || this.model.nameDialog === NameDialogKind.RenameTag;
   }
 
   private submit(): void {

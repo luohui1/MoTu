@@ -88,7 +88,7 @@ export struct PhoneLayout {
         .fontWeight(FontWeight.Medium)
         .fontColor(Colors.textPrimary)
       Blank()
-      IconButton({ icon: 'search', onTap: () => this.actions?.showToast('搜索：下一版接入') })
+      IconButton({ icon: 'search', onTap: () => this.actions?.openSearch() })
       IconButton({ icon: 'plus', glassy: true, onTap: () => this.actions?.startNew() })
     }
     .width('100%')
@@ -174,6 +174,7 @@ export struct PhoneLayout {
         .width('100%')
         .height(52)
         .padding({ left: 16, right: 16 })
+        this.meRow('settings', '设置', () => this.actions?.openSettings())
         this.meRow('layout-grid', '控件陈列（设计样稿）', () => this.actions?.openGallery())
         this.meRow('folder', '工作空间', () => this.actions?.reloadNotes())
       }
