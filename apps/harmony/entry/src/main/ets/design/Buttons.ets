@@ -1,5 +1,9 @@
 /*
- * 按钮（组件规范 4：主 = accent 渐变 + 白字，圆角 sm；次 = 玻璃填充 + 描边；文本按钮；图标按钮）。
+ * 按钮只有三种（07 打磨清单 R3，2026-11-06）：
+ *   主按钮 = 实色 accent + 白字，圆角 8，高 40；次按钮 = accent 10% 底 + accent 字，同尺寸；
+ *   图标圆钮 RoundIconBtn = SymbolGlyph，44vp 热区，无底色，按下 accentSoft。
+ *   （原来主按钮是渐变 + 光晕、次按钮是玻璃填充 + 描边：玻璃 / 流光风格已被用户否决，统一去掉。）
+ *   ButtonKind.Text 只为旧调用保留，外观同次按钮的字、无底。
  * 样式对照 设计/style-guide.html 第 4 节 .btn / .ib。
  * 依据：
  *   clickEffect（按下缩放 0.97）：https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-universal-attributes-click-effect
@@ -40,22 +44,15 @@ export struct MButton {
   }
 
   private btnHeight(): number {
-    return this.btnSize === ButtonSize.Large ? 44 : 34;
+    return 40;
   }
 
   private btnRadius(): number {
-    return this.btnSize === ButtonSize.Large ? Radius.md : Radius.sm;
+    return 8;
   }
 
   private textColor(): ResourceColor {
-    switch (this.kind) {
-      case ButtonKind.Primary:
-        return Colors.onAccent;
-      case ButtonKind.Text:
-        return Colors.accent;
-      default:
-        return Colors.textPrimary;
-    }
+    return this.kind === ButtonKind.Primary ? Colors.onAccent : Colors.accent;
   }
 
   @Builder
@@ -65,7 +62,7 @@ export struct MButton {
         MotuIcon({ name: this.icon, iconSize: 18, color: this.textColor() })
       }
       Text(this.label)
-        .fontSize(this.btnSize === ButtonSize.Large ? 15 : 13)
+        .fontSize(this.btnSize === ButtonSize.Large ? 16 : 14)
         .fontWeight(FontWeight.Medium)
         .fontColor(this.textColor())
         .maxLines(1)
@@ -81,9 +78,8 @@ export struct MButton {
         this.inner()
       }
       .borderRadius(this.btnRadius())
-      .linearGradient({ angle: 135, colors: [[Colors.accent, 0], [Colors.accent2, 1]] })
-      .shadow({ radius: 7, color: Colors.accentGlow, offsetX: 0, offsetY: 4 })
-      .opacity(this.isEnabled ? 1 : 0.5)
+      .backgroundColor(Colors.accent)
+      .opacity(this.isEnabled ? (this.pressed ? 0.85 : 1) : 0.4)
       .scale({ x: this.pressed ? 0.97 : 1, y: this.pressed ? 0.97 : 1 })
       .animation({ duration: Motion.fastMs, curve: Curve.EaseOut })
       .onTouch((e: TouchEvent) => this.onPress(e))
@@ -94,12 +90,8 @@ export struct MButton {
         this.inner()
       }
       .borderRadius(this.btnRadius())
-      .backgroundColor(Colors.glassFillStrong)
-      .backgroundEffect({ radius: 12, saturation: 1.4 })
-      .border({ width: 1, color: Colors.glassStrokeIn, radius: this.btnRadius() })
-      .outline({ width: 0.5, color: Colors.glassStrokeOut, radius: this.btnRadius() })
-      .shadow({ radius: 4, color: Colors.shadowGlass, offsetX: 0, offsetY: 2 })
-      .opacity(this.isEnabled ? 1 : 0.5)
+      .backgroundColor(Colors.accentSoft)
+      .opacity(this.isEnabled ? (this.pressed ? 0.85 : 1) : 0.4)
       .scale({ x: this.pressed ? 0.97 : 1, y: this.pressed ? 0.97 : 1 })
       .animation({ duration: Motion.fastMs, curve: Curve.EaseOut })
       .onTouch((e: TouchEvent) => this.onPress(e))
@@ -110,11 +102,82 @@ export struct MButton {
         this.inner()
       }
       .borderRadius(this.btnRadius())
-      .opacity(this.isEnabled ? 1 : 0.5)
+      .backgroundColor(this.pressed ? Colors.accentSoft : Color.Transparent)
+      .opacity(this.isEnabled ? 1 : 0.4)
       .scale({ x: this.pressed ? 0.97 : 1, y: this.pressed ? 0.97 : 1 })
       .animation({ duration: Motion.fastMs, curve: Curve.EaseOut })
       .onTouch((e: TouchEvent) => this.onPress(e))
       .enabled(this.isEnabled)
+      .onClick(() => this.onTap())
+    }
+  }
+}
+
+@Builder
+function noRoundMenu() {
+}
+
+/**
+ * 图标圆钮（07 R3）：系统 SymbolGlyph，44vp 热区（可见圆 36），无底色，按下 / 选中 accentSoft 底。
+ * 列表排序 / 多选 / 新建文件夹 / “全部”这类入口都用它；menu 非空时点开 bindMenu（排序）。
+ */
+@Component
+export struct RoundIconBtn {
+  @Prop label: string = '';
+  @Prop active: boolean = false;
+  @Prop isEnabled: boolean = true;
+  icon: Resource = $r('sys.symbol.more');
+  @State private pressed: boolean = false;
+  onTap: () => void = () => {
+  };
+
+  /** 有菜单（排序）时点开菜单，不走 onTap */
+  @Prop hasMenu: boolean = false;
+  @BuilderParam menu: () => void = noRoundMenu;
+
+  private onPress(e: TouchEvent): void {
+    if (e.type === TouchType.Down) {
+      this.pressed = true;
+    } else if (e.type === TouchType.Up || e.type === TouchType.Cancel) {
+      this.pressed = false;
+    }
+  }
+
+  @Builder
+  glyph() {
+    SymbolGlyph(this.icon)
+      .fontSize(20)
+      .fontColor([this.active ? Colors.accent : Colors.textSecondary])
+  }
+
+  build() {
+    if (this.hasMenu) {
+      Stack() {
+        this.glyph()
+      }
+      .width(36)
+      .height(36)
+      .borderRadius(18)
+      .backgroundColor(this.active || this.pressed ? Colors.accentSoft : Color.Transparent)
+      .responseRegion({ x: -4, y: -4, width: 44, height: 44 })
+      .opacity(this.isEnabled ? 1 : 0.4)
+      .enabled(this.isEnabled)
+      .accessibilityText(this.label)
+      .onTouch((e: TouchEvent) => this.onPress(e))
+      .bindMenu(this.menu)
+    } else {
+      Stack() {
+        this.glyph()
+      }
+      .width(36)
+      .height(36)
+      .borderRadius(18)
+      .backgroundColor(this.active || this.pressed ? Colors.accentSoft : Color.Transparent)
+      .responseRegion({ x: -4, y: -4, width: 44, height: 44 })
+      .opacity(this.isEnabled ? 1 : 0.4)
+      .enabled(this.isEnabled)
+      .accessibilityText(this.label)
+      .onTouch((e: TouchEvent) => this.onPress(e))
       .onClick(() => this.onTap())
     }
   }

@@ -11,6 +11,7 @@ import { AppActions } from '../model/AppActions';
 import { AppModel, HomeSection, NameDialogKind, SortMode } from '../model/AppModel';
 import { namedColor } from '../design/Palette';
 import { Colors, Radius } from '../design/Tokens';
+import { RoundIconBtn } from '../design/Buttons';
 import { DEFAULT_NOTEBOOK, TagInfo } from '../workspace/NoteStore';
 import { FolderInfo, formatTime, NotebookInfo, NoteKind, NoteKinds, NoteMeta } from '../workspace/NoteMeta';
 import { coverArt } from '../design/Illustrations';
@@ -514,36 +515,30 @@ export struct HomeContent {
     }, (n: number) => `${n}:${this.cards().length}`)
   }
 
-  /** 列表页右上角：排序（系统 Select）+ 多选 */
+  @Builder
+  sortMenu() {
+    Menu() {
+      ForEach(SORT_MODES, (m: SortMode, i: number) => {
+        MenuItem({ content: SORT_LABELS[i] })
+          .selected(this.model.sortMode === m)
+          .selectIcon(true)
+          .onClick(() => this.actions?.setSortMode(m))
+      }, (m: SortMode) => `${m}`)
+    }
+  }
+
+  /** 列表页分组标题右侧：排序 + 多选（07 R3：图标圆钮，不用胶囊） */
   @Builder
   listTools() {
-    Row({ space: 8 }) {
-      Select([{ value: SORT_LABELS[0] }, { value: SORT_LABELS[1] }, { value: SORT_LABELS[2] }])
-        .selected(Math.max(0, SORT_MODES.indexOf(this.model.sortMode)))
-        .value(SORT_LABELS[Math.max(0, SORT_MODES.indexOf(this.model.sortMode))])
-        .font({ size: 13 })
-        .fontColor(Colors.textSecondary)
-        .selectedOptionFont({ size: 14, weight: FontWeight.Medium })
-        .optionFont({ size: 14 })
-        .height(32)
-        .backgroundColor(Colors.bgContent)
-        .borderRadius(16)
-        .onSelect((index: number) => this.actions?.setSortMode(SORT_MODES[Math.max(0, Math.min(2, index))]))
-      Button({ type: ButtonType.Capsule, stateEffect: true }) {
-        Row({ space: 6 }) {
-          SymbolGlyph($r('sys.symbol.checkmark_circle'))
-            .fontSize(16)
-            .fontColor([Colors.textSecondary])
-          Text('多选')
-            .fontSize(13)
-            .fontColor(Colors.textSecondary)
+    Row({ space: 4 }) {
+      RoundIconBtn({
+        icon: $r('sys.symbol.sort'), label: `排序：${SORT_LABELS[Math.max(0, SORT_MODES.indexOf(this.model.sortMode))]}`,
+        hasMenu: true,
+        menu: (): void => {
+          this.sortMenu()
         }
-      }
-      .height(32)
-      .padding({ left: 12, right: 12 })
-      .backgroundColor(Colors.bgContent)
-      .border({ width: 1, color: Colors.lineSubtle, radius: 16 })
-      .onClick(() => this.enterSelect(''))
+      })
+      RoundIconBtn({ icon: $r('sys.symbol.checkmark_circle'), label: '多选', onTap: () => this.enterSelect('') })
     }
   }
 
@@ -705,7 +700,21 @@ export struct HomeContent {
     this.header('笔记本', '', () => {
     })
     this.shelf()
-    this.header('最近', '全部', () => this.actions?.openSection(HomeSection.Recent))
+    // “全部”文字链接改成图标圆钮（07 R3）
+    Row() {
+      Column() {
+        this.header('最近', '', () => {
+        })
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+      RoundIconBtn({
+        icon: $r('sys.symbol.chevron_right'), label: '全部最近笔记',
+        onTap: () => this.actions?.openSection(HomeSection.Recent)
+      })
+    }
+    .width('100%')
+    .padding({ right: 24 })
     this.noteCards()
   }
 
@@ -731,20 +740,10 @@ export struct HomeContent {
           .onClick(() => this.actions?.openNotebook(f.notebookId, f.id))
       }, (f: FolderInfo) => `${f.id}:${f.name}`)
       Blank()
-      Button({ type: ButtonType.Capsule, stateEffect: true }) {
-        Row({ space: 6 }) {
-          SymbolGlyph($r('sys.symbol.folder_badge_plus'))
-            .fontSize(18)
-            .fontColor([Colors.accent])
-          Text('新建文件夹')
-            .fontSize(14)
-            .fontColor(Colors.accent)
-        }
-      }
-      .height(36)
-      .padding({ left: 14, right: 14 })
-      .backgroundColor(Colors.accentSoft)
-      .onClick(() => this.actions?.askName(NameDialogKind.NewFolder, this.model.notebookId))
+      RoundIconBtn({
+        icon: $r('sys.symbol.folder_badge_plus'), label: '新建文件夹',
+        onTap: () => this.actions?.askName(NameDialogKind.NewFolder, this.model.notebookId)
+      })
     }
     .width('100%')
     .height(56)
@@ -768,7 +767,19 @@ export struct HomeContent {
 
   @Builder
   trashSection() {
-    this.listHeader('回收站 · 30 天后自动清除', '清空', () => this.actions?.emptyTrash())
+    Row() {
+      Column() {
+        this.header('回收站 · 30 天后自动清除', '', () => {
+        })
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+      // “清空”文字链接改成图标圆钮（07 R3；点了仍先弹确认）
+      RoundIconBtn({ icon: $r('sys.symbol.trash'), label: '清空回收站', onTap: () => this.actions?.emptyTrash() })
+      this.listTools()
+    }
+    .width('100%')
+    .padding({ right: 24 })
     Text('长按卡片：恢复 / 彻底删除；多选可批量')
       .fontSize(12)
       .fontColor(Colors.textTertiary)
