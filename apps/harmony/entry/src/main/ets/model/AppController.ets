@@ -871,6 +871,17 @@ export class AppController implements AppActions {
     this.createNote(NoteKind.Map, '导图自测', '', '');
   }
 
+  /** 调试：打开（没有就新建）标题为「富文本自测」的富文本笔记（aa start ... --ps motu.debugPage rich-test） */
+  openDebugRich(): void {
+    for (const n of this.model.notes) {
+      if (n.kind === NoteKind.Rich && n.title === '富文本自测') {
+        this.openNote(n.id);
+        return;
+      }
+    }
+    this.createNote(NoteKind.Rich, '富文本自测', '', '');
+  }
+
   openGallery(): void {
     this.uiContext.getRouter().pushUrl({ url: 'pages/GalleryPage' }).catch((e: BusinessError) => {
       Log.e(`打开 GalleryPage 失败 ${e.code} ${e.message}`);
