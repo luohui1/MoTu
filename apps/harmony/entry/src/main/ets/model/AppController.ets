@@ -133,6 +133,25 @@ export class AppController implements AppActions {
       this.model.searchBackend = this.store.searchBackend();
     }
     this.reloadNotes();
+    this.retireLegacyNotes();
+  }
+
+  /**
+   * 07 打磨清单 2.1：产品只留手写和导图（2026-11-06 用户决定富文本彻底不做），
+   * 旧的富文本 / 画布笔记启动时移进回收站（30 天内可恢复）并提示一次；移走后列表里不再出现，下次启动不会再提示。
+   */
+  private retireLegacyNotes(): void {
+    const ids: string[] = this.model.notes
+      .filter((n: NoteMeta) => n.kind === NoteKind.Rich || n.kind === NoteKind.Canvas)
+      .map((n: NoteMeta) => n.id);
+    if (ids.length === 0 || this.store === undefined) {
+      return;
+    }
+    this.model.openTabs = this.model.openTabs.filter((t: string) => ids.indexOf(t) < 0);
+    this.store.softDeleteMany(ids);
+    this.reloadNotes();
+    Log.i(`旧富文本 / 画布笔记移进回收站 ${ids.length} 篇`);
+    this.showToast(`${ids.length} 篇旧的富文本 / 画布笔记已移到回收站，30 天内可恢复`);
   }
 
   ready(): boolean {
