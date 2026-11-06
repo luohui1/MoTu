@@ -104,9 +104,6 @@ struct Index {
       const ink: boolean = this.pendingPage === 'map-test-ink';
       this.pendingPage = '';
       this.controller.openDebugMap(ink);
-    } else if (this.pendingPage === 'rich-test') {
-      this.pendingPage = '';
-      this.controller.openDebugRich();
     } else if (this.pendingPage === 'perf-test') {
       this.pendingPage = '';
       this.controller.openDebugPerf();

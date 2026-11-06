@@ -9,7 +9,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $script:Device = $Device
-. (Join-Path $PSScriptRoot 'rich-lib.ps1')
+. (Join-Path $PSScriptRoot 'motu-lib.ps1')
 $out = Join-Path $PSScriptRoot '..\screenshots\perf-baseline.txt'
 
 function Start-Perf {

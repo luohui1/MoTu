@@ -39,10 +39,6 @@ export interface AppActions {
 
   /** 新建菜单里"思维导图笔记 → 从模板创建" */
   chooseTemplate(templateId: string): void;
-  /** 新建菜单里"富文本笔记 → 从模板创建"（素材/笔记模板 的 id，列表见 engine/RichTemplates.list） */
-  chooseRichTemplate(templateId: string, name: string): void;
-  /** RichNoteView 打开新建的富文本笔记时取走它的模板 id（没有返回空串） */
-  takeRichTemplate(noteId: string): string;
   /** 沙盒素材目录（motu_engine_new 的 assets_root） */
   assetsRoot(): string;
   /** 笔记数据文件路径（motu_engine_open_map_note 的 path） */

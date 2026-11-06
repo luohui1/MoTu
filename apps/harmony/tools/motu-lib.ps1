@@ -1,4 +1,4 @@
-# 富文本页自测的公共函数（dot-source：. $PSScriptRoot\rich-lib.ps1）。
+# 真机自测的公共函数（dot-source：. $PSScriptRoot\motu-lib.ps1）：前台检查、截图、点按 / 打字、按文字找控件、读日志。
 # 只在墨图窗口在前台时注入输入；控件按文字 / 无障碍文字从 uitest dumpLayout 里找。
 param()
 $script:hdc = 'D:\APPS\DevEco Studio\sdk\default\openharmony\toolchains\hdc.exe'

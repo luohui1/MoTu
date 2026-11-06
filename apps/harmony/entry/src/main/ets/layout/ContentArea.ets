@@ -11,7 +11,6 @@ import { NoteKind, NoteMeta } from '../workspace/NoteMeta';
 import { SplitPane } from './SplitPane';
 import { EngineView } from '../engine/EngineView';
 import { PenKitInkView } from '../engine/PenKitInkView';
-import { RichNoteView } from '../engine/RichNoteView';
 import { HomeContent } from './HomeContent';
 
 @Component
@@ -88,17 +87,7 @@ export struct ContentArea {
 
   @Builder
   enginePane() {
-    if (this.openedKind() === NoteKind.Rich) {
-      // 富文本：系统 RichEditor + 整页手写层（engine/RichNoteView）；按笔记 id 重建，换笔记时旧的先存盘
-      Column() {
-        ForEach([this.model.openedId], (id: string) => {
-          RichNoteView({ noteId: id, topInset: this.topInset, actions: this.actions })
-        }, (id: string) => id)
-      }
-      .width('100%')
-      .height('100%')
-      .backgroundColor(Colors.bgContent)
-    } else if (this.openedKind() === NoteKind.Canvas) {
+    if (this.openedKind() === NoteKind.Rich || this.openedKind() === NoteKind.Canvas) {
       Column() {
         this.pendingEngine(this.openedKind())
       }

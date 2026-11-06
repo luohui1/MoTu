@@ -29,7 +29,7 @@ import { EngineCommands, MOD_ALT, MOD_CTRL, MOD_META, MOD_SHIFT } from './Engine
 import { hasModifier } from '../layout/Shortcuts';
 import { DropHandler, DropItem, DropKind } from '../system/DropHandler';
 import { ImportedImage, RichImages } from './RichImages';
-import { RichFiles } from './RichDoc';
+import { fileUri } from '@kit.CoreFileKit';
 
 /** 卡片图片：默认显示宽（逻辑像素）、交给引擎的像素长边 */
 const CARD_IMG_W: number = 240;
@@ -350,7 +350,7 @@ export struct EngineView {
     if (part === 'image' && onSel && (this.sel.image ?? '').length > 0) {
       // 点卡片里的图片：全屏看大图
       this.closeInk();
-      this.viewUri = RichFiles.uriOf(`${this.imagesDir()}/${this.sel.image}`);
+      this.viewUri = fileUri.getUriFromPath(`${this.imagesDir()}/${this.sel.image}`);
       return;
     }
     if (part === 'formula' && onSel && (this.sel.formula ?? '').length > 0) {

@@ -1,10 +1,10 @@
 /*
- * 富文本笔记的图片来源（文档/04 4.1、06 B4）：相册 / 拍照 / 文档扫描，全部走系统组件，不申请相册 / 相机权限：
+ * 图片来源（导图卡片图片块，文档/06 D1；原为富文本 B4 所写，富文本已停用）：相册 / 拍照 / 文档扫描，全部走系统组件，不申请相册 / 相机权限：
  *   - 相册：photoAccessHelper.PhotoViewPicker（用户选中即临时授权）；
  *   - 拍照：cameraPicker.pick（系统相机拍完回结果 URI）；
- *   - 扫描：Vision Kit DocumentScanner 组件（自动裁边、矫正、增强），在 RichNoteView 里全屏弹出。
+ *   - 扫描：Vision Kit DocumentScanner 组件（自动裁边、矫正、增强），由页面全屏弹出。
  * 入库：解码时按长边 ≤ 2048 缩小（ImageSource.createPixelMap desiredSize），PNG 仍存 PNG（保留透明），其余存 JPEG，
- *   放进笔记目录 images/，正文里只记文件名（RichDoc 的 'i:<文件名>'）。
+ *   放进笔记目录 images/，卡片里只记文件名。
  * 依据（对照 DevEco 6.0.1 SDK 核对）：
  *   @ohos.file.photoAccessHelper PhotoViewPicker.select / PhotoSelectResult.photoUris
  *   @ohos.multimedia.cameraPicker pick(context, [PHOTO], PickerProfile) → PickerResult.resultUri
