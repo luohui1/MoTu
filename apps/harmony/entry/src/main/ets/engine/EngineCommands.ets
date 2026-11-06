@@ -471,6 +471,11 @@ export class EngineCommands {
     return JSON.stringify(new SwitchCmd('set_minimap', on));
   }
 
+  /** 大纲（文档/06 D4）：按层级线排成的树 {"ok","roots":[{id,title,children}]} */
+  static getOutline(): string {
+    return JSON.stringify(new CmdOnly('get_outline'));
+  }
+
   /** 聚焦分支（文档/06 D3）：视图放下选中卡片和它看得见的全部下游 */
   static fitBranch(): string {
     return JSON.stringify(new CmdOnly('fit_branch'));

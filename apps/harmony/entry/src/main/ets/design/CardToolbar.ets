@@ -21,7 +21,7 @@ import { EngineCommands } from '../engine/EngineCommands';
 import { MapTool } from './MapToolbar';
 import { Colors, Radius } from './Tokens';
 import { ColorChoice, FontChoice, TEXT_COLORS, TextStyles } from '../engine/TextStyles';
-import { AppModel } from '../model/AppModel';
+import { AppModel, ViewMode } from '../model/AppModel';
 import { AppActions } from '../model/AppActions';
 import { HIGHLIGHTS, ParaKind, RichFmt } from '../engine/RichDoc';
 
@@ -655,6 +655,10 @@ export struct NoteToolbar {
     BarBtn({
       icon: $r('sys.symbol.square_grid_2x2'), label: '缩略图', active: this.minimapOn,
       onTap: () => this.send(EngineCommands.setMinimap(!this.minimapOn))
+    })
+    BarBtn({
+      icon: $r('sys.symbol.list_bullet'), label: '大纲', active: this.model.viewMode === ViewMode.Outline,
+      onTap: () => this.actions?.setView(this.model.viewMode === ViewMode.Outline ? ViewMode.Map : ViewMode.Outline)
     })
     this.divider()
     BarBtn({

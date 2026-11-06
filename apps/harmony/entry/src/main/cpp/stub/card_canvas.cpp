@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <set>
 
 namespace motu {
@@ -2022,6 +2023,56 @@ std::string CardCanvas::command(const Json &j, const CView &v, bool &changed)
             caretIdx = idx;
         }
         return "{\"ok\":true}";
+    }
+    if (cmd == "get_outline") {
+        // 大纲（文档/06 D4）：按层级线把卡片排成树；同一层按位置从上到下（同高从左到右）。没有标题的卡片用正文开头
+        std::function<std::string(const std::string &, int)> nodeJson;
+        auto byPos = [this](std::vector<std::string> &ids) {
+            std::sort(ids.begin(), ids.end(), [this](const std::string &a, const std::string &b) {
+                const Card *ca = card(a);
+                const Card *cb = card(b);
+                if (ca == nullptr || cb == nullptr) {
+                    return a < b;
+                }
+                return std::fabs(ca->y - cb->y) > 1 ? ca->y < cb->y : ca->x < cb->x;
+            });
+        };
+        nodeJson = [&](const std::string &id, int depth) -> std::string {
+            const Card *c = card(id);
+            if (c == nullptr) {
+                return std::string();
+            }
+            std::string label = c->title;
+            if (label.empty()) {
+                label = c->body.substr(0, u8Offset(c->body, 40));
+            }
+            std::string o = "{\"id\":" + quote(c->id) + ",\"title\":" + quote(label) + ",\"children\":[";
+            if (depth < 64) {
+                std::vector<std::string> kids = treeChildren(id);
+                byPos(kids);
+                bool first = true;
+                for (const auto &k : kids) {
+                    const std::string kj = nodeJson(k, depth + 1);
+                    if (!kj.empty()) {
+                        o += (first ? "" : ",") + kj;
+                        first = false;
+                    }
+                }
+            }
+            return o + "]}";
+        };
+        std::vector<std::string> roots;
+        for (const auto &c : d->cards) {
+            if (treeParent(c.id).empty()) {
+                roots.push_back(c.id);
+            }
+        }
+        byPos(roots);
+        std::string o = "{\"ok\":true,\"roots\":[";
+        for (size_t i = 0; i < roots.size(); ++i) {
+            o += (i > 0 ? "," : "") + nodeJson(roots[i], 0);
+        }
+        return o + "]}";
     }
     if (cmd == "get_card") {
         // 就地编辑打开时取卡片的标题、标题样式、正文（不必等下一帧状态）

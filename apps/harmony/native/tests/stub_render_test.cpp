@@ -866,6 +866,13 @@ int main(int argc, char **argv)
                        "fit_branch：视图换了缩放，选中卡片在可见区里");
                 apply(e, R"({"cmd":"focus","node":"$selection","zoom":1,"x":120,"y":96})");
             }
+            // 大纲（文档/06 D4）：按层级线排成树
+            {
+                const std::string ol = ::apply(e, R"({"cmd":"get_outline"})");
+                expect(ol.find("\"ok\":true,\"roots\":[{") != std::string::npos && ol.find("\"title\":\"父甲\"") != std::string::npos &&
+                           ol.find("\"children\":[{") != std::string::npos,
+                       "get_outline：按层级线排成树，带下游");
+            }
             // q. 手写面板实时改卡片（set_card live）：连续几次只算一步撤销；中间插进别的改动就重新算
             apply(e, R"({"cmd":"set_card","node":"$selection","title":"实时甲","live":true})");
             apply(e, R"({"cmd":"set_card","node":"$selection","title":"实时甲乙","live":true})");

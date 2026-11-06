@@ -10,7 +10,8 @@
  */
 import nativeEngine from 'libmotu_native.so';
 import { AppActions } from '../model/AppActions';
-import { AppModel } from '../model/AppModel';
+import { AppModel, ViewMode } from '../model/AppModel';
+import { OutlinePanel } from './OutlinePanel';
 import { NoteKind } from '../workspace/NoteMeta';
 import { Colors, Motion, Radius } from '../design/Tokens';
 import { InkToolbar, PEN_BAR_DEFAULT_DOCK, penBarEdges, penBarShift } from '../design/InkToolbar';
@@ -1664,6 +1665,22 @@ export struct EngineView {
           .onSubmit(() => this.commitEdit())
           .onBlur(() => this.commitEdit())
           .transition(TransitionEffect.OPACITY.animation({ duration: Motion.fastMs, curve: Curve.EaseOut }))
+      }
+
+      // 大纲（文档/06 D4）：左侧一栏，点一行定位到卡片
+      if (!this.preview && this.isMap() && this.model.viewMode === ViewMode.Outline) {
+        OutlinePanel({
+          fetch: (): string => this.send(EngineCommands.getOutline()),
+          onPick: (id: string) => {
+            this.send(EngineCommands.select(id));
+            this.send(EngineCommands.focus(id));
+          },
+          onRename: (id: string, title: string) => {
+            this.send(EngineCommands.setTitle(id, title));
+          },
+          onClose: () => this.actions?.setView(ViewMode.Map)
+        })
+          .position({ left: 0, top: 0 })
       }
 
       // 导图：手写面板开着时让位给面板，其余时候笔栏一直在（点一支笔就进入书写）
