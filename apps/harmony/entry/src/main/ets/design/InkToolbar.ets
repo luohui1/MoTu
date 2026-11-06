@@ -50,6 +50,20 @@ export const PEN_BAR_FOLDED: string = 'motu.penBar.folded';
 export const PEN_BAR_PROPS: string = 'motu.penBar.props';
 /** 默认停右侧（用户要求） */
 export const PEN_BAR_DEFAULT_DOCK: number = PenBarDock.Right;
+/** 收藏笔（JSON 数组，元素见 PenFav）与收藏栏是否显示（第二轮 A6，照华为笔记 + Noteshelf） */
+export const PEN_FAVS: string = 'motu.penBar.favs';
+export const PEN_FAVS_SHOWN: string = 'motu.penBar.favsShown';
+/** 最多收藏几支（笔栏竖排时高度有限） */
+const FAVS_MAX: number = 5;
+
+/** 一支收藏笔：笔型 + 颜色 + 粗细 + 不透明度 + 压感，点一下整套换上 */
+interface PenFav {
+  kind: string;
+  color: string;
+  width: number;
+  opacity: number;
+  pressure: boolean;
+}
 
 /** 离画布边缘的距离 */
 const EDGE: number = 12;
@@ -79,6 +93,19 @@ export function penBarShift(dock: number): TranslateOptions {
 /** 橡皮模式，顺序与属性栏 SegmentButton 一致 */
 const ERASE_MODES: string[] = ['point', 'lasso', 'stroke'];
 const ERASE_HINTS: string[] = ['方块擦头，只擦掉划过的那一段', '画一圈，圈里的笔迹擦掉', '碰到哪笔，整笔擦掉'];
+
+const ALL_KINDS: BrushKind[] = [BrushKind.Fountain, BrushKind.Ballpoint, BrushKind.Pencil, BrushKind.Highlighter,
+  BrushKind.Marker, BrushKind.Fineliner, BrushKind.Brush, BrushKind.Calligraphy];
+
+/** 存盘的笔型名 → 枚举（认不出按钢笔） */
+function kindOf(s: string): BrushKind {
+  for (const k of ALL_KINDS) {
+    if (k.toString() === s) {
+      return k;
+    }
+  }
+  return BrushKind.Fountain;
+}
 
 function hex2(v: number): string {
   const s: string = Math.round(Math.min(255, Math.max(0, v))).toString(16).toUpperCase();
@@ -191,6 +218,43 @@ struct OpacityTrack {
   }
 }
 
+/** 收藏栏里的一支笔：浅底圆 + 按粗细缩放的墨点 + 右下角笔型首字（组件：选中状态随 @Prop 刷新） */
+@Component
+struct FavDot {
+  @Prop hex: string = '#2C2F36';
+  @Prop alpha: number = 1;
+  @Prop dot: number = 8;
+  @Prop badge: string = '';
+  @Prop picked: boolean = false;
+
+  build() {
+    Stack() {
+      Circle()
+        .width(30)
+        .height(30)
+        .fill(this.picked ? Colors.accentSoft : '#F2F3F5')
+        .stroke(this.picked ? Colors.accent : 'rgba(0,0,0,0.06)')
+        .strokeWidth(this.picked ? 1.5 : 1)
+      Circle()
+        .width(this.dot)
+        .height(this.dot)
+        .fill(this.hex)
+        .fillOpacity(this.alpha)
+      Text(this.badge)
+        .fontSize(8)
+        .fontColor(Colors.textSecondary)
+        .width(13)
+        .height(13)
+        .textAlign(TextAlign.Center)
+        .borderRadius(6.5)
+        .backgroundColor(Colors.bgContent)
+        .position({ x: 21, y: 21 })
+    }
+    .width(36)
+    .height(36)
+  }
+}
+
 @Component
 export struct InkToolbar {
   @Consume('app') model: AppModel;
@@ -201,6 +265,8 @@ export struct InkToolbar {
   @StorageLink('motu.penBar.dock') dock: number = PEN_BAR_DEFAULT_DOCK;
   @StorageLink('motu.penBar.folded') folded: boolean = false;
   @StorageLink('motu.penBar.props') propsOpen: boolean = false;
+  @StorageLink('motu.penBar.favs') favsJson: string = '[]';
+  @StorageLink('motu.penBar.favsShown') favsShown: boolean = true;
   @State private paletteOpen: boolean = false;
   /** 拖动中笔栏跟手的位移（松手吸附后归零） */
   @State private dragX: number = 0;
@@ -326,6 +392,84 @@ export struct InkToolbar {
       this.lastPen = tool;
     }
     this.actions?.selectTool(tool);
+  }
+
+  // ---------------- 收藏笔 ----------------
+
+  private favs(): PenFav[] {
+    try {
+      const v: PenFav[] = JSON.parse(this.favsJson) as PenFav[];
+      return Array.isArray(v) ? v : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  private favIs(f: PenFav, s: PenSlot | undefined): boolean {
+    return s !== undefined && f.kind === s.kind.toString() && f.color.toUpperCase() === s.color.toUpperCase() &&
+      Math.abs(f.width - s.width) < 0.01 && Math.abs(f.opacity - s.opacity) < 0.01 && f.pressure === s.pressure;
+  }
+
+  /** 拿着的笔正好是某支收藏笔（属性栏的星标点亮、收藏栏那一格高亮） */
+  private favPicked(f: PenFav): boolean {
+    return this.holdingPen() && this.favIs(f, this.slot(this.model.penTool));
+  }
+
+  private starred(): boolean {
+    const s: PenSlot | undefined = this.slot(this.currentPen());
+    return this.favs().some((f: PenFav) => this.favIs(f, s));
+  }
+
+  /** 星标：当前笔已收藏就移出，否则收进最前面（满了挤掉最旧的），并打开收藏栏 */
+  private toggleFav(): void {
+    const s: PenSlot | undefined = this.slot(this.currentPen());
+    if (s === undefined) {
+      return;
+    }
+    const list: PenFav[] = this.favs();
+    const kept: PenFav[] = list.filter((f: PenFav) => !this.favIs(f, s));
+    if (kept.length < list.length) {
+      this.favsJson = JSON.stringify(kept);
+      this.actions?.showToast('已移出收藏');
+      return;
+    }
+    const f: PenFav = {
+      kind: s.kind.toString(), color: s.color, width: s.width, opacity: s.opacity, pressure: s.pressure
+    };
+    this.favsJson = JSON.stringify([f].concat(kept).slice(0, FAVS_MAX));
+    this.favsShown = true;
+  }
+
+  /** 点收藏笔：优先换到同笔型的笔槽，没有就把当前笔换成这个笔型；颜色、粗细、不透明度、压感整套换上 */
+  private applyFav(f: PenFav): void {
+    let slot: number = -1;
+    for (let i = 0; i < this.model.penSlots.length; i++) {
+      if (this.model.penSlots[i].kind.toString() === f.kind) {
+        slot = i;
+        break;
+      }
+    }
+    if (slot < 0) {
+      slot = this.currentPen();
+      this.actions?.setSlotKind(slot, kindOf(f.kind));
+    }
+    this.pick(slot);
+    this.actions?.selectColor(f.color);
+    this.actions?.setSlotWidth(slot, f.width);
+    this.actions?.setSlotOpacity(slot, f.opacity);
+    this.actions?.setSlotPressure(slot, f.pressure);
+  }
+
+  private removeFav(f: PenFav): void {
+    this.favsJson = JSON.stringify(this.favs().filter((g: PenFav) => !(g.kind === f.kind &&
+      g.color.toUpperCase() === f.color.toUpperCase() && Math.abs(g.width - f.width) < 0.01 &&
+      Math.abs(g.opacity - f.opacity) < 0.01 && g.pressure === f.pressure)));
+    this.actions?.showToast('已移出收藏');
+  }
+
+  /** 收藏栏墨点直径：按粗细缩放（5–18） */
+  private favDot(f: PenFav): number {
+    return Math.min(18, Math.max(5, 4 + f.width * 1.4));
   }
 
   /** 改属性前：确保拿着当前笔 */
@@ -577,8 +721,38 @@ export struct InkToolbar {
           .fontSize(11)
           .fontColor(Colors.textTertiary)
       }
+      Blank()
+      // 收藏：把这支笔连同颜色、粗细、不透明度收进笔栏的收藏栏（再点一下移出）
+      Button({ type: ButtonType.Circle, stateEffect: true }) {
+        SymbolGlyph(this.starred() ? $r('sys.symbol.star_fill') : $r('sys.symbol.star'))
+          .fontSize(18)
+          .fontColor([this.starred() ? '#F5A623' : Colors.textSecondary])
+      }
+      .width(30)
+      .height(30)
+      .backgroundColor(Color.Transparent)
+      .accessibilityText(this.starred() ? '移出收藏' : '收藏这支笔')
+      .onClick(() => this.toggleFav())
     }
     .width('100%')
+  }
+
+  /** 收藏栏显示开关（有收藏时才出现） */
+  @Builder
+  favsSwitch() {
+    if (this.favs().length > 0) {
+      Row() {
+        Text(`笔栏显示收藏（${this.favs().length}）`).fontSize(14).fontColor(Colors.textPrimary)
+        Blank()
+        Toggle({ type: ToggleType.Switch, isOn: this.favsShown })
+          .selectedColor(Colors.accent)
+          .onChange((on: boolean) => {
+            this.favsShown = on;
+          })
+      }
+      .width('100%')
+      .height(32)
+    }
   }
 
   /** 橡皮属性：模式 + 擦头大小（圈擦不用大小） */
@@ -645,6 +819,7 @@ export struct InkToolbar {
           this.opacityBlock()
           Divider().color(Colors.lineSubtle)
           this.colorBlock(4)
+          this.favsSwitch()
         }
         .width(PROPS_W)
         .padding({ left: 18, right: 14, top: 16, bottom: 14 })
@@ -660,6 +835,7 @@ export struct InkToolbar {
             this.widthBlock()
             this.pressureBlock()
             this.opacityBlock()
+            this.favsSwitch()
           }
           .width(250)
           Column() {
@@ -782,6 +958,26 @@ export struct InkToolbar {
     }, (t: number) => t.toString())
   }
 
+  /** 收藏栏：点一下整套换上，长按移出 */
+  @Builder
+  favBar() {
+    if (this.favsShown && this.favs().length > 0) {
+      this.sep()
+      ForEach(this.favs(), (f: PenFav) => {
+        FavDot({
+          hex: f.color,
+          alpha: f.opacity,
+          dot: this.favDot(f),
+          badge: penSpec(kindOf(f.kind)).name.substring(0, 1),
+          picked: this.favPicked(f)
+        })
+          .accessibilityText(`收藏：${penSpec(kindOf(f.kind)).name}`)
+          .onClick(() => this.applyFav(f))
+          .gesture(LongPressGesture({ duration: 500 }).onAction(() => this.removeFav(f)))
+      }, (f: PenFav) => `${f.kind}|${f.color}|${f.width}|${f.opacity}|${f.pressure}`)
+    }
+  }
+
   @Builder
   barContent() {
     if (this.vertical()) {
@@ -796,6 +992,7 @@ export struct InkToolbar {
             this.pens()
           }
           .margin({ top: 6 })
+          this.favBar()
           this.sep()
           this.propsToggle()
           this.foldButton()
@@ -819,6 +1016,7 @@ export struct InkToolbar {
             this.pens()
           }
           .margin({ left: 8 })
+          this.favBar()
           this.sep()
           this.propsToggle()
           this.foldButton()
