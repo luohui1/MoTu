@@ -234,6 +234,7 @@ export struct SearchPage {
             Chip({
               label: { text: q },
               size: ChipSize.SMALL,
+              allowClose: false,
               prefixSymbol: { normal: new SymbolGlyphModifier($r('sys.symbol.clock')) },
               onClicked: () => {
                 this.submit(q);

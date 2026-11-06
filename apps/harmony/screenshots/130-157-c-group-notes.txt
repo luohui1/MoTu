@@ -1,0 +1,34 @@
+C 组（搜索 / 标签 / 多选 / 导出 / 设置 / 模板中心）真机自测，2026-11-05，MatePad 11.5 S（192.168.0.11:38351），包 efc6092 + 修正。
+操作全部用 uitest uiInput 注入（点击 / 滑动 / 文字走剪贴板），注入前查 Focus window 是 notes0。
+
+130 home-sidebar-c      首页，侧栏新增 标签 / 模板中心 / 设置 三行
+131 search-empty        顶栏放大镜 → 搜索页空状态（Search 组件 + 引导文案）
+132 search-results      输入“函数”：按来源分组（笔记标题 1 / 导图卡片 5），命中词蓝色加粗；日志确认走 note_fts（fts4 + icu）
+133 search-open-hit     点结果打开“函数极限”导图
+134 search-history      清空搜索词 → “最近搜索”历史 Chip（最多 10 条，可清空）
+135 tags-empty          标签页空状态 + 右上角“新建标签”
+136 tag-new-dialog      新建标签对话框（名称 + 八个语义色）
+137 tags-chips          标签条：全部 / 考研（高级组件 Chip，按标签色着色）
+138 card-menu           笔记卡片长按菜单：加标签… / 导出 / 分享…
+139 tag-sheet           “加标签…”半模态面板（bindSheet）
+140 tag-sheet-checked   勾上“考研”
+141 card-with-tag       卡片下方显示小标签
+142 tag-filter          标签页按“考研”筛选：#考研 + 1 篇；右上角 排序 / 多选
+143 notebook-list-tools 笔记本内页：排序（系统 Select）+ 多选
+144 select-mode         进多选：SelectTitleBar（已选 n 项 / 全选 / 全不选，× 退出）+ 底部 ToolBar（移动 / 加标签 / 收藏 / 删除）
+145 select-two          勾两张卡片（蓝框 + 勾）
+146 after-star          ToolBar“收藏”后：两张带星，侧栏收藏计数 2
+147 sort-by-title       排序改“标题”：导图自测 / 实验设计框架 / 手写自测 / 头脑风暴 / 未命名…
+148 recent-list + 148-list-scroll-perf.txt
+                        “最近”列表来回滑动 8 次，合成器帧率：滑动中的秒 120 帧，间隔 P50 8.3 ms / P95 8.4 ms（文件里第 193–204 秒那段）
+149 export-menu         导图工具栏“视图 → 导出”→ 系统操作菜单：OPML 大纲 / PNG 图片 / PDF
+150 share-opml          选 OPML → 系统分享面板（函数极限.opml 686 B）；文件拉回核对：树由层级线推出，正文进 _note
+151 ink-export-menu     手写页 “⋯ → 导出 / 分享…” → PNG 图片 / PDF
+152 share-ink-pdf       选 PDF → 分享面板（手写自测.pdf 1.37 MB，带缩略图；组件截图 + PDF Kit addImageObject）
+153 settings            设置页：手写笔（双击笔身 / 仅手写笔）/ 编辑器 / 外观 / 关于（ComposeListItem）
+154 settings-dark       外观选“深色”立即生效（setColorMode）；测完已改回“跟随系统”
+155 templates-notes     模板中心“笔记模板 30”，按分类分组，占位色块 + 图标（素材库无 preview.png）
+156 templates-maps      “导图模板 38”
+157 template-use-dialog 导图模板“使用”→ 现有新建流程的标题对话框
+
+未做：导图 PNG（等 ohos-shell 的 exportPng NAPI，菜单里选了会提示先用 OPML）；真笔双击 / 仅手写笔的实际响应由 pen-strokes 读 preferences 后生效。

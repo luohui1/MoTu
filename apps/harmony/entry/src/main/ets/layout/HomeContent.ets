@@ -483,23 +483,28 @@ export struct HomeContent {
     return list;
   }
 
-  /** 多选顶栏：下拉项“已选 n / 全选 / 全不选”，右侧 × 退出 */
+  /**
+   * 多选顶栏：下拉项“已选 n / 全选 / 全不选”，右侧 × 退出。
+   * SelectTitleBar 的 options 不是状态变量，改了不刷新：按已选数做 ForEach 键，数字一变整个标题栏重建。
+   */
   @Builder
   selectBar() {
-    SelectTitleBar({
-      options: [{ value: `已选 ${this.selectedIds.length} 项` }, { value: '全选' }, { value: '全不选' }],
-      selected: 0,
-      hidesBackButton: true,
-      subtitle: `共 ${this.cards().length} 篇`,
-      menuItems: [{ value: $r('app.media.ic_x'), isEnabled: true, action: () => this.exitSelect() }],
-      onSelected: (index: number) => {
-        if (index === 1) {
-          this.selectAll(true);
-        } else if (index === 2) {
-          this.selectAll(false);
+    ForEach([this.selectedIds.length], (n: number) => {
+      SelectTitleBar({
+        options: [{ value: `已选 ${n} 项` }, { value: '全选' }, { value: '全不选' }],
+        selected: 0,
+        hidesBackButton: true,
+        subtitle: `共 ${this.cards().length} 篇`,
+        menuItems: [{ value: $r('app.media.ic_x'), isEnabled: true, action: () => this.exitSelect() }],
+        onSelected: (index: number) => {
+          if (index === 1) {
+            this.selectAll(true);
+          } else if (index === 2) {
+            this.selectAll(false);
+          }
         }
-      }
-    })
+      })
+    }, (n: number) => `${n}:${this.cards().length}`)
   }
 
   /** 列表页右上角：排序（系统 Select）+ 多选 */

@@ -10,7 +10,6 @@ import { fileIo as fs } from '@kit.CoreFileKit';
 import { SubHeader } from '@kit.ArkUI';
 import { AppActions } from '../model/AppActions';
 import { AppModel } from '../model/AppModel';
-import { MotuIcon } from '../design/MotuIcon';
 import { namedColor } from '../design/Palette';
 import { Colors, Radius } from '../design/Tokens';
 import { Log } from '../common/Log';
@@ -89,7 +88,11 @@ struct TemplateCard {
             angle: 160,
             colors: [[namedColor(categoryColor(this.category)).soft, 0], ['#FFFFFF', 1]]
           })
-        MotuIcon({ name: this.icon.length > 0 ? this.icon : 'file-text', iconSize: 36, color: namedColor(categoryColor(this.category)).hex })
+        // 系统 Symbol：笔记模板用文档图标，导图模板用导图图标（Lucide 图标名只在 MotuIcon 有映射的才显示得好，这里统一用 Symbol）
+        SymbolGlyph(this.icon === 'network' ? $r('sys.symbol.point_bottomleft_forward_to_point_topright_scurvepath') :
+          $r('sys.symbol.doc_text'))
+          .fontSize(40)
+          .fontColor([namedColor(categoryColor(this.category)).hex])
         Text(this.category)
           .fontSize(10)
           .fontColor(namedColor(categoryColor(this.category)).hex)

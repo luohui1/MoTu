@@ -46,9 +46,11 @@ export struct TagChips {
         Flex({ wrap: FlexWrap.Wrap }) {
           Column() {
             Chip({
-              label: { text: '全部', fontColor: this.model.tagFilter.length === 0 ? Colors.accent : Colors.textSecondary },
+              label: { text: '全部', fontColor: Colors.textSecondary, activatedFontColor: Colors.accent },
               activated: this.model.tagFilter.length === 0,
-              backgroundColor: this.model.tagFilter.length === 0 ? Colors.accentSoft : Colors.bgContent,
+              allowClose: false,
+              backgroundColor: Colors.bgContent,
+              activatedBackgroundColor: Colors.accentSoft,
               onClicked: () => this.actions?.openTag('')
             })
           }
@@ -56,9 +58,18 @@ export struct TagChips {
           ForEach(this.model.tags, (t: TagInfo) => {
             Column() {
               Chip({
-                label: { text: t.count > 0 ? `${t.name} ${t.count}` : t.name, fontColor: namedColor(t.color).hex },
-                prefixSymbol: { normal: new SymbolGlyphModifier($r('sys.symbol.bookmark_fill')).fontColor([namedColor(t.color).hex]) },
+                label: {
+                  text: t.count > 0 ? `${t.name} ${t.count}` : t.name,
+                  fontColor: namedColor(t.color).hex,
+                  activatedFontColor: namedColor(t.color).hex
+                },
+                // activated 态取 activated 那个修饰器，所以两态都要给，否则选中后图标消失
+                prefixSymbol: {
+                  normal: new SymbolGlyphModifier($r('sys.symbol.bookmark_fill')).fontColor([namedColor(t.color).hex]),
+                  activated: new SymbolGlyphModifier($r('sys.symbol.bookmark_fill')).fontColor([namedColor(t.color).hex])
+                },
                 activated: this.model.tagFilter === t.id,
+                allowClose: false,
                 backgroundColor: namedColor(t.color).soft,
                 activatedBackgroundColor: namedColor(t.color).soft,
                 onClicked: () => this.actions?.openTag(t.id)
@@ -157,10 +168,11 @@ export struct TagPickerSheet {
             Chip({
               label: { text: t.name, fontColor: namedColor(t.color).hex, activatedFontColor: namedColor(t.color).hex },
               prefixSymbol: {
-                normal: new SymbolGlyphModifier(this.has(t.id) ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.circle'))
-                  .fontColor([namedColor(t.color).hex])
+                normal: new SymbolGlyphModifier($r('sys.symbol.circle')).fontColor([namedColor(t.color).hex]),
+                activated: new SymbolGlyphModifier($r('sys.symbol.checkmark_circle_fill')).fontColor([namedColor(t.color).hex])
               },
               activated: this.has(t.id),
+              allowClose: false,
               backgroundColor: Colors.bgCanvas,
               activatedBackgroundColor: namedColor(t.color).soft,
               onClicked: () => this.actions?.toggleNoteTag(this.model.tagSheetNote, t.id)
