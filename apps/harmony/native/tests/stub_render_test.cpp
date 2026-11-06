@@ -1265,6 +1265,62 @@ cd"}]})");
             expect(a == 36 && b == 48 && c == 28 && d0 == 15 && e0 == 16, "字号 size_to 跳档、A−/A+ 走新档位");
             motu_engine_free(es);
         }
+        // 07 文档 M5 样式面板：6 种形状、填充（无 / 浅色 / 实色）、边框 0/1/2、进线虚线 + 粗细；存盘读回
+        {
+            const std::string sn = outDir + "/style_note";
+#ifdef _WIN32
+            std::error_code se;
+            std::filesystem::remove(std::filesystem::u8path(sn + ".stub.json"), se);
+#else
+            std::remove((sn + ".stub.json").c_str());
+#endif
+            MotuEngine *ey = motu_engine_new(assets.c_str());
+            motu_engine_open_map_note(ey, sn.c_str());
+            const char *shapes[] = {"", "rect", "pill", "ellipse", "underline", "none"};
+            for (int i = 0; i < 6; ++i) {
+                ::apply(ey, R"({"cmd":"add_child","parent":"$root","title":"形)" + std::to_string(i) + R"("})");
+            }
+            for (int i = 0; i < 6; ++i) {
+                const std::string id = nodeByTitle(ey, "形" + std::to_string(i)).id;
+                ::apply(ey, R"({"cmd":"set_card","node":")" + id + R"(","shape":")" + shapes[i] + R"("})");
+            }
+            const std::string id1 = nodeByTitle(ey, "形1").id, id2 = nodeByTitle(ey, "形2").id;
+            ::apply(ey, R"({"cmd":"set_card","node":")" + id1 + R"(","border":2,"line_dash":true,"line_w":3})");
+            ::apply(ey, R"({"cmd":"set_card","node":")" + id2 + R"(","fill":"solid","color":"rose"})");
+            ::apply(ey, R"({"cmd":"select","node":null})");
+            motu_engine_render_rgba(ey, W, H, scale, frame.data(), frame.size());
+            writePng(outDir + "/card_shapes.png", frame, W, H);
+            auto pxAt = [&](float vx, float vy) {
+                const size_t k = (static_cast<size_t>(vy * scale) * W + static_cast<size_t>(vx * scale)) * 4;
+                return k + 3 < frame.size() ? std::array<int, 3>{frame[k + 2], frame[k + 1], frame[k]}
+                                            : std::array<int, 3>{-1, -1, -1};
+            };
+            const NodeInfo n2 = nodeByTitle(ey, "形2"), n4 = nodeByTitle(ey, "形4");
+            const auto solidPx = pxAt(n2.x + n2.w - 14, n2.y + n2.h / 2);
+            const auto underPx = pxAt(n4.x + n4.w - 14, n4.y + n4.h / 2 - 4);
+            const auto linePx = pxAt(n4.x + n4.w / 2, n4.y + n4.h - 1.5f);
+            std::printf("  样式：实色 (%d,%d,%d) 下划线内 (%d,%d,%d) 下划线 (%d,%d,%d)\n", solidPx[0], solidPx[1], solidPx[2],
+                        underPx[0], underPx[1], underPx[2], linePx[0], linePx[1], linePx[2]);
+            // 实色 = 玫红 #F0586A；下划线卡片里面是画布底色（不填充）、底边是卡片色
+            expect(std::abs(solidPx[0] - 240) < 8 && std::abs(solidPx[1] - 88) < 10 && std::abs(solidPx[2] - 106) < 10,
+                   "实色填充画成卡片色");
+            expect(std::abs(underPx[0] - 247) < 6 && std::abs(underPx[2] - 251) < 6 && linePx[2] > linePx[0] + 40,
+                   "下划线形状：不填充、底边一条卡片色");
+            motu_engine_free(ey);
+            MotuEngine *ez = motu_engine_new(assets.c_str());
+            motu_engine_open_map_note(ez, sn.c_str());
+            ::apply(ez, R"({"cmd":"select","node":")" + nodeByTitle(ez, "形1").id + R"("})");
+            motu::Json st;
+            const motu::Json *sj = motu::parseJson(state(ez), st) ? st.get("sel") : nullptr;
+            const bool okSel = sj != nullptr && sj->str("shape") == "rect" && sj->num("border", -9) == 2 &&
+                               sj->boolean("line_dash", false) && sj->num("line_w", 0) == 3;
+            ::apply(ez, R"({"cmd":"select","node":")" + nodeByTitle(ez, "形2").id + R"("})");
+            motu::Json st2;
+            const motu::Json *sj2 = motu::parseJson(state(ez), st2) ? st2.get("sel") : nullptr;
+            expect(okSel && sj2 != nullptr && sj2->str("fill") == "solid" && sj2->str("shape") == "pill",
+                   "样式存盘读回、选中信息带 shape / fill / border / line_dash / line_w");
+            motu_engine_free(ez);
+        }
         // 07 文档 M5：卡片颜色点下去立刻生效（底色 + 边线 + 色条），多选改色改全部选中的卡片
         {
             MotuEngine *ek = motu_engine_new(assets.c_str());

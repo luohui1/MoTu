@@ -67,6 +67,13 @@ export class SelInfo {
   title_color: string = '';
   title_font: string = '';
   title_bold: boolean = false;
+  /** 07 M5 样式：形状（'' 圆角矩形 | rect | pill | ellipse | underline | none）、填充（'' 浅色 | none | solid）、
+   *  边框（-1 默认 1px | 0 | 1 | 2）、进线虚线、进线粗细（0 = 默认 2） */
+  shape?: string;
+  fill?: string;
+  border?: number;
+  line_dash?: boolean;
+  line_w?: number;
 }
 
 /** 还没拿到图的公式：外壳渲染后 setImage */

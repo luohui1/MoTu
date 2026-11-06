@@ -35,6 +35,12 @@ struct Card {
     int density = 1;        // 0 胶囊（只标题）| 1 卡片（标题 + 第一块内容）
     bool collapsed = false; // 折叠层级下游
     bool pinned = false;    // 手动拖过的位置：加层级自动整理时不动它（连同下游）；“整理”按钮会清掉
+    // 07 M5 样式（参考 XMind“样式”）
+    std::string shape;      // "" 圆角矩形 | rect 矩形 | pill 胶囊 | ellipse 椭圆 | underline 下划线 | none 无边框
+    std::string fill;       // "" 浅色（卡片色混进底色）| none 无 | solid 实色（字变白）
+    int border = -1;        // 边框 -1 = 默认 1px | 0 | 1 | 2
+    bool lineDash = false;  // 进线（连到上游的层级线）虚线
+    float lineW = 0;        // 进线粗细 1 / 2 / 3；0 = 默认 2
     // 公式（文档/04 3.1：外壳用 MathJax 渲染成图，经 motu_engine_set_image 按 fkey 交给引擎）
     std::string formula;    // LaTeX，空 = 没有
     std::string fkey;       // 图的键

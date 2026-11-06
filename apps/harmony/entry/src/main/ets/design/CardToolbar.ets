@@ -4,7 +4,8 @@
  *   下一行：当前选项卡的按钮，全部直接摆在栏里（放不下时左右滑）：
  *     开始：改谁（选中的字 / 整张卡片）· A− · 字号下拉（10–48 跳档）· A+ · 粗体 / 斜体 / 下划线 · 一排文字颜色 · 字体下拉；
  *     插入：卡片 / 下游 / 同级 / 容器 / 连线 · 手写 / 公式；
- *     卡片：一排卡片颜色 · 胶囊 / 折叠下游 · 复制 / 删除；多选：对齐 / 等距 / 等宽 · 复制 / 删除；
+ *     卡片：一排卡片颜色 · 形状 / 填充 / 边框 / 线条四个下拉（07 M5）· 只标题 / 折叠下游 · 复制 / 删除；
+ *     多选：对齐 / 等距 / 等宽 · 颜色 · 样式下拉 · 复制 / 删除；
  *     连线：层级线 / 关系线 · 无箭头 / 单向 / 双向 · 标签 · 删除；容器：一排颜色 · 重命名 / 解散 · 删除；
  *     笔刷不在这里：用户要笔刷单独一条、放右边（2026-11-05），由画布上的独立笔栏 design/InkToolbar.ets 管；
  *     视图：整理 / 适应全图 · 网格吸附 / 带下游 / 批注 · 导出。
@@ -33,6 +34,68 @@ class CardColor {
   constructor(name: string, hex: string) {
     this.name = name;
     this.hex = hex;
+  }
+}
+
+class StyleOpt {
+  value: string;
+  label: string;
+
+  constructor(value: string, label: string) {
+    this.value = value;
+    this.label = label;
+  }
+}
+
+/** 07 M5 样式面板（参考 XMind“样式”）：形状 / 填充 / 边框 / 线条 */
+const SHAPES: StyleOpt[] = [new StyleOpt('', '圆角矩形'), new StyleOpt('rect', '矩形'), new StyleOpt('pill', '胶囊'),
+  new StyleOpt('ellipse', '椭圆'), new StyleOpt('underline', '下划线'), new StyleOpt('none', '无边框')];
+const FILLS: StyleOpt[] = [new StyleOpt('none', '无填充'), new StyleOpt('', '浅色填充'), new StyleOpt('solid', '实色填充')];
+const BORDERS: StyleOpt[] = [new StyleOpt('0', '无边线'), new StyleOpt('1', '边线 1px'), new StyleOpt('2', '边线 2px')];
+const LINE_WIDTHS: number[] = [1, 2, 3];
+
+function optLabel(opts: StyleOpt[], value: string): string {
+  const hit: StyleOpt | undefined = opts.find((o: StyleOpt) => o.value === value);
+  return hit !== undefined ? hit.label : opts[0].label;
+}
+
+@Builder
+function noMenu() {
+}
+
+/**
+ * 下拉按钮：当前值 + ▾，点开 bindMenu（字号 / 字体 / 样式）。
+ * 做成子组件：@Builder 按值传的参数状态变了不刷新（见 SegItem 的注释），@Prop 会；菜单用 @BuilderParam 由父组件给（箭头函数保留父组件的 this）。
+ */
+@Component
+struct DropBtn {
+  @Prop text: string = '';
+  /** 按钮上的字用这个字体显示（字体下拉）；空 = 系统默认 */
+  @Prop family: string = '';
+  @Prop minW: number = 44;
+  @Prop label: string = '';
+  @BuilderParam menu: () => void = noMenu;
+
+  build() {
+    Row({ space: 2 }) {
+      Text(this.text)
+        .fontSize(14)
+        .fontFamily(this.family.length > 0 ? this.family : DEFAULT_FAMILY)
+        .fontColor(Colors.textPrimary)
+        .maxLines(1)
+      SymbolGlyph($r('sys.symbol.chevron_down'))
+        .fontSize(12)
+        .fontColor([Colors.textSecondary])
+    }
+    .constraintSize({ minWidth: this.minW })
+    .height(30)
+    .padding({ left: 8, right: 6 })
+    .justifyContent(FlexAlign.SpaceBetween)
+    .borderRadius(8)
+    .backgroundColor(Colors.bgContent)
+    .margin({ left: 2, right: 2 })
+    .accessibilityText(this.label)
+    .bindMenu(this.menu)
   }
 }
 
@@ -488,28 +551,108 @@ export struct NoteToolbar {
     }
   }
 
-  /** 下拉按钮：当前值 + ▾，点开 bindMenu（kind = size | font） */
+  /** 样式改谁：多选时交 $selection（引擎改全部选中的卡片） */
+  private styleTarget(): string {
+    return this.sel.kind === 'cards' ? '$selection' : this.sel.id;
+  }
+
+  private borderValue(): string {
+    const b: number = this.sel.border ?? -1;
+    return b < 0 ? '1' : `${b}`;
+  }
+
+  private lineWidth(): number {
+    const w: number = this.sel.line_w ?? 0;
+    return w > 0 ? w : 2;
+  }
+
   @Builder
-  dropBtn(text: string, family: string, minW: number, label: string, kind: string) {
-    Row({ space: 2 }) {
-      Text(text)
-        .fontSize(14)
-        .fontFamily(family.length > 0 ? family : DEFAULT_FAMILY)
-        .fontColor(Colors.textPrimary)
-        .maxLines(1)
-      SymbolGlyph($r('sys.symbol.chevron_down'))
-        .fontSize(12)
-        .fontColor([Colors.textSecondary])
+  shapeMenu() {
+    Menu() {
+      ForEach(SHAPES, (o: StyleOpt) => {
+        MenuItem({ content: o.label })
+          .selected((this.sel.shape ?? '') === o.value)
+          .selectIcon(true)
+          .onClick(() => this.send(EngineCommands.setCardShape(this.styleTarget(), o.value)))
+      }, (o: StyleOpt) => `s-${o.value}`)
     }
-    .constraintSize({ minWidth: minW })
-    .height(30)
-    .padding({ left: 8, right: 6 })
-    .justifyContent(FlexAlign.SpaceBetween)
-    .borderRadius(8)
-    .backgroundColor(Colors.bgContent)
-    .margin({ left: 2, right: 2 })
-    .accessibilityText(label)
-    .bindMenu(kind === 'size' ? this.sizeMenu() : this.fontMenu())
+  }
+
+  @Builder
+  fillMenu() {
+    Menu() {
+      ForEach(FILLS, (o: StyleOpt) => {
+        MenuItem({ content: o.label })
+          .selected((this.sel.fill ?? '') === o.value)
+          .selectIcon(true)
+          .onClick(() => this.send(EngineCommands.setCardFill(this.styleTarget(), o.value)))
+      }, (o: StyleOpt) => `f-${o.value}`)
+    }
+  }
+
+  @Builder
+  borderMenu() {
+    Menu() {
+      ForEach(BORDERS, (o: StyleOpt) => {
+        MenuItem({ content: o.label })
+          .selected(this.borderValue() === o.value)
+          .selectIcon(true)
+          .onClick(() => this.send(EngineCommands.setCardBorder(this.styleTarget(), Number(o.value))))
+      }, (o: StyleOpt) => `b-${o.value}`)
+    }
+  }
+
+  @Builder
+  lineMenu() {
+    Menu() {
+      MenuItemGroup({ header: '线型' }) {
+        MenuItem({ content: '实线' })
+          .selected(this.sel.line_dash !== true)
+          .selectIcon(true)
+          .onClick(() => this.send(EngineCommands.setCardLine(this.styleTarget(), false, undefined)))
+        MenuItem({ content: '虚线' })
+          .selected(this.sel.line_dash === true)
+          .selectIcon(true)
+          .onClick(() => this.send(EngineCommands.setCardLine(this.styleTarget(), true, undefined)))
+      }
+      MenuItemGroup({ header: '粗细' }) {
+        ForEach(LINE_WIDTHS, (w: number) => {
+          MenuItem({ content: `${w} px` })
+            .selected(this.lineWidth() === w)
+            .selectIcon(true)
+            .onClick(() => this.send(EngineCommands.setCardLine(this.styleTarget(), undefined, w)))
+        }, (w: number) => `w-${w}`)
+      }
+    }
+  }
+
+  /** 卡片 / 多选：样式四个下拉（形状 / 填充 / 边框 / 进线），菜单打开时读当前选中卡片的样式 */
+  @Builder
+  styleDrops() {
+    DropBtn({
+      text: optLabel(SHAPES, this.sel.shape ?? ''), minW: 72, label: '形状',
+      menu: (): void => {
+        this.shapeMenu()
+      }
+    })
+    DropBtn({
+      text: optLabel(FILLS, this.sel.fill ?? ''), minW: 72, label: '填充',
+      menu: (): void => {
+        this.fillMenu()
+      }
+    })
+    DropBtn({
+      text: optLabel(BORDERS, this.borderValue()), minW: 72, label: '边框',
+      menu: (): void => {
+        this.borderMenu()
+      }
+    })
+    DropBtn({
+      text: `${this.sel.line_dash === true ? '虚线' : '实线'} ${this.lineWidth()}px`, minW: 72, label: '连到上游的线',
+      menu: (): void => {
+        this.lineMenu()
+      }
+    })
   }
 
   @Builder
@@ -571,7 +714,12 @@ export struct NoteToolbar {
       .margin({ right: 6 })
     TextBtn({ text: 'A−', on: this.canStyle(), onTap: () => this.onTextStyle('size', -1) })
     // 07 M6：字号下拉直接跳档（原来只能 A− / A+ 一档一档点）
-    this.dropBtn(`${this.dispSize()}`, '', 44, `字号 ${this.dispSize()}`, 'size')
+    DropBtn({
+      text: `${this.dispSize()}`, minW: 44, label: `字号 ${this.dispSize()}`,
+      menu: (): void => {
+        this.sizeMenu()
+      }
+    })
     TextBtn({ text: 'A+', on: this.canStyle(), onTap: () => this.onTextStyle('size', 1) })
     if (!this.isMathSel()) {
       this.divider()
@@ -596,8 +744,13 @@ export struct NoteToolbar {
       }, (c: ColorChoice) => c.label)
       this.divider()
       // 07 M7：字体下拉（只列系统真有的，每项用自己的字体显示，最近用过的置顶）
-      this.dropBtn(TextStyles.fontLabel(this.dispFont()), this.dispFont(), 64, `字体 ${TextStyles.fontLabel(this.dispFont())}`,
-        'font')
+      DropBtn({
+        text: TextStyles.fontLabel(this.dispFont()), family: this.dispFont(), minW: 64,
+        label: `字体 ${TextStyles.fontLabel(this.dispFont())}`,
+        menu: (): void => {
+          this.fontMenu()
+        }
+      })
     } else {
       Text('公式只能改大小')
         .fontSize(12)
@@ -637,9 +790,11 @@ export struct NoteToolbar {
   cardRow() {
     this.swatches()
     this.divider()
+    this.styleDrops()
+    this.divider()
     BarBtn({
       icon: this.sel.density === 'capsule' ? $r('sys.symbol.rectangle_split_1x2') : $r('sys.symbol.rectangle'),
-      label: this.sel.density === 'capsule' ? '展开' : '胶囊',
+      label: this.sel.density === 'capsule' ? '展开' : '只标题',
       onTap: () => this.send(EngineCommands.toggleDensity(this.sel.id))
     })
     if (this.sel.has_children) {
@@ -662,6 +817,10 @@ export struct NoteToolbar {
     ForEach(ALIGN_ITEMS, (a: AlignItem) => {
       BarBtn({ icon: a.icon, label: a.label, onTap: () => this.send(EngineCommands.align(a.mode)) })
     }, (a: AlignItem) => a.mode)
+    this.divider()
+    this.swatches()
+    this.divider()
+    this.styleDrops()
     this.divider()
     BarBtn({
       icon: $r('sys.symbol.plus_square_on_square'), label: '复制',

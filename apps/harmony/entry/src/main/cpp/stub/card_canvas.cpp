@@ -2369,6 +2369,25 @@ std::string CardCanvas::command(const Json &j, const CView &v, bool &changed)
             if (j.get("title_color") != nullptr) {
                 c->tcolor = j.str("title_color");
             }
+            // 07 M5 样式：形状 / 填充 / 边框 / 进线
+            if (j.get("shape") != nullptr) {
+                const std::string v = j.str("shape");
+                c->shape = (v == "rect" || v == "pill" || v == "ellipse" || v == "underline" || v == "none") ? v : "";
+            }
+            if (j.get("fill") != nullptr) {
+                const std::string v = j.str("fill");
+                c->fill = (v == "none" || v == "solid") ? v : "";
+            }
+            if (j.get("border") != nullptr) {
+                c->border = std::max(-1, std::min(2, static_cast<int>(j.num("border", -1))));
+            }
+            if (j.get("line_dash") != nullptr) {
+                c->lineDash = j.boolean("line_dash");
+            }
+            if (j.get("line_w") != nullptr) {
+                const float lw = static_cast<float>(j.num("line_w"));
+                c->lineW = lw >= 1 && lw <= 3 ? std::round(lw) : 0;
+            }
             if (j.get("title_font") != nullptr) {
                 c->tfamily = j.str("title_font");
             }
@@ -2739,6 +2758,16 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
         int sa = 1, sb = 3;
         autoPorts(a->second, b->second, sa, sb, l.kind == "tree");
         curve(a->second, sa, b->second, sb, p);
+        if (l.kind == "tree") {
+            // 下划线形状：层级线接到底边的下划线上（XMind 同样），不接卡片中线
+            const Card *ua = card(l.from), *ub = card(l.to);
+            if (ua != nullptr && ua->shape == "underline" && (sa == 1 || sa == 3)) {
+                p[1] = p[3] = a->second.b() - 1.5f;
+            }
+            if (ub != nullptr && ub->shape == "underline" && (sb == 1 || sb == 3)) {
+                p[7] = p[5] = b->second.b() - 1.5f;
+            }
+        }
         float q[8];
         for (int i = 0; i < 4; ++i) {
             q[i * 2] = X(p[i * 2]);
@@ -2749,13 +2778,9 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
         if (sel) {
             r.cubic(q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], S(9), withAlpha(t.accent, 0.22f));
         }
-        if (l.kind == "tree") {
-            r.cubic(q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], S(sel ? 3.0f : 2.0f),
-                    colorOf(down != nullptr ? down->color : ""));
-        } else {
-            // 关系线：虚线 1.5px 灰
-            const Rgba c = sel ? t.accent : t.relLine;
-            const float w = S(sel ? 2.5f : 1.5f), dash = S(7), gap = S(5);
+        // 虚线贝塞尔（关系线；层级线选了虚线也走这里）
+        auto dashed = [&](float w, Rgba c) {
+            const float dash = S(7), gap = S(5);
             float acc = 0, px = q[0], py = q[1];
             bool on = true;
             std::vector<float> seg = {px, py};
@@ -2783,6 +2808,21 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
                 std::vector<float> ws(seg.size() / 2, w);
                 r.polyline(seg.data(), ws.data(), seg.size() / 2, c);
             }
+        };
+        if (l.kind == "tree") {
+            // 07 M5：进线样式跟着下游卡片（实线 / 虚线，粗细 1 / 2 / 3，默认 2）
+            const float lw = down != nullptr && down->lineW > 0 ? down->lineW : 2.0f;
+            const Rgba lc = colorOf(down != nullptr ? down->color : "");
+            if (down != nullptr && down->lineDash) {
+                dashed(S(sel ? lw + 1 : lw), lc);
+            } else {
+                r.cubic(q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], S(sel ? lw + 1 : lw), lc);
+            }
+        } else {
+            // 关系线：虚线 1.5px 灰
+            const Rgba c = sel ? t.accent : t.relLine;
+            const float w = S(sel ? 2.5f : 1.5f);
+            dashed(w, c);
             auto arrowAt = [&](float tipX, float tipY, float fromX, float fromY) {
                 const float ang = std::atan2(tipY - fromY, tipX - fromX), len = S(10);
                 for (int sgn = -1; sgn <= 1; sgn += 2) {
@@ -2837,26 +2877,63 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
         }
         const Rgba cc = colorOf(c.color);
         const bool sel = selected(c.id);
-        r.fillRoundRect(x, y + S(2), w, h, S(10), Rgba{0.06f, 0.09f, 0.16f, 0.06f});
-        if (sel) {
-            r.strokeRoundRect(x - S(3), y - S(3), w + S(6), h + S(6), S(13), S(6), withAlpha(t.accent, 0.22f));
+        // 07 M5 样式：形状 / 填充 / 边框（卡片颜色原来只画成 3px 左色条，看着像没生效：默认底色混一点卡片色、边线取卡片色）
+        const bool ellipse = c.shape == "ellipse", underline = c.shape == "underline", bare = c.shape == "none";
+        const float rad = c.shape == "rect" ? S(2) : (c.shape == "pill" ? h / 2 : S(10));
+        const int fillMode = c.fill == "none" ? 0 : (c.fill == "solid" ? 2 : 1);
+        const bool solid = fillMode == 2 && !underline;
+        const float bw = c.border < 0 ? 1.0f : static_cast<float>(c.border);
+        // 椭圆比卡片框外扩一点，免得四角的字露出去
+        const float ox = ellipse ? S(8) : 0, oy = ellipse ? S(5) : 0;
+        auto fillShape = [&](float fx, float fy, float fw, float fh, float fr, Rgba col) {
+            if (ellipse) {
+                r.fillEllipse(fx - ox, fy - oy, fw + 2 * ox, fh + 2 * oy, col);
+            } else {
+                r.fillRoundRect(fx, fy, fw, fh, fr, col);
+            }
+        };
+        auto strokeShape = [&](float fx, float fy, float fw, float fh, float fr, float lw, Rgba col) {
+            if (ellipse) {
+                r.strokeEllipse(fx - ox, fy - oy, fw + 2 * ox, fh + 2 * oy, lw, col);
+            } else {
+                r.strokeRoundRect(fx, fy, fw, fh, fr, lw, col);
+            }
+        };
+        if (!underline && fillMode != 0) {
+            fillShape(x, y + S(2), w, h, rad, Rgba{0.06f, 0.09f, 0.16f, 0.06f});
         }
-        // 07 M5：卡片颜色原来只画成 3px 左色条，看着像没生效；底色混一点卡片色、边线取卡片色
-        r.fillRoundRect(x, y, w, h, S(10), mix(t.cardFill, cc, t.dark ? 0.16f : 0.09f));
-        r.strokeRoundRect(x, y, w, h, S(10), S(sel ? 2.0f : 1.0f), sel ? t.accent : mix(t.line, cc, 0.55f));
-        r.fillRoundRect(x + S(1.5f), y + S(8), S(kBar), h - S(16), S(1.5f), cc);
+        if (sel) {
+            strokeShape(x - S(3), y - S(3), w + S(6), h + S(6), rad + S(3), S(6), withAlpha(t.accent, 0.22f));
+        }
+        if (underline) {
+            // 下划线：没有底色和边框，底边一条卡片色粗线（XMind 的下划线主题）
+            r.fillRoundRect(x, y + h - S(3), w, S(3), S(1.5f), sel ? t.accent : cc);
+        } else {
+            if (fillMode != 0) {
+                fillShape(x, y, w, h, rad, solid ? cc : mix(t.cardFill, cc, t.dark ? 0.16f : 0.09f));
+            }
+            const float lw = sel ? std::max(2.0f, bw) : (bare ? 0.0f : bw);
+            if (lw > 0) {
+                strokeShape(x, y, w, h, rad, S(lw), sel ? t.accent : (solid ? cc : mix(t.line, cc, 0.55f)));
+            }
+        }
+        if ((c.shape.empty() || c.shape == "rect") && !solid && fillMode != 0) {
+            r.fillRoundRect(x + S(1.5f), y + S(8), S(kBar), h - S(16), S(1.5f), cc);
+        }
+        // 实色填充时默认文字用白色（自己设过颜色的字不变）
+        const Rgba textC = solid ? Rgba{1, 1, 1, 1} : t.cardText;
         // 标题
         auto ls = lines.find(c.id);
         const float tx = x + S(kBar + kPadL);
         const float font = fontOf(c), lineH = lineHOf(c);
         float ty = y + S(kPadY + lineH / 2);
-        const Rgba titleC = c.tcolor.empty() ? t.cardText : rgbaFromHex(c.tcolor.c_str(), t.cardText);
+        const Rgba titleC = c.tcolor.empty() ? textC : rgbaFromHex(c.tcolor.c_str(), textC);
         if (ls != lines.end()) {
             for (const auto &line : ls->second) {
                 if (!line.empty()) {
                     drawText(line, tx, ty, S(font), titleC, c.tbold, c.tfamily);
                 } else if (c.title.empty() && caretCard != c.id) {
-                    drawText("新卡片", tx, ty, S(font), withAlpha(t.subText, 0.7f), false);
+                    drawText("新卡片", tx, ty, S(font), solid ? withAlpha(textC, 0.75f) : withAlpha(t.subText, 0.7f), false);
                 }
                 ty += S(lineH);
             }
@@ -2938,7 +3015,7 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
                 lay.selStart = selA;
                 lay.selEnd = selB;
             }
-            if (!richText || !richText(runs, kBodyFont, t.cardText, z * s, avail, &r, bx, by, lay)) {
+            if (!richText || !richText(runs, kBodyFont, textC, z * s, avail, &r, bx, by, lay)) {
                 lay.caretIdx = caretHere && caretPart == "body" ? caretIdx : -1;
                 lay.selStart = selHere && tsPart == "body" ? selA : -1;
                 lay.selEnd = selHere && tsPart == "body" ? selB : -1;
@@ -2946,7 +3023,7 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
                 for (size_t i = 0; i < lay.textBars.size() && i < lay.textBarRun.size(); ++i) {
                     const RichBox &tb = lay.textBars[i];
                     const Run &run = runs[static_cast<size_t>(lay.textBarRun[i])];
-                    const Rgba col = run.color.empty() ? t.cardText : rgbaFromHex(run.color.c_str(), t.cardText);
+                    const Rgba col = run.color.empty() ? textC : rgbaFromHex(run.color.c_str(), textC);
                     const float bh = tb.h * 0.4f;
                     r.fillRoundRect(tb.x, tb.y + (tb.h - bh) / 2, tb.w, bh, bh / 2, withAlpha(col, 0.45f));
                 }
@@ -3147,6 +3224,21 @@ std::string CardCanvas::toJson() const
         if (c.pinned) {
             f += ",\"pinned\":true";
         }
+        if (!c.shape.empty()) {
+            f += ",\"shape\":" + quote(c.shape);
+        }
+        if (!c.fill.empty()) {
+            f += ",\"fill\":" + quote(c.fill);
+        }
+        if (c.border >= 0) {
+            f += ",\"border\":" + std::to_string(c.border);
+        }
+        if (c.lineDash) {
+            f += ",\"ldash\":true";
+        }
+        if (c.lineW > 0) {
+            f += ",\"lw\":" + std::to_string(static_cast<int>(c.lineW));
+        }
         o += std::string(i ? "," : "") + "{\"id\":" + quote(c.id) + ",\"title\":" + quote(c.title) + ",\"body\":" +
              quote(c.body) + ",\"color\":" + quote(c.color) + ",\"frame\":" + quote(c.frame) + buf + f + "}";
     }
@@ -3186,6 +3278,11 @@ void CardCanvas::fromJson(const Json &j)
             c.density = static_cast<int>(cj.num("density", 1));
             c.collapsed = cj.boolean("collapsed");
             c.pinned = cj.boolean("pinned");
+            c.shape = cj.str("shape");
+            c.fill = cj.str("fill");
+            c.border = static_cast<int>(cj.num("border", -1));
+            c.lineDash = cj.boolean("ldash");
+            c.lineW = static_cast<float>(cj.num("lw"));
             c.formula = cj.str("formula");
             c.fkey = cj.str("fkey");
             c.fw = static_cast<float>(cj.num("fw"));
@@ -3325,7 +3422,10 @@ std::string CardCanvas::stateJson(const CView &v) const
                     ",\"formula\":" + quote(c->formula) + ",\"image\":" + quote(c->image) +
                     ",\"font_size\":" + std::to_string(static_cast<int>(fontOf(*c))) +
                     ",\"rich\":" + runsJson(bodyRuns(*c)) + ",\"title_color\":" + quote(c->tcolor) +
-                    ",\"title_font\":" + quote(c->tfamily) + ",\"title_bold\":" + (c->tbold ? "true" : "false");
+                    ",\"title_font\":" + quote(c->tfamily) + ",\"title_bold\":" + (c->tbold ? "true" : "false") +
+                    ",\"shape\":" + quote(c->shape) + ",\"fill\":" + quote(c->fill) +
+                    ",\"border\":" + std::to_string(c->border) + ",\"line_dash\":" + (c->lineDash ? "true" : "false") +
+                    ",\"line_w\":" + std::to_string(static_cast<int>(c->lineW));
         }
     } else if (!selLink.empty()) {
         for (const auto &l : d->links) {

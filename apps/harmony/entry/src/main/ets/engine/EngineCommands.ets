@@ -228,6 +228,12 @@ class SetCardCmd {
   title_bold?: boolean;
   /** 手写面板实时更新：同一张卡片连续的 live 只算一步撤销 */
   live?: boolean;
+  /** 07 M5 样式：形状 / 填充 / 边框 / 进线（虚线、粗细） */
+  shape?: string;
+  fill?: string;
+  border?: number;
+  line_dash?: boolean;
+  line_w?: number;
   /** 手写编辑的光标：title / body + 位置（UTF-16，公式算 1） */
   caret_part?: string;
   caret?: number;
@@ -690,6 +696,39 @@ export class EngineCommands {
     const c: SetCardCmd = new SetCardCmd();
     c.node = node;
     c.font_size = size;
+    return JSON.stringify(c);
+  }
+
+  /** 07 M5 样式面板：形状（'' | rect | pill | ellipse | underline | none） */
+  static setCardShape(node: string, shape: string): string {
+    const c: SetCardCmd = new SetCardCmd();
+    c.node = node;
+    c.shape = shape;
+    return JSON.stringify(c);
+  }
+
+  /** 填充：'' 浅色 | none | solid */
+  static setCardFill(node: string, fill: string): string {
+    const c: SetCardCmd = new SetCardCmd();
+    c.node = node;
+    c.fill = fill;
+    return JSON.stringify(c);
+  }
+
+  /** 边框：-1 默认 1px | 0 | 1 | 2 */
+  static setCardBorder(node: string, border: number): string {
+    const c: SetCardCmd = new SetCardCmd();
+    c.node = node;
+    c.border = border;
+    return JSON.stringify(c);
+  }
+
+  /** 进线（连到上游的层级线）：虚线 / 粗细（undefined = 不改） */
+  static setCardLine(node: string, dash?: boolean, width?: number): string {
+    const c: SetCardCmd = new SetCardCmd();
+    c.node = node;
+    c.line_dash = dash;
+    c.line_w = width;
     return JSON.stringify(c);
   }
 

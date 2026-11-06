@@ -196,6 +196,46 @@ public:
         });
     }
 
+    /** 椭圆（内切于 x, y, w, h）；软件路径用近似距离场抗锯齿 */
+    void fillEllipse(float x, float y, float w, float h, Rgba c)
+    {
+#if MOTU_RASTER_NDRAW
+        if (canvas_ != nullptr) {
+            OH_Drawing_BrushSetColor(brush_, argb(c));
+            OH_Drawing_CanvasAttachBrush(canvas_, brush_);
+            OH_Drawing_Rect *rect = OH_Drawing_RectCreate(x, y, x + w, y + h);
+            OH_Drawing_CanvasDrawOval(canvas_, rect);
+            OH_Drawing_RectDestroy(rect);
+            OH_Drawing_CanvasDetachBrush(canvas_);
+            return;
+        }
+#endif
+        const float cx = x + w / 2, cy = y + h / 2, rx = std::max(0.5f, w / 2), ry = std::max(0.5f, h / 2);
+        forBox(x - 1, y - 1, x + w + 1, y + h + 1, [&](int px, int py) {
+            blend(px, py, c, clamp01(0.5f - sdEllipse(px + 0.5f - cx, py + 0.5f - cy, rx, ry)));
+        });
+    }
+
+    void strokeEllipse(float x, float y, float w, float h, float lw, Rgba c)
+    {
+#if MOTU_RASTER_NDRAW
+        if (canvas_ != nullptr) {
+            setPen(lw, c);
+            OH_Drawing_CanvasAttachPen(canvas_, pen_);
+            OH_Drawing_Rect *rect = OH_Drawing_RectCreate(x, y, x + w, y + h);
+            OH_Drawing_CanvasDrawOval(canvas_, rect);
+            OH_Drawing_RectDestroy(rect);
+            OH_Drawing_CanvasDetachPen(canvas_);
+            return;
+        }
+#endif
+        const float cx = x + w / 2, cy = y + h / 2, rx = std::max(0.5f, w / 2), ry = std::max(0.5f, h / 2);
+        forBox(x - lw - 1, y - lw - 1, x + w + lw + 1, y + h + lw + 1, [&](int px, int py) {
+            const float d = std::fabs(sdEllipse(px + 0.5f - cx, py + 0.5f - cy, rx, ry)) - lw / 2;
+            blend(px, py, c, clamp01(0.5f - d));
+        });
+    }
+
     void fillCircle(float cx, float cy, float rad, Rgba c)
     {
 #if MOTU_RASTER_NDRAW
@@ -550,6 +590,13 @@ private:
     {
         const float qx = std::fabs(px) - hw + r, qy = std::fabs(py) - hh + r;
         return std::hypot(std::max(qx, 0.0f), std::max(qy, 0.0f)) + std::min(std::max(qx, qy), 0.0f) - r;
+    }
+    /** 椭圆近似距离（一阶：f / |∇f|），抗锯齿够用 */
+    static float sdEllipse(float px, float py, float rx, float ry)
+    {
+        const float k0 = std::hypot(px / rx, py / ry);
+        const float k1 = std::hypot(px / (rx * rx), py / (ry * ry));
+        return k1 > 1e-6f ? k0 * (k0 - 1) / k1 : -std::min(rx, ry);
     }
     template <typename F>
     void forBox(float x0, float y0, float x1, float y1, F fn)
