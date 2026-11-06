@@ -437,7 +437,8 @@ export struct NoteToolbar {
     if (this.sel.kind === 'frame') {
       this.send(EngineCommands.setFrameColor(this.sel.id, name));
     } else {
-      this.send(EngineCommands.setCardColor(this.sel.id, name));
+      // 多选：交 $selection，引擎改全部选中的卡片
+      this.send(EngineCommands.setCardColor(this.sel.kind === 'cards' ? '$selection' : this.sel.id, name));
     }
   }
 

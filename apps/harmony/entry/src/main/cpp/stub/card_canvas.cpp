@@ -2024,7 +2024,10 @@ std::string CardCanvas::command(const Json &j, const CView &v, bool &changed)
         //   op = size（value +1 / -1 一档）| color（"#RRGGBB"，空 = 默认）| font（空 = 默认）| bold / italic / underline（value true / false）
         std::vector<std::string> ids = selCards;
         if (j.get("node") != nullptr) {
-            ids = {resolve(j.str("node"))};
+            const std::string raw = j.str("node");
+            if (!(raw == "$selection" || raw.empty()) || selCards.empty()) {
+                ids = {resolve(raw)};
+            }
         }
         if (ids.empty()) {
             return "{\"ok\":false,\"error\":\"no selection\",\"code\":-4}";
@@ -2237,7 +2240,15 @@ std::string CardCanvas::command(const Json &j, const CView &v, bool &changed)
         const Json *nj = j.get("node");
         selLink.clear();
         selFrame.clear();
-        if (nj == nullptr || nj->isNull()) {
+        if (const Json *ns = j.get("nodes")) {
+            // 多选：nodes 数组里存在的卡片都选上
+            selCards.clear();
+            for (const auto &n : ns->arr) {
+                if (card(n.s) != nullptr) {
+                    selCards.push_back(n.s);
+                }
+            }
+        } else if (nj == nullptr || nj->isNull()) {
             selCards.clear();
         } else if (card(resolve(nj->s)) != nullptr) {
             selCards = {resolve(nj->s)};
@@ -2246,9 +2257,13 @@ std::string CardCanvas::command(const Json &j, const CView &v, bool &changed)
         return "{\"ok\":true}";
     }
     if (cmd == "set_card") {
+        // node 为 $selection / 空时改全部选中的卡片（原来只改主卡片，多选改色只生效一张）
         std::vector<std::string> ids = selCards;
         if (j.get("node") != nullptr) {
-            ids = {resolve(j.str("node"))};
+            const std::string raw = j.str("node");
+            if (!(raw == "$selection" || raw.empty()) || selCards.empty()) {
+                ids = {resolve(raw)};
+            }
         }
         if (ids.empty()) {
             return "{\"ok\":false,\"error\":\"no selection\",\"code\":-4}";
@@ -2621,6 +2636,9 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
         }
         return t.accent;
     };
+    auto mix = [](Rgba a, Rgba b, float k) {
+        return Rgba{a.r + (b.r - a.r) * k, a.g + (b.g - a.g) * k, a.b + (b.b - a.b) * k, a.a};
+    };
     auto drawText = [&](const std::string &str, float x, float yc, float fs, Rgba c, bool bold,
                         const std::string &family = std::string()) {
         if (!text(str, x, yc, fs, c, bold, family)) {
@@ -2757,8 +2775,9 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
         if (sel) {
             r.strokeRoundRect(x - S(3), y - S(3), w + S(6), h + S(6), S(13), S(6), withAlpha(t.accent, 0.22f));
         }
-        r.fillRoundRect(x, y, w, h, S(10), t.cardFill);
-        r.strokeRoundRect(x, y, w, h, S(10), S(sel ? 2.0f : 1.0f), sel ? t.accent : t.line);
+        // 07 M5：卡片颜色原来只画成 3px 左色条，看着像没生效；底色混一点卡片色、边线取卡片色
+        r.fillRoundRect(x, y, w, h, S(10), mix(t.cardFill, cc, t.dark ? 0.16f : 0.09f));
+        r.strokeRoundRect(x, y, w, h, S(10), S(sel ? 2.0f : 1.0f), sel ? t.accent : mix(t.line, cc, 0.55f));
         r.fillRoundRect(x + S(1.5f), y + S(8), S(kBar), h - S(16), S(1.5f), cc);
         // 标题
         auto ls = lines.find(c.id);

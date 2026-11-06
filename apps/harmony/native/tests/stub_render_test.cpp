@@ -1118,6 +1118,40 @@ cd"}]})");
             expect(root.found && portsOk && folded && unfolded, "点 ⊖ 折叠、再点展开；ports JSON 正常");
             motu_engine_free(ec);
         }
+        // 07 文档 M5：卡片颜色点下去立刻生效（底色 + 边线 + 色条），多选改色改全部选中的卡片
+        {
+            MotuEngine *ek = motu_engine_new(assets.c_str());
+            motu_engine_new_map_note(ek, "颜色根");
+            apply(ek, R"({"cmd":"add_child","parent":"$root","title":"甲"})");
+            apply(ek, R"({"cmd":"add_child","parent":"$root","title":"乙"})");
+            apply(ek, R"({"cmd":"tidy"})");
+            apply(ek, R"({"cmd":"select","node":null})");
+            motu_engine_render_rgba(ek, W, H, scale, frame.data(), frame.size());
+            const NodeInfo a = nodeByTitle(ek, "甲"), b = nodeByTitle(ek, "乙");
+            // 取卡片右下角内侧一点（避开文字、色条、折叠钮）的像素
+            auto px = [&](const NodeInfo &n) {
+                const int ix = static_cast<int>((n.x + n.w - 10) * scale), iy = static_cast<int>((n.y + n.h - 6) * scale);
+                const size_t k = (static_cast<size_t>(iy) * W + static_cast<size_t>(ix)) * 4;
+                return k + 3 < frame.size() ? std::array<int, 3>{frame[k + 2], frame[k + 1], frame[k]}
+                                            : std::array<int, 3>{-1, -1, -1};
+            };
+            const auto before = px(a);
+            apply(ek, (std::string(R"({"cmd":"select","nodes":[")") + a.id + R"(",")" + b.id + R"("]})").c_str());
+            const std::string sk = selKind(ek);
+            apply(ek, R"({"cmd":"set_card","node":"$selection","color":"rose"})");
+            apply(ek, R"({"cmd":"select","node":null})");
+            motu_engine_render_rgba(ek, W, H, scale, frame.data(), frame.size());
+            const auto afterA = px(a), afterB = px(b);
+            writePng(outDir + "/card_color_rose.png", frame, W, H);
+            // 玫红 #F0586A 混进白底：红通道仍高，绿 / 蓝明显下降
+            auto rosy = [](const std::array<int, 3> &c) { return c[0] >= 235 && c[1] <= c[0] - 12 && c[2] <= c[0] - 8; };
+            std::printf("  改色前 (%d,%d,%d) → 甲 (%d,%d,%d) 乙 (%d,%d,%d)，选中 %s\n", before[0], before[1], before[2],
+                        afterA[0], afterA[1], afterA[2], afterB[0], afterB[1], afterB[2], sk.c_str());
+            expect(a.found && b.found && sk == "cards", "select nodes 数组多选");
+            expect(before != afterA && rosy(afterA), "set_card color 后卡片底色带上卡片色");
+            expect(rosy(afterB), "多选改色：第二张卡片也改了");
+            motu_engine_free(ek);
+        }
         // 文档/06 C3：导图整图导出 PNG（离屏，屏幕视口不变）
         {
             MotuEngine *ex = motu_engine_new(assets.c_str());
