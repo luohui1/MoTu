@@ -15,6 +15,8 @@ constexpr float kFont = 15, kLineH = 22, kPadY = 10, kBar = 3, kPadL = 12, kPadR
 constexpr float kMinW = 120, kMinH = 44, kMaxW = 360, kMaxResizeW = 480, kMaxResizeH = 1200;
 constexpr float kBodyFont = 13, kBodyGap = 4;  // 正文默认字号、与标题的间距
 constexpr float kGrid = 8, kColGap = 72, kRowGap = 16;
+/** 07 M2：zoom 低于它进入简化画法（LOD） */
+constexpr float kLodZoom = 0.4f;
 constexpr float kFrameBar = 32;
 /** 移动把手：圆心在选中框顶上方 kHandleGap（视图 vp），半径 kHandleR，命中半径 kHandleHit（不与上连接点的 14 重叠） */
 constexpr float kHandleGap = 36, kHandleR = 14, kHandleHit = 20;
@@ -2724,6 +2726,8 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
     auto mix = [](Rgba a, Rgba b, float k) {
         return Rgba{a.r + (b.r - a.r) * k, a.g + (b.g - a.g) * k, a.b + (b.b - a.b) * k, a.a};
     };
+    // 07 M2 LOD：缩得很小（< 0.4）时字小到读不出，卡片只画色块 + 一条标题占位，连线只画细实线（不排文字、不算虚线 / 箭头 / 标签）
+    const bool lod = z < kLodZoom;
     auto drawText = [&](const std::string &str, float x, float yc, float fs, Rgba c, bool bold,
                         const std::string &family = std::string()) {
         if (!text(str, x, yc, fs, c, bold, family)) {
@@ -2773,6 +2777,20 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
             q[i * 2] = X(p[i * 2]);
             q[i * 2 + 1] = Y(p[i * 2 + 1]);
         }
+        // 07 M2 视口裁剪：贝塞尔整条落在 4 个控制点的凸包里，控制点包围盒（含标签 / 箭头余量）在画面外就不画
+        {
+            float bx0 = q[0], bx1 = q[0], by0 = q[1], by1 = q[1];
+            for (int i = 1; i < 4; ++i) {
+                bx0 = std::min(bx0, q[i * 2]);
+                bx1 = std::max(bx1, q[i * 2]);
+                by0 = std::min(by0, q[i * 2 + 1]);
+                by1 = std::max(by1, q[i * 2 + 1]);
+            }
+            const float mg = S(l.label.empty() ? 12.0f : 80.0f);
+            if (bx1 < -mg || by1 < -mg || bx0 > r.width() + mg || by0 > r.height() + mg) {
+                continue;
+            }
+        }
         const bool sel = l.id == selLink;
         const Card *down = card(l.to);
         if (sel) {
@@ -2809,6 +2827,16 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
                 r.polyline(seg.data(), ws.data(), seg.size() / 2, c);
             }
         };
+        if (lod) {
+            // 1 物理像素：层级线实线、关系线虚线（不画箭头 / 标签 / 选中端点）
+            if (l.kind == "tree") {
+                r.cubic(q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], sel ? 2.0f : 1.0f,
+                        sel ? t.accent : colorOf(down != nullptr ? down->color : ""));
+            } else {
+                dashed(sel ? 2.0f : 1.0f, sel ? t.accent : t.relLine);
+            }
+            continue;
+        }
         if (l.kind == "tree") {
             // 07 M5：进线样式跟着下游卡片（实线 / 虚线，粗细 1 / 2 / 3，默认 2）
             const float lw = down != nullptr && down->lineW > 0 ? down->lineW : 2.0f;
@@ -2877,6 +2905,25 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
         }
         const Rgba cc = colorOf(c.color);
         const bool sel = selected(c.id);
+        if (lod) {
+            // 色块（按填充样式）+ 一条标题占位；选中描边照画
+            const bool solidL = c.fill == "solid" && c.shape != "underline";
+            const float radL = c.shape == "rect" ? S(2) : (c.shape == "pill" || c.shape == "ellipse" ? h / 2 : S(10));
+            if (c.shape == "underline" || c.fill == "none") {
+                r.fillRoundRect(x, y + h - S(3), w, S(3), S(1.5f), cc);
+            } else {
+                r.fillRoundRect(x, y, w, h, radL, solidL ? cc : mix(t.cardFill, cc, t.dark ? 0.22f : 0.16f));
+            }
+            const Rgba barC = solidL ? Rgba{1, 1, 1, 0.55f} : withAlpha(t.cardText, 0.28f);
+            const float tw = std::min(w - S(24), S(textW(c.title.empty() ? "    " : c.title, fontOf(c))));
+            if (tw > 0 && !c.title.empty()) {
+                r.fillRoundRect(x + S(12), y + S(kPadY + lineHOf(c) / 2) - S(4), tw, S(8), S(4), barC);
+            }
+            if (sel) {
+                r.strokeRoundRect(x, y, w, h, radL, std::max(1.5f, S(2)), t.accent);
+            }
+            continue;
+        }
         // 07 M5 样式：形状 / 填充 / 边框（卡片颜色原来只画成 3px 左色条，看着像没生效：默认底色混一点卡片色、边线取卡片色）
         const bool ellipse = c.shape == "ellipse", underline = c.shape == "underline", bare = c.shape == "none";
         const float rad = c.shape == "rect" ? S(2) : (c.shape == "pill" ? h / 2 : S(10));
