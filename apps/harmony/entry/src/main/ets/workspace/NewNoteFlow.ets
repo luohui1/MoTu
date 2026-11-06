@@ -265,6 +265,7 @@ export struct NewFlowOverlay {
     const title: SheetTitleOptions = { title: this.sheetTitle() };
     const o: SheetOptions = {
       preferType: this.model.layout === LayoutMode.Phone ? SheetType.BOTTOM : SheetType.CENTER,
+      height: SheetSize.FIT_CONTENT,
       detents: [SheetSize.FIT_CONTENT],
       width: this.model.layout === LayoutMode.Phone ? '100%' : Dims.dialogMaxWidth,
       title: title,

@@ -129,6 +129,7 @@ export struct AssetPickerOverlay {
     const t: SheetTitleOptions = { title: this.model.picker === PickerKind.Theme ? '导图主题' : '手写纸张' };
     const o: SheetOptions = {
       preferType: this.model.layout === LayoutMode.Phone ? SheetType.BOTTOM : SheetType.CENTER,
+      height: SheetSize.FIT_CONTENT,
       detents: [SheetSize.FIT_CONTENT],
       width: this.model.layout === LayoutMode.Phone ? '100%' : Dims.dialogMaxWidth,
       title: t,
