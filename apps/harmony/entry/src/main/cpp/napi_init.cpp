@@ -291,6 +291,28 @@ napi_value LastError(napi_env env, napi_callback_info info)
     return makeString(env, EngineInstance::take(motu_engine_last_error(h->inst->engine)));
 }
 
+/** exportPng(handle, path, scale, padding): number —— 导图整图离屏渲染成 PNG（文档/06 C3） */
+napi_value ExportPng(napi_env env, napi_callback_info info)
+{
+    napi_value argv[4] = {nullptr};
+    if (!getArgs(env, info, 4, argv)) {
+        return nullptr;
+    }
+    HandleEntry *h = lookup(env, argv[0]);
+    if (h == nullptr) {
+        return makeInt(env, -3);
+    }
+    const std::string path = toString(env, argv[1]);
+    const float scale = static_cast<float>(toDouble(env, argv[2]));
+    const float padding = static_cast<float>(toDouble(env, argv[3]));
+    int32_t r = 0;
+    {
+        std::lock_guard<std::mutex> lk(h->inst->mu);
+        r = motu_engine_export_png(h->inst->engine, path.c_str(), scale, padding);
+    }
+    return makeInt(env, r);
+}
+
 /** bindView(handle, viewId, scale): number —— 把引擎接到某个 XComponent（id 相同） */
 napi_value BindView(napi_env env, napi_callback_info info)
 {
@@ -571,6 +593,7 @@ static napi_value Init(napi_env env, napi_value exports)
         {"requestRender", nullptr, RequestRender, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"listTemplates", nullptr, ListTemplates, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"newMapFromTemplate", nullptr, NewMapFromTemplate, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"exportPng", nullptr, ExportPng, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"listThemes", nullptr, ListThemes, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setTheme", nullptr, SetTheme, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setImage", nullptr, SetImage, nullptr, nullptr, nullptr, napi_default, nullptr},

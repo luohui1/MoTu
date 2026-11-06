@@ -16,6 +16,12 @@
 #include <fstream>
 #include <map>
 #include <set>
+#if defined(__has_include)
+#if __has_include(<zlib.h>)
+#include <zlib.h>
+#define MOTU_HAS_ZLIB 1
+#endif
+#endif
 #include <string>
 #include <vector>
 
@@ -1073,10 +1079,10 @@ std::string onKey(MotuEngine *e, const Json &j)
 /** 适应全图：卡片、容器和批注墨迹都放进视口（最大 1.5 倍） */
 void fitRect(MotuEngine *e, float x0, float y0, float x1, float y1, float left = 0);
 
-void fitAll(MotuEngine *e)
+/** 全部内容（卡片 / 容器 + 笔迹）的范围，内容坐标；空导图返回 false */
+bool sceneBounds(MotuEngine *e, float &x0, float &y0, float &x1, float &y1)
 {
     e->canvas.relayout();
-    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     bool any = e->canvas.bounds(x0, y0, x1, y1);
     for (const auto &s : e->m.strokes) {
         float ox = 0, oy = 0;
@@ -1095,7 +1101,13 @@ void fitAll(MotuEngine *e)
             y1 = std::max(y1, p.y + oy);
         }
     }
-    if (!any || e->viewW <= 0) {
+    return any;
+}
+
+void fitAll(MotuEngine *e)
+{
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    if (!sceneBounds(e, x0, y0, x1, y1) || e->viewW <= 0) {
         e->viewInit = false;
         return;
     }
@@ -1753,6 +1765,112 @@ void renderScene(MotuEngine *e, uint8_t *buf, uint32_t width, uint32_t height, f
     }
 }
 
+
+// —— 导出 PNG（文档/06 C3）：预乘 BGRA → 直通 RGBA，zlib 压缩（Windows 本地测试没有 zlib 时用不压缩的 stored 块）——
+void pngChunk(std::string &out, const char *type, const std::string &data)
+{
+    const uint32_t n = static_cast<uint32_t>(data.size());
+    const char len[4] = {static_cast<char>(n >> 24), static_cast<char>(n >> 16), static_cast<char>(n >> 8), static_cast<char>(n)};
+    out.append(len, 4);
+    std::string td(type, 4);
+    td += data;
+    out += td;
+    uint32_t c = 0xFFFFFFFFu;
+    for (unsigned char ch : td) {
+        c ^= ch;
+        for (int k = 0; k < 8; ++k) {
+            c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
+        }
+    }
+    c ^= 0xFFFFFFFFu;
+    const char crc[4] = {static_cast<char>(c >> 24), static_cast<char>(c >> 16), static_cast<char>(c >> 8), static_cast<char>(c)};
+    out.append(crc, 4);
+}
+
+/** zlib 流：有 zlib 用 compress2，没有就 stored 块 + adler32 */
+std::string zlibPack(const std::string &raw)
+{
+#if MOTU_HAS_ZLIB
+    {
+        uLongf cap = compressBound(static_cast<uLong>(raw.size()));
+        std::string z(cap, '\0');
+        if (compress2(reinterpret_cast<Bytef *>(&z[0]), &cap, reinterpret_cast<const Bytef *>(raw.data()),
+                      static_cast<uLong>(raw.size()), 6) == Z_OK) {
+            z.resize(cap);
+            return z;
+        }
+    }
+#endif
+    std::string z = "\x78\x01";
+    size_t pos = 0;
+    do {
+        const size_t blk = std::min<size_t>(65535, raw.size() - pos);
+        const bool last = pos + blk >= raw.size();
+        z += static_cast<char>(last ? 1 : 0);
+        z += static_cast<char>(blk & 0xFF);
+        z += static_cast<char>((blk >> 8) & 0xFF);
+        z += static_cast<char>(~blk & 0xFF);
+        z += static_cast<char>((~blk >> 8) & 0xFF);
+        z.append(raw, pos, blk);
+        pos += blk;
+    } while (pos < raw.size());
+    uint32_t a = 1, b = 0;
+    for (unsigned char ch : raw) {
+        a = (a + ch) % 65521u;
+        b = (b + a) % 65521u;
+    }
+    const uint32_t ad = (b << 16) | a;
+    z += static_cast<char>(ad >> 24);
+    z += static_cast<char>(ad >> 16);
+    z += static_cast<char>(ad >> 8);
+    z += static_cast<char>(ad);
+    return z;
+}
+
+bool writePngBgra(const std::string &path, const uint8_t *bgra, uint32_t w, uint32_t h, std::string &err)
+{
+    std::string raw;
+    raw.resize((static_cast<size_t>(w) * 4 + 1) * h);
+    size_t o = 0;
+    for (uint32_t y = 0; y < h; ++y) {
+        raw[o++] = 0;  // 不做行滤波
+        const uint8_t *row = bgra + static_cast<size_t>(y) * w * 4;
+        for (uint32_t x = 0; x < w; ++x) {
+            const uint8_t bb = row[x * 4], gg = row[x * 4 + 1], rr = row[x * 4 + 2], aa = row[x * 4 + 3];
+            auto un = [aa](uint8_t c) -> char {
+                return static_cast<char>(aa == 0 ? 0 : (aa == 255 ? c : std::min(255, c * 255 / aa)));
+            };
+            raw[o++] = un(rr);
+            raw[o++] = un(gg);
+            raw[o++] = un(bb);
+            raw[o++] = static_cast<char>(aa);
+        }
+    }
+    std::string png = "\x89PNG\r\n\x1a\n";
+    std::string ihdr;
+    for (uint32_t v : {w, h}) {
+        ihdr += static_cast<char>(v >> 24);
+        ihdr += static_cast<char>(v >> 16);
+        ihdr += static_cast<char>(v >> 8);
+        ihdr += static_cast<char>(v);
+    }
+    ihdr += std::string("\x08\x06\x00\x00\x00", 5);  // 8 位、RGBA、默认压缩 / 滤波、不隔行
+    pngChunk(png, "IHDR", ihdr);
+    pngChunk(png, "IDAT", zlibPack(raw));
+    pngChunk(png, "IEND", std::string());
+    std::ofstream f(path, std::ios::binary | std::ios::trunc);
+    if (!f) {
+        err = "无法写入 " + path;
+        return false;
+    }
+    f.write(png.data(), static_cast<std::streamsize>(png.size()));
+    if (!f) {
+        err = "写入失败 " + path;
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 // ======================= C ABI =======================
@@ -1864,6 +1982,74 @@ int32_t motu_engine_render_rgba(MotuEngine *e, uint32_t width, uint32_t height, 
     }
     e->layer.valid = false;
     renderScene(e, out_buf, width, height, scale, Layer::All);
+    return 0;
+}
+
+int32_t motu_engine_export_png(MotuEngine *e, const char *path, float scale, float padding)
+{
+    if (e == nullptr || path == nullptr || path[0] == '\0' || scale <= 0 || padding < 0) {
+        return -3;
+    }
+    if (!isMapKind(e)) {
+        e->lastError = "只有导图能导出 PNG";
+        return -3;
+    }
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    if (!sceneBounds(e, x0, y0, x1, y1)) {
+        e->lastError = "导图是空的";
+        return -4;
+    }
+    // 整图（不是视口）：zoom = 1，四周留 padding；单边超过 8192 像素时按比例缩小倍率
+    const float lw = (x1 - x0) + padding * 2, lh = (y1 - y0) + padding * 2;
+    float s = scale;
+    const float kMaxSide = 8192;
+    if (lw * s > kMaxSide || lh * s > kMaxSide) {
+        s = std::min(kMaxSide / lw, kMaxSide / lh);
+    }
+    const uint32_t W = std::max<uint32_t>(1, static_cast<uint32_t>(std::ceil(lw * s)));
+    const uint32_t H = std::max<uint32_t>(1, static_cast<uint32_t>(std::ceil(lh * s)));
+    std::vector<uint8_t> buf;
+    try {
+        buf.resize(static_cast<size_t>(W) * H * 4);
+    } catch (...) {
+        e->lastError = "图太大，内存不够";
+        return -100;
+    }
+    // 存下屏幕上的视口、选中、缩略图开关、网格点，离屏画完原样还原（屏幕上的画面不动）
+    const float oz = e->zoom, opx = e->panX, opy = e->panY, ovw = e->viewW, ovh = e->viewH;
+    const bool omini = e->minimap, oinit = e->viewInit;
+    const std::vector<std::string> oSelCards = e->canvas.selCards;
+    const std::string oSelLink = e->canvas.selLink, oSelFrame = e->canvas.selFrame;
+    const motu::Rgba odot = e->theme.dot;
+    e->zoom = 1;
+    e->panX = padding - x0;
+    e->panY = padding - y0;
+    e->viewW = W / s;
+    e->viewH = H / s;
+    e->viewInit = true;
+    e->minimap = false;
+    e->canvas.selCards.clear();
+    e->canvas.selLink.clear();
+    e->canvas.selFrame.clear();
+    e->theme.dot.a = 0;
+    renderScene(e, buf.data(), W, H, s, motu::CardCanvas::Layer::All);
+    e->zoom = oz;
+    e->panX = opx;
+    e->panY = opy;
+    e->viewW = ovw;
+    e->viewH = ovh;
+    e->viewInit = oinit;
+    e->minimap = omini;
+    e->canvas.selCards = oSelCards;
+    e->canvas.selLink = oSelLink;
+    e->canvas.selFrame = oSelFrame;
+    e->theme.dot = odot;
+    e->layer.valid = false;
+    std::string err;
+    if (!writePngBgra(path, buf.data(), W, H, err)) {
+        e->lastError = err;
+        return -5;
+    }
     return 0;
 }
 

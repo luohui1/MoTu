@@ -59,6 +59,7 @@ target_link_libraries(motu_native PUBLIC
   libnative_window.so
   libnative_vsync.so
   libnative_drawing.so
+  libz.so
   libEGL.so
   libGLESv3.so
 )

@@ -36,6 +36,12 @@ char *motu_engine_apply_json_command(MotuEngine *e, const char *json_utf8);
 int32_t motu_engine_render_rgba(MotuEngine *e, uint32_t width, uint32_t height, float scale, uint8_t *out_buf,
                                 size_t out_len);
 
+/**
+ * 导图整图导出 PNG（不是视口）：zoom = 1、四周留 padding（逻辑像素），scale 为物理倍率（单边超过 8192 像素按比例缩小）；
+ * 离屏画卡片 / 连线 / 容器 / 笔迹，不画选中框、把手、缩略图、网格点；屏幕上的视口不变。0 = 成功，<0 失败（错误见 last_error）
+ */
+int32_t motu_engine_export_png(MotuEngine *e, const char *path_utf8, float scale, float padding);
+
 /** 命中测试（逻辑像素）：命中返回节点 id，否则 NULL */
 char *motu_engine_hit_test(MotuEngine *e, float x, float y);
 /** 状态快照 JSON：节点列表、选中、视口、can_undo / can_redo */

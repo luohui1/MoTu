@@ -1093,6 +1093,40 @@ cd"}]})");
             writePng(outDir + "/frame_perf_1000.png", frame, W, H);
             motu_engine_free(ef);
         }
+        // 文档/06 C3：导图整图导出 PNG（离屏，屏幕视口不变）
+        {
+            MotuEngine *ex = motu_engine_new(assets.c_str());
+            expect(motu_engine_new_map_from_template(ex, "feynman", "") == 0, "导出用模板导图");
+            motu_engine_render_rgba(ex, W, H, scale, frame.data(), frame.size());
+            const std::string before = state(ex);
+            const std::string png = outDir + "/export_feynman.png";
+            const int32_t er = motu_engine_export_png(ex, png.c_str(), 2.0f, 48.0f);
+            std::string head;
+#ifdef _WIN32
+            FILE *pf = _wfopen(std::filesystem::u8path(png).c_str(), L"rb");
+#else
+            FILE *pf = fopen(png.c_str(), "rb");
+#endif
+            long size = 0;
+            if (pf != nullptr) {
+                char sig[8] = {0};
+                if (std::fread(sig, 1, 8, pf) == 8) {
+                    head.assign(sig, 8);
+                }
+                std::fseek(pf, 0, SEEK_END);
+                size = std::ftell(pf);
+                std::fclose(pf);
+            }
+            expect(er == 0 && head == std::string("\x89PNG\r\n\x1a\n", 8) && size > 1000, "export_png 写出 PNG 文件");
+            const std::string after = state(ex);
+            auto zoomOf = [](const std::string &st) {
+                const size_t k = st.find("\"zoom\":");
+                return k == std::string::npos ? std::string() : st.substr(k, 14);
+            };
+            expect(!zoomOf(before).empty() && zoomOf(before) == zoomOf(after), "export_png 不改屏幕上的视口");
+            std::printf("  导出 PNG：%ld 字节（%s）\n", size, png.c_str());
+            motu_engine_free(ex);
+        }
     }
     {
         const char *papers[] = {"tianzige-light", "mizige-light", "english-4line-light", "staff-light", "cornell-light",

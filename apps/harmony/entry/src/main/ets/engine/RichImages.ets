@@ -59,7 +59,7 @@ export class RichImages {
     }
   }
 
-  /** 读图片文件，解码成交给引擎的预乘 BGRA / RGBA 像素（长边 ≤ maxEdge）；失败返回 undefined */
+  /** 读图片文件，解码成交给引擎的预乘 BGRA 像素（引擎栅格是预乘 BGRA8，给 RGBA 会红蓝互换）；长边 ≤ maxEdge；失败返回 undefined */
   static async pixels(path: string, maxEdge: number): Promise<FormulaPixels | undefined> {
     let src: image.ImageSource | undefined = undefined;
     let pm: image.PixelMap | undefined = undefined;
@@ -69,7 +69,7 @@ export class RichImages {
       const k: number = Math.min(1, maxEdge / Math.max(1, Math.max(info.size.width, info.size.height)));
       const w: number = Math.max(1, Math.round(info.size.width * k));
       const h: number = Math.max(1, Math.round(info.size.height * k));
-      pm = await src.createPixelMap({ desiredSize: { width: w, height: h }, desiredPixelFormat: image.PixelMapFormat.RGBA_8888 });
+      pm = await src.createPixelMap({ desiredSize: { width: w, height: h }, desiredPixelFormat: image.PixelMapFormat.BGRA_8888 });
       const pinfo: image.ImageInfo = pm.getImageInfoSync();
       const buf: ArrayBuffer = new ArrayBuffer(pm.getPixelBytesNumber());
       await pm.readPixelsToBuffer(buf);

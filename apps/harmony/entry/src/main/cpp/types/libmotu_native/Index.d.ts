@@ -61,6 +61,13 @@ export const listTemplates: (handle: number) => string;
 /** 从模板新建导图；title 为空串时用模板根节点标题 */
 export const newMapFromTemplate: (handle: number, templateId: string, title: string) => number;
 
+/**
+ * 导图整图导出 PNG（不是当前视口）：zoom = 1、四周留 padding（逻辑像素），scale 为物理倍率（建议 2；单边超过 8192 像素按比例缩小）。
+ * 卡片 / 连线 / 容器 / 笔迹都画，选中框、把手、缩略图、网格点不画；屏幕上的视口不变。path 为沙盒绝对路径。
+ * 返回 0 成功，<0 失败（-3 参数 / 不是导图，-4 空导图，-5 写文件失败，-100 内存不够；详情 lastError）
+ */
+export const exportPng: (handle: number, path: string, scale: number, padding: number) => number;
+
 /** 导图主题列表 JSON：[{"id","name","description"}] */
 export const listThemes: (handle: number) => string;
 
