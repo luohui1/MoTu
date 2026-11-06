@@ -18,6 +18,8 @@ import { image } from '@kit.ImageKit';
 import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import { HandwriteComponent, HandwriteController } from '@kit.Penkit';
 import { KeyboardAvoidMode } from '@kit.ArkUI';
+import { DocType, DocumentScanner, DocumentScannerConfig, FilterId, SaveOption, ShootingMode } from '@kit.VisionKit';
+import { ImportedImage, RichImages } from './RichImages';
 import { AppActions } from '../model/AppActions';
 import { AppModel } from '../model/AppModel';
 import { Colors, Motion } from '../design/Tokens';
@@ -39,6 +41,29 @@ const UNDO_MAX: number = 80;
 /** 公式图相对卡片里的放大倍数（正文 16 比卡片字大） */
 const FORMULA_SCALE: number = 1.15;
 const DEFAULT_COLOR: ResourceColor = $r('app.color.text_primary');
+
+const COVER_SCAN: string = 'scan';
+const COVER_VIEW: string = 'view';
+
+/** 文档扫描能力（平板 / 手机有，PC 等设备没有） */
+const SYSCAP_DOC_SCAN: string = 'SystemCapability.AI.Component.DocScan';
+
+/** 文档扫描：文档模式、可从相册选、最多 3 页、存 JPG、默认增强滤镜；设备不支持时为 undefined */
+function makeScanConfig(): DocumentScannerConfig | undefined {
+  // 编译期能力检查只认“if (canIUse('…')) { 用到的地方 }”这种写法
+  if (canIUse('SystemCapability.AI.Component.DocScan')) {
+    const c: DocumentScannerConfig = new DocumentScannerConfig();
+    c.supportType = [DocType.DOC];
+    c.isGallerySupported = true;
+    c.maxShotCount = 3;
+    c.defaultFilterId = FilterId.STRENGTHEN;
+    c.defaultShootingMode = ShootingMode.MANUAL;
+    c.isShareable = false;
+    c.saveOptions = [SaveOption.JPG];
+    return c;
+  }
+  return undefined;
+}
 
 /** Markdown 行首前缀 → 段落类型（'formula' = 打开公式编辑；'' = 不是快捷前缀）；中文输入法下的全角写法也认 */
 function mdPrefixKind(head: string): string {
@@ -115,6 +140,11 @@ export struct RichNoteView {
   @State private inkSession: number = 0;
   private formulaKey: string = '';
   private formulaBlock: boolean = false;
+  /** 全屏层：'' / 扫描 / 看大图 */
+  @State private cover: string = '';
+  @State private viewUri: string = '';
+  private caretBeforePick: number = 0;
+  private scanCfg: DocumentScannerConfig | undefined = makeScanConfig();
   private oldAvoid: KeyboardAvoidMode = KeyboardAvoidMode.OFFSET;
   private filePath: string = '';
   private doodlePath: string = '';
@@ -838,8 +868,111 @@ export struct RichNoteView {
       this.openInk(MODE_TEXT);
     } else if (what === 'mathhand') {
       this.openInk(MODE_MATH);
-    } else {
-      this.actions?.showToast('图片 / 拍照 / 扫描：下一步接入');
+    } else if (what === 'image') {
+      this.caretBeforePick = this.ctl.getCaretOffset();
+      RichImages.pickPhotos(9).then((uris: string[]) => this.insertImages(uris));
+    } else if (what === 'camera') {
+      this.caretBeforePick = this.ctl.getCaretOffset();
+      const c: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      RichImages.takePhoto(c).then((uris: string[]) => this.insertImages(uris));
+    } else if (what === 'scan') {
+      if (this.scanCfg === undefined || !canIUse(SYSCAP_DOC_SCAN)) {
+        this.actions?.showToast('这台设备不支持文档扫描');
+        return;
+      }
+      this.caretBeforePick = this.ctl.getCaretOffset();
+      this.cover = COVER_SCAN;
+    }
+  }
+
+  // ---------------- 图片（B4） ----------------
+
+  /** 选图 / 拍照 / 扫描回来：逐张入库，各占一行插在原光标处 */
+  private async insertImages(uris: string[]): Promise<void> {
+    if (uris.length === 0) {
+      return;
+    }
+    if (this.ctx.imagesDir.length === 0) {
+      this.actions?.showToast('笔记目录不可用，图片没有插入');
+      return;
+    }
+    let off: number = Math.max(0, this.caretBeforePick);
+    for (const uri of uris) {
+      const imp: ImportedImage | undefined = await RichImages.importImage(uri, this.ctx.imagesDir);
+      if (imp === undefined) {
+        this.actions?.showToast('有一张图片没能读取');
+        continue;
+      }
+      off = this.insertBlockImage(imp, off);
+    }
+    this.ctl.setCaretOffset(off);
+    this.markDirty();
+  }
+
+  /** 在 off 所在段落之后插一段只有这张图的段落，返回图片下一段的开头位置 */
+  private insertBlockImage(imp: ImportedImage, off: number): number {
+    const ui: UIContext = this.getUIContext();
+    const wv: number = ui.px2vp(imp.w);
+    const w: number = Math.min(this.contentW, wv);
+    const run: RunJ = new RunJ();
+    run.img = `i:${imp.name}`;
+    run.w = Math.round(w * 10) / 10;
+    run.h = Math.round(w * imp.h / Math.max(1, imp.w) * 10) / 10;
+    const body: RichEditorTextStyle = RichIO.textStyleOf(ParaKind.P, undefined, DEFAULT_COLOR);
+    let c: number = off;
+    const infos: ParaInfo[] = RichIO.infos(this.ctl, this.ctx, c, c);
+    if (infos.length > 0 && this.paraText(infos[0]).length > 0) {
+      c = this.paraEnd(infos[0]);
+      this.ctl.addTextSpan('\n', { offset: c, style: body });
+      c += 1;
+    }
+    this.ctx.contentW = this.contentW;
+    if (!RichIO.addImage(this.ctl, run, this.ctx, c)) {
+      return c;
+    }
+    this.ctl.addTextSpan('\n', { offset: c + 1, style: body });
+    return c + 2;
+  }
+
+  @Builder
+  coverContent() {
+    if (this.cover === COVER_SCAN) {
+      if (canIUse('SystemCapability.AI.Component.DocScan')) {
+        DocumentScanner({
+          scannerConfig: this.scanCfg as DocumentScannerConfig,
+          onResult: (code: number, saveType: SaveOption, uris: string[]) => {
+            Log.i(`文档扫描结果 ${code}，${uris.length} 页`);
+            this.cover = '';
+            this.insertImages(uris);
+          }
+        })
+          .size({ width: '100%', height: '100%' })
+      }
+    } else if (this.cover === COVER_VIEW) {
+      Stack({ alignContent: Alignment.TopEnd }) {
+        // 系统图像分析：长按选字、抠主体（文档/04 4.1；ImageSpan 里不支持，所以放在看大图里）
+        Image(this.viewUri)
+          .width('100%')
+          .height('100%')
+          .objectFit(ImageFit.Contain)
+          .enableAnalyzer(true)
+        Button({ type: ButtonType.Circle }) {
+          SymbolGlyph($r('sys.symbol.xmark'))
+            .fontSize(20)
+            .fontColor([Color.White])
+        }
+        .width(44)
+        .height(44)
+        .margin({ top: this.model.safeTop + 12, right: 16 })
+        .backgroundColor('#66000000')
+        .accessibilityText('关闭')
+        .onClick(() => {
+          this.cover = '';
+        })
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(Color.Black)
     }
   }
 
@@ -912,6 +1045,9 @@ export struct RichNoteView {
     if (id.startsWith('f:')) {
       const key: string = id.substring(2);
       this.openFormula(this.ctx.texByKey.get(key) ?? '', key);
+    } else if (id.startsWith('i:') && this.ctx.imagesDir.length > 0) {
+      this.viewUri = RichFiles.uriOf(`${this.ctx.imagesDir}/${id.substring(2)}`);
+      this.cover = COVER_VIEW;
     }
   }
 
@@ -1274,6 +1410,13 @@ export struct RichNoteView {
       title: { title: '公式' },
       onDisappear: () => {
         this.formulaSheet = false;
+      }
+    })
+    // 全屏：文档扫描 / 看大图
+    .bindContentCover(this.cover.length > 0, this.coverContent(), {
+      modalTransition: ModalTransition.DEFAULT,
+      onDisappear: () => {
+        this.cover = '';
       }
     })
   }
