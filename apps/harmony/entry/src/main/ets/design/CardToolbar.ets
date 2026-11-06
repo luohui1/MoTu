@@ -24,6 +24,7 @@ import { ColorChoice, FontChoice, TEXT_COLORS, TextStyles } from '../engine/Text
 import { AppModel, ViewMode } from '../model/AppModel';
 import { AppActions } from '../model/AppActions';
 import { HIGHLIGHTS, ParaKind, RichFmt } from '../engine/RichDoc';
+import { ThemeInfo } from '../engine/AssetCatalog';
 
 class CardColor {
   name: string;
@@ -673,6 +674,18 @@ export struct NoteToolbar {
       icon: this.annotationsOn ? $r('sys.symbol.eye') : $r('sys.symbol.eye_slash'), label: '批注',
       active: this.annotationsOn, onTap: () => this.send(EngineCommands.setAnnotations(!this.annotationsOn))
     })
+    this.divider()
+    // 导图主题一键切换（文档/06 D2；原来要“更多 → 导图主题”再选）
+    Text('主题')
+      .fontSize(12)
+      .fontColor(Colors.textTertiary)
+      .margin({ right: 2 })
+    ForEach(this.model.themes, (t: ThemeInfo) => {
+      TextBtn({
+        text: t.name, minW: 0, active: this.model.themeId === t.id,
+        onTap: () => this.actions?.setTheme(t.id)
+      })
+    }, (t: ThemeInfo) => t.id)
     this.divider()
     BarBtn({ icon: $r('sys.symbol.share'), label: '导出', onTap: () => this.onExport() })
   }

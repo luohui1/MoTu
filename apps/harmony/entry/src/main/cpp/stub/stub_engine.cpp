@@ -1646,6 +1646,14 @@ motu::CardTheme cardTheme(const MotuEngine *e)
     motu::CardTheme t;
     t.dark = e->theme.dark;
     t.cardFill = e->theme.dark ? motu::rgbaFromHex("#1E2435", {}) : motu::rgbaFromHex("#FFFFFF", {});
+    // 浅色主题的卡片底色取主题的一级节点底色（护眼纸张是暖白）；深色底色（单色商务的蓝底）配不上这里固定的灰字，仍用白底
+    if (!e->theme.dark) {
+        const Rgba nf = e->theme.nodeFill;
+        const float lum = 0.2126f * nf.r + 0.7152f * nf.g + 0.0722f * nf.b;  // 通道 0..1
+        if (nf.a > 0 && lum > 0.85f) {
+            t.cardFill = nf;
+        }
+    }
     t.cardText = e->theme.nodeText;
     t.subText = e->theme.dark ? motu::rgbaFromHex("#8A94AD", {}) : motu::rgbaFromHex("#64748B", {});
     t.line = e->theme.dark ? motu::rgbaFromHex("#2A3247", {}) : motu::rgbaFromHex("#E2E8F0", {});
