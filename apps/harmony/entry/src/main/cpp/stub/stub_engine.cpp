@@ -1471,6 +1471,8 @@ void drawPaper(MotuEngine *e, motu::Raster &r, float scale)
 
 /** 本次渲染画了几笔 / 几个点（分项计时日志用） */
 size_t g_drawnStrokes = 0, g_drawnPts = 0;
+/** 本次渲染是深色主题：深色墨水按 motu::inkForTheme 翻亮显示（存盘颜色不变，第二轮 A9） */
+bool g_darkInk = false;
 
 void drawStroke(motu::Raster &r, const std::vector<Pt> &pts, const Stroke &s, float zoom, float panX, float panY,
                 float scale, float alphaMul)
@@ -1497,6 +1499,7 @@ void drawStroke(motu::Raster &r, const std::vector<Pt> &pts, const Stroke &s, fl
     ++g_drawnStrokes;
     g_drawnPts += pts.size();
     Rgba c = motu::rgbaFromHex(s.color.c_str(), motu::rgbaFromHex("#2C2F36", {}));
+    motu::inkForTheme(c.r, c.g, c.b, g_darkInk);
     c.a *= motu::brushAlpha(s.brush) * alphaMul;
     // 笔宽：与书写中（原生层）同一个计算器，按内容坐标逐点算，再换到屏幕（stub/brush.h）
     motu::BrushWalker wk(s.brush, s.width);
@@ -1642,6 +1645,7 @@ void renderScene(MotuEngine *e, uint8_t *buf, uint32_t width, uint32_t height, f
     const auto t1 = Clock::now();
     g_drawnStrokes = 0;
     g_drawnPts = 0;
+    g_darkInk = e->theme.dark;
     // 荧光笔置底：第一遍只画荧光笔，第二遍画其余笔迹（各自保持书写先后）；关掉时一遍按书写先后全画
     for (int pass = 0; pass < (e->hlBelow ? 2 : 1); ++pass) {
         for (const auto &s : e->m.strokes) {

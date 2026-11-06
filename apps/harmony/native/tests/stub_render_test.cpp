@@ -357,9 +357,9 @@ int main(int argc, char **argv)
         motu_engine_free(ee);
     }
 
-    std::printf("2d. 荧光笔置底 / 仅擦荧光笔（第二轮 A8）\n");
+    std::printf("2d. 荧光笔置底 / 仅擦荧光笔（第二轮 A8）、深色模式笔迹翻亮（A9）\n");
     {
-        MotuEngine *ee = motu_engine_new(nullptr);
+        MotuEngine *ee = motu_engine_new(assets.empty() ? nullptr : assets.c_str());
         apply(ee, R"({"cmd":"new_note","kind":"ink","title":"hl"})");
         motu_engine_render_rgba(ee, W, H, scale, frame.data(), frame.size());
         // 先写一条黑色竖线（字），再用荧光笔横着划过它（后写的荧光笔）
@@ -393,6 +393,32 @@ int main(int argc, char **argv)
         apply(ee, R"({"cmd":"set_eraser","mode":"stroke","size":24,"hl_only":false})");
         dragLine(ee, "pen", 300, 380, 302, 380, 1);
         expect(stateNum(ee, "stroke_count") == 1, "关掉后整笔擦照常删字");
+        // A9 深色模式：深色墨水翻亮显示（黑 → 近白），亮色（荧光笔）不动；只改显示，存盘颜色不变
+        {
+            float r = 0, g = 0, b = 0;
+            motu::inkForTheme(r, g, b, true);
+            float yr = 0xEA / 255.0f, yg = 0xC5 / 255.0f, yb = 0x4F / 255.0f;
+            const float yr0 = yr;
+            motu::inkForTheme(yr, yg, yb, true);
+            float br = 0x1E / 255.0f, bgc = 0x3A / 255.0f, bb = 0x8A / 255.0f;
+            motu::inkForTheme(br, bgc, bb, true);
+            float lr = 0, lg = 0, lb = 0;
+            motu::inkForTheme(lr, lg, lb, false);
+            expect(r > 0.9f && std::fabs(r - g) < 1e-4f && yr == yr0 && bb > 0.6f && bb > br + 0.2f && lr == 0,
+                   "inkForTheme：黑 → 近白、亮黄不变、深蓝 → 浅蓝、浅色模式不动");
+        }
+        if (!assets.empty()) {
+            apply(ee, R"({"cmd":"set_tool","tool":"pen"})");
+            apply(ee, R"({"cmd":"set_brush","brush":"pen","color":"#000000","width":4})");
+            dragLine(ee, "pen", 500, 200, 500, 400, 30);
+            motu_engine_render_rgba(ee, W, H, scale, frame.data(), frame.size());
+            const int light = px(500, 300);
+            expect(motu_engine_set_theme(ee, "dark-night", 1) == 0, "切深色主题");
+            motu_engine_render_rgba(ee, W, H, scale, frame.data(), frame.size());
+            const int dark = px(500, 300);
+            writePng(outDir + "/frame_dark_ink.png", frame, W, H);
+            expect(light < 60 && dark > 600, "深色模式黑字显示成浅色");
+        }
         motu_engine_free(ee);
     }
 
