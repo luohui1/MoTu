@@ -25,6 +25,14 @@ export const NAMED_COLORS: NamedColor[] = [
   new NamedColor('pink', '#EC4899', '#FCE0EF')
 ];
 
+/**
+ * 统一 9 色（07 打磨清单 R4）：黑 / 红 / 橙 / 黄 / 绿 / 青 / 蓝 / 紫 / 灰，顺序固定。
+ * 笔栏色点、笔参数面板颜色、套索改色已用它；卡片文字色、标签色随后切过来（ohos-shell）。
+ * 上面的 NAMED_COLORS 是卡片 / 容器 / 封面的语义色，旧数据按名字存着，原样保留。
+ */
+export const INK_COLORS: string[] = ['#2C2F36', '#F0586A', '#F59E0B', '#EAC54F', '#2DB47C', '#14B8A6', '#3B82F6',
+  '#8B5CF6', '#8A94A6'];
+
 export function namedColor(name: string): NamedColor {
   for (const c of NAMED_COLORS) {
     if (c.name === name) {
