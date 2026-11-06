@@ -336,6 +336,23 @@ export class AppController implements AppActions {
     this.model.newFlow = NewFlowStage.Title;
   }
 
+  chooseRichTemplate(templateId: string, name: string): void {
+    this.model.newKind = NoteKind.Rich;
+    this.model.newTemplateId = templateId;
+    this.model.newTitle = name;
+    this.model.newDocName = '';
+    this.model.newFlow = NewFlowStage.Title;
+  }
+
+  takeRichTemplate(noteId: string): string {
+    const spec: NewNoteSpec | undefined = this.pendingSpecs.get(noteId);
+    if (spec === undefined || spec.kind !== NoteKind.Rich) {
+      return '';
+    }
+    this.pendingSpecs.delete(noteId);
+    return spec.templateId;
+  }
+
   private async pickPdfForNew(): Promise<void> {
     const uri: string | undefined = await this.pdf.pick();
     if (uri === undefined) {

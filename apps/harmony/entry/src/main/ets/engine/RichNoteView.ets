@@ -251,7 +251,15 @@ export struct RichNoteView {
     // 空笔记：正文下方列出笔记模板（学 Notion 的空白页），点一个就填进来，打字就收起（文档/06 B7）
     if (RichNoteView.isEmptyDoc(doc) && this.actions !== undefined) {
       this.templates = RichTemplates.list(this.actions.assetsRoot());
-      this.showTpl = this.templates.length > 0;
+      // 新建流程里选了模板：直接套用；否则列出模板
+      const tid: string = this.actions.takeRichTemplate(this.noteId);
+      const hit: TemplateInfo | undefined = tid.length > 0 ?
+        this.templates.find((t: TemplateInfo) => t.id === tid) : undefined;
+      if (hit !== undefined) {
+        this.applyTemplate(hit);
+      } else {
+        this.showTpl = this.templates.length > 0;
+      }
     }
   }
 
