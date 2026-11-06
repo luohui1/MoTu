@@ -24,7 +24,7 @@
  *   PersistentStorage https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-state-management
  *   imageFeaturePicker（@hms.officeservice.imageFeaturePicker.d.ts，5.0.0(12)）
  */
-import { imageFeaturePicker } from '@kit.Penkit';
+import { imageFeaturePicker, stylusInteraction } from '@kit.Penkit';
 import { SegmentButton, SegmentButtonOptions } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { AppActions } from '../model/AppActions';
@@ -55,6 +55,15 @@ export const PEN_FAVS: string = 'motu.penBar.favs';
 export const PEN_FAVS_SHOWN: string = 'motu.penBar.favsShown';
 /** 最多收藏几支（笔栏竖排时高度有限） */
 const FAVS_MAX: number = 5;
+/**
+ * 笔身动作（第二轮 A7，Pen Kit stylusInteraction，5.1.1(19) 起）：双击笔身 / 捏一下笔身做什么。
+ * 取值 'eraser'（笔 ↔ 橡皮）/ 'lastPen'（换回上一支笔）/ 'props'（展开 / 收起属性）/ 'none'。
+ * 设置页（第二轮 C5）用同样的键读写 AppStorage；没设过时按下面的默认。
+ */
+export const STYLUS_DOUBLE_TAP: string = 'motu.stylus.doubleTap';
+export const STYLUS_SQUEEZE: string = 'motu.stylus.squeeze';
+const STYLUS_DOUBLE_TAP_DEFAULT: string = 'eraser';
+const STYLUS_SQUEEZE_DEFAULT: string = 'lastPen';
 
 /** 一支收藏笔：笔型 + 颜色 + 粗细 + 不透明度 + 压感，点一下整套换上 */
 interface PenFav {
@@ -280,12 +289,59 @@ export struct InkToolbar {
   });
   private dragStartX: number = 0;
   private dragStartY: number = 0;
+  /** 换笔前拿着的那支（捏一下笔身“换回上一支笔”用） */
+  private prevPen: number = -1;
+  private stylusOn: boolean = false;
+  private onDoubleTap = (): void => {
+    this.stylusAction(AppStorage.get<string>(STYLUS_DOUBLE_TAP) ?? STYLUS_DOUBLE_TAP_DEFAULT);
+  };
+  private onSqueeze = (): void => {
+    this.stylusAction(AppStorage.get<string>(STYLUS_SQUEEZE) ?? STYLUS_SQUEEZE_DEFAULT);
+  };
 
   aboutToAppear(): void {
     if (this.model.penTool < this.model.penSlots.length) {
       this.lastPen = this.model.penTool;
     }
     this.eraseIdx = [Math.max(0, ERASE_MODES.indexOf(this.model.eraserMode))];
+    // 笔身双击 / 捏一下：笔栏在场（导图页书写时）才接，离开就退订
+    if (canIUse('SystemCapability.Stylus.StylusService')) {
+      try {
+        stylusInteraction.on('doubleTap', this.onDoubleTap);
+        stylusInteraction.on('squeeze', this.onSqueeze);
+        this.stylusOn = true;
+      } catch (e) {
+        Log.w(`笔身动作订阅失败 ${(e as BusinessError).code} ${(e as BusinessError).message}`);
+      }
+    }
+  }
+
+  aboutToDisappear(): void {
+    if (!this.stylusOn) {
+      return;
+    }
+    try {
+      stylusInteraction.off('doubleTap', this.onDoubleTap);
+      stylusInteraction.off('squeeze', this.onSqueeze);
+    } catch (e) {
+      Log.w(`笔身动作退订失败 ${(e as BusinessError).message}`);
+    }
+    this.stylusOn = false;
+  }
+
+  /** 笔身动作：笔 ↔ 橡皮 / 换回上一支笔 / 属性开合 */
+  private stylusAction(action: string): void {
+    if (action === 'eraser') {
+      this.pick(this.holdingEraser() ? this.currentPen() : TOOL_ERASER);
+    } else if (action === 'lastPen') {
+      if (this.prevPen >= 0 && this.prevPen < this.model.penSlots.length && this.prevPen !== this.currentPen()) {
+        this.pick(this.prevPen);
+      } else if (!this.holdingPen()) {
+        this.pick(this.currentPen());  // 拿着橡皮 / 套索：回到当前笔
+      }
+    } else if (action === 'props') {
+      this.toggleProps();
+    }
   }
 
   onEraseSeg(): void {
@@ -389,6 +445,10 @@ export struct InkToolbar {
 
   private pick(tool: number): void {
     if (tool < this.model.penSlots.length) {
+      const cur: number = this.currentPen();
+      if (tool !== cur) {
+        this.prevPen = cur;
+      }
       this.lastPen = tool;
     }
     this.actions?.selectTool(tool);
