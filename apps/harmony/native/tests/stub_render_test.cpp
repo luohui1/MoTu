@@ -1118,6 +1118,129 @@ cd"}]})");
             expect(root.found && portsOk && folded && unfolded, "点 ⊖ 折叠、再点展开；ports JSON 正常");
             motu_engine_free(ec);
         }
+        // 07 文档 M4：加下游 / 同级 / ＋ 后自动排好这棵树（向右逻辑图、兄弟等距、上游居中、不重叠）；手动拖过的卡片钉住
+        {
+            MotuEngine *et = motu_engine_new(assets.c_str());
+            motu_engine_new_map_note(et, "排版根");
+            ::apply(et, R"({"cmd":"set_tool","tool":"select"})");
+            motu_engine_render_rgba(et, W, H, scale, frame.data(), frame.size());
+            const NodeInfo r0 = nodeByTitle(et, "排版根");
+            auto rectsOf = [&](MotuEngine *en) {
+                std::vector<std::array<float, 4>> out;
+                motu::Json st;
+                if (motu::parseJson(state(en), st) && st.get("nodes") != nullptr) {
+                    for (const auto &n : st.get("nodes")->arr) {
+                        const motu::Json *rc = n.get("rect");
+                        if (rc != nullptr && rc->arr.size() >= 4 && n.str("id").rfind("c", 0) == 0) {
+                            out.push_back({static_cast<float>(rc->arr[0].n), static_cast<float>(rc->arr[1].n),
+                                           static_cast<float>(rc->arr[2].n), static_cast<float>(rc->arr[3].n)});
+                        }
+                    }
+                }
+                return out;
+            };
+            auto overlaps = [&](MotuEngine *en) {
+                const auto rs = rectsOf(en);
+                int n = 0;
+                for (size_t i = 0; i < rs.size(); ++i) {
+                    for (size_t k = i + 1; k < rs.size(); ++k) {
+                        const auto &a = rs[i], &b = rs[k];
+                        if (a[0] < b[0] + b[2] - 0.5f && b[0] < a[0] + a[2] - 0.5f && a[1] < b[1] + b[3] - 0.5f &&
+                            b[1] < a[1] + a[3] - 0.5f) {
+                            ++n;
+                        }
+                    }
+                }
+                return n;
+            };
+            auto pinnedOf = [&](MotuEngine *en, const std::string &title) {
+                motu::Json st;
+                if (motu::parseJson(state(en), st) && st.get("nodes") != nullptr) {
+                    for (const auto &n : st.get("nodes")->arr) {
+                        if (n.str("title") == title) {
+                            return n.boolean("pinned", false);
+                        }
+                    }
+                }
+                return false;
+            };
+            // a. 根下连加 5 个下游（带标题）
+            for (int k = 1; k <= 5; ++k) {
+                ::apply(et, R"({"cmd":"add_child","parent":"$root","title":"子)" + std::to_string(k) + R"("})");
+            }
+            motu_engine_render_rgba(et, W, H, scale, frame.data(), frame.size());
+            NodeInfo kid[6];
+            for (int k = 1; k <= 5; ++k) {
+                kid[k] = nodeByTitle(et, "子" + std::to_string(k));
+            }
+            const NodeInfo r1 = nodeByTitle(et, "排版根");
+            bool sameX = true, evenGap = true;
+            const float gap0 = kid[2].y - (kid[1].y + kid[1].h);
+            for (int k = 2; k <= 5; ++k) {
+                sameX = sameX && std::fabs(kid[k].x - kid[1].x) < 0.6f;
+                evenGap = evenGap && std::fabs((kid[k].y - (kid[k - 1].y + kid[k - 1].h)) - gap0) < 0.6f && kid[k].y > kid[k - 1].y;
+            }
+            const float midKids = (kid[1].y + kid[1].h / 2 + kid[5].y + kid[5].h / 2) / 2;
+            const bool centered = std::fabs((r1.y + r1.h / 2) - midKids) < 1.0f;
+            const int ov1 = overlaps(et);
+            std::printf("  5 个下游：同列 %d 等距 %d（间距 %.1f）根居中 %d 根移动 (%.1f, %.1f) 重叠 %d\n", sameX ? 1 : 0,
+                        evenGap ? 1 : 0, gap0, centered ? 1 : 0, r1.x - r0.x, r1.y - r0.y, ov1);
+            expect(sameX && evenGap && gap0 > 4 && kid[1].x > r1.x + r1.w, "连加 5 个下游：向右一列、兄弟等距");
+            expect(centered && std::fabs(r1.x - r0.x) < 0.5f && std::fabs(r1.y - r0.y) < 8.5f && ov1 == 0,
+                   "上游与下游居中对齐、上游不动、不重叠");
+            // b. 工具栏“下游”连点 5 次（每次加在新选中的卡片下）+ 中间插同级：仍不重叠
+            ::apply(et, R"({"cmd":"select","node":")" + kid[3].id + R"("})");
+            for (int k = 0; k < 5; ++k) {
+                ::apply(et, R"({"cmd":"add_child","parent":"$selection","title":""})");
+            }
+            ::apply(et, R"({"cmd":"select","node":")" + kid[2].id + R"("})");
+            ::apply(et, R"({"cmd":"add_sibling","node":"$selection","title":"插队"})");
+            motu_engine_render_rgba(et, W, H, scale, frame.data(), frame.size());
+            const NodeInfo ins = nodeByTitle(et, "插队"), k2 = nodeByTitle(et, "子2"), k3 = nodeByTitle(et, "子3");
+            const int ov2 = overlaps(et);
+            writePng(outDir + "/auto_tidy.png", frame, W, H);
+            expect(ov2 == 0 && ins.y > k2.y && ins.y < k3.y && std::fabs(ins.x - k2.x) < 0.6f,
+                   "下游连点 5 次 + 同级插在当前卡片后：自动排好、不重叠");
+            // c. 手动拖开的卡片钉住：再加下游不动它；“整理”后归队
+            const NodeInfo k5 = nodeByTitle(et, "子5");
+            dragLine(et, "finger", k5.x + k5.w / 2, k5.y + k5.h / 2, k5.x + k5.w / 2 + 420, k5.y + k5.h / 2 + 140, 10);
+            const NodeInfo k5a = nodeByTitle(et, "子5");
+            const bool pin = pinnedOf(et, "子5");
+            ::apply(et, R"({"cmd":"add_child","parent":"$root","title":"子6"})");
+            const NodeInfo k5b = nodeByTitle(et, "子5"), k6 = nodeByTitle(et, "子6");
+            const bool stay = std::fabs(k5b.x - k5a.x) < 0.5f && std::fabs(k5b.y - k5a.y) < 0.5f;
+            ::apply(et, R"({"cmd":"select","node":null})");
+            ::apply(et, R"({"cmd":"tidy"})");
+            const NodeInfo k5c = nodeByTitle(et, "子5"), k1c = nodeByTitle(et, "子1");
+            std::printf("  拖开子5：钉住 %d，加子6 后不动 %d，整理后归队 x %.1f / %.1f\n", pin ? 1 : 0, stay ? 1 : 0, k5c.x, k1c.x);
+            expect(std::fabs(k5a.x - k5.x) > 100 && pin && stay && k6.found, "手动拖过的卡片钉住，加下游时不动它");
+            expect(!pinnedOf(et, "子5") && std::fabs(k5c.x - k1c.x) < 0.6f && overlaps(et) == 0, "“整理”清掉钉住、全部归队");
+            // d. 存盘读回保留 pinned
+            {
+                const std::string pn = outDir + "/pinned_note";
+#ifdef _WIN32
+                std::error_code pe;
+                std::filesystem::remove(std::filesystem::u8path(pn + ".stub.json"), pe);
+#else
+                std::remove((pn + ".stub.json").c_str());
+#endif
+                MotuEngine *ep = motu_engine_new(assets.c_str());
+                motu_engine_open_map_note(ep, pn.c_str());
+                ::apply(ep, R"({"cmd":"set_tool","tool":"select"})");
+                ::apply(ep, R"({"cmd":"add_child","parent":"$root","title":"钉"})");
+                ::apply(ep, R"({"cmd":"select","node":null})");
+                motu_engine_render_rgba(ep, W, H, scale, frame.data(), frame.size());
+                const NodeInfo pz = nodeByTitle(ep, "钉");
+                dragLine(ep, "finger", pz.x + pz.w / 2, pz.y + pz.h / 2, pz.x + pz.w / 2 + 300, pz.y + pz.h / 2 + 200, 10);
+                const bool p1 = pinnedOf(ep, "钉");
+                motu_engine_free(ep);
+                MotuEngine *eq = motu_engine_new(assets.c_str());
+                motu_engine_open_map_note(eq, pn.c_str());
+                expect(p1 && pinnedOf(eq, "钉"), "pinned 存盘读回保留");
+                motu_engine_free(eq);
+            }
+            motu_engine_free(et);
+        }
         // 07 文档 M5：卡片颜色点下去立刻生效（底色 + 边线 + 色条），多选改色改全部选中的卡片
         {
             MotuEngine *ek = motu_engine_new(assets.c_str());

@@ -1239,7 +1239,8 @@ void CardCanvas::tidy(const std::vector<std::string> &ids)
         Card *c = card(id);
         const float h = subH(id);
         c->x = snap(x);
-        c->y = snap(top + h / 2 - rects[id].h / 2);
+        // y 不吸附网格：卡片高度不是 8 的倍数时吸附会让兄弟间距 8 / 16 / 24 交错（07 M4 要求等距）
+        c->y = top + h / 2 - rects[id].h / 2;
         float sum = 0;
         std::vector<std::string> kids;
         for (const auto &k : treeChildren(id)) {
@@ -1266,6 +1267,34 @@ void CardCanvas::tidy(const std::vector<std::string> &ids)
         place(id, r.x, r.cy() - subH(id) / 2);
     }
     relayout();
+}
+
+void CardCanvas::autoTidy(const std::string &id)
+{
+    // 往上找树根；遇到手动拖过的（pinned）卡片就停在它：它和它上面的都不动，只排它下面
+    std::string root = id;
+    std::set<std::string> seen{id};
+    for (std::string p = treeParent(root); !p.empty() && seen.insert(p).second; p = treeParent(root)) {
+        root = p;
+        const Card *pc = card(p);
+        if (pc != nullptr && pc->pinned) {
+            break;
+        }
+    }
+    // 组 = 组根 + 全部下游，跳过其他 pinned 卡片连同它们的下游（不动别的树和手动放过的卡片）
+    std::vector<std::string> ids{root};
+    std::set<std::string> in{root};
+    for (size_t i = 0; i < ids.size(); ++i) {
+        for (const auto &k : treeChildren(ids[i])) {
+            const Card *kc = card(k);
+            if (kc != nullptr && !kc->pinned && in.insert(k).second) {
+                ids.push_back(k);
+            }
+        }
+    }
+    if (ids.size() > 1) {
+        tidy(ids);
+    }
 }
 
 bool CardCanvas::reparent(const std::string &id, const std::string &parent)
@@ -1680,6 +1709,7 @@ bool CardCanvas::up(float cx, float cy, bool cancel, double tMs)
                 relayout();
             }
             const std::string id = addChildCard(dragId_);
+            autoTidy(id);  // 07 M4：加完就排好这一棵树
             selCards = {id};
             selLink.clear();
             selFrame.clear();
@@ -1704,9 +1734,23 @@ bool CardCanvas::up(float cx, float cy, bool cancel, double tMs)
         case Drag::CardMove:
             if (!cancel && !dropTarget_.empty()) {
                 reparent(dragId_, dropTarget_);
+                if (Card *mc = card(dragId_)) {
+                    mc->pinned = false;  // 改挂到新上游：位置由排版决定
+                }
             } else {
                 for (const auto &kv : dragOrig_) {
                     assignFrame(kv.first);
+                }
+                if (!cancel) {
+                    // 07 M4：手动拖过的卡片钉住，之后加层级自动整理时不动它
+                    for (const auto &id : selCards) {
+                        Card *mc = card(id);
+                        auto o = dragOrig_.find(id);
+                        if (mc != nullptr && o != dragOrig_.end() &&
+                            (std::fabs(mc->x - o->second.first) > 0.5f || std::fabs(mc->y - o->second.second) > 0.5f)) {
+                            mc->pinned = true;
+                        }
+                    }
                 }
             }
             dropTarget_.clear();
@@ -1870,8 +1914,13 @@ bool CardCanvas::key(const std::string &k, std::string &result)
             id = addCard(r.x, r.b() + kRowGap, "", colorFor(p));
             if (!up.empty()) {
                 addLink(up, id, "tree");
+                // 兄弟按纵向位置排序：放在当前卡片和下一个兄弟之间（不吸附网格，免得和下一个兄弟同高排错位）
+                if (Card *nc = card(id)) {
+                    nc->y = r.b() + kRowGap * 0.5f;
+                }
             }
         }
+        autoTidy(id);  // 07 M4：加完就排好这一棵树（XMind / MindNode 都是加节点即排好）
         selCards = {id};
         ++selRev;
         relayout();
@@ -2013,6 +2062,7 @@ std::string CardCanvas::command(const Json &j, const CView &v, bool &changed)
                 if (Card *c = card(primary())) {
                     c->title = t->s;
                     relayout();
+                    autoTidy(c->id);
                 }
             }
         }
@@ -2529,6 +2579,11 @@ std::string CardCanvas::command(const Json &j, const CView &v, bool &changed)
             }
         }
         touch();
+        for (const auto &id : ids) {
+            if (Card *c = card(id)) {
+                c->pinned = false;  // 用户主动整理：手动位置也一起排
+            }
+        }
         tidy(ids);
         changed = true;
         return "{\"ok\":true}";
@@ -3078,6 +3133,9 @@ std::string CardCanvas::toJson() const
         if (c.tbold) {
             f += ",\"tbold\":true";
         }
+        if (c.pinned) {
+            f += ",\"pinned\":true";
+        }
         o += std::string(i ? "," : "") + "{\"id\":" + quote(c.id) + ",\"title\":" + quote(c.title) + ",\"body\":" +
              quote(c.body) + ",\"color\":" + quote(c.color) + ",\"frame\":" + quote(c.frame) + buf + f + "}";
     }
@@ -3116,6 +3174,7 @@ void CardCanvas::fromJson(const Json &j)
             c.font = static_cast<float>(cj.num("font"));
             c.density = static_cast<int>(cj.num("density", 1));
             c.collapsed = cj.boolean("collapsed");
+            c.pinned = cj.boolean("pinned");
             c.formula = cj.str("formula");
             c.fkey = cj.str("fkey");
             c.fw = static_cast<float>(cj.num("fw"));
@@ -3217,7 +3276,8 @@ std::string CardCanvas::stateJson(const CView &v) const
                       vx(r.x), vy(r.y), r.w * v.zoom, r.h * v.zoom, vx(r.x) - m, vy(r.y) - m, r.w * v.zoom + 2 * m,
                       r.h * v.zoom + 2 * m, th * v.zoom, ch * v.zoom);
         o += std::string(first ? "" : ",") + "{\"id\":" + quote(c.id) + ",\"title\":" + quote(c.title) +
-             ",\"parent\":" + quote(treeParent(c.id)) + ",\"collapsed\":" + (c.collapsed ? "true" : "false") + buf + "}";
+             ",\"parent\":" + quote(treeParent(c.id)) + ",\"collapsed\":" + (c.collapsed ? "true" : "false") +
+             (c.pinned ? ",\"pinned\":true" : "") + buf + "}";
         first = false;
     }
     for (const auto &f : d->frames) {

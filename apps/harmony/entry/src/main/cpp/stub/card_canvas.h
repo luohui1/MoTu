@@ -34,6 +34,7 @@ struct Card {
     bool tbold = false;     // 标题加粗
     int density = 1;        // 0 胶囊（只标题）| 1 卡片（标题 + 第一块内容）
     bool collapsed = false; // 折叠层级下游
+    bool pinned = false;    // 手动拖过的位置：加层级自动整理时不动它（连同下游）；“整理”按钮会清掉
     // 公式（文档/04 3.1：外壳用 MathJax 渲染成图，经 motu_engine_set_image 按 fkey 交给引擎）
     std::string formula;    // LaTeX，空 = 没有
     std::string fkey;       // 图的键
@@ -238,6 +239,8 @@ public:
     std::string addCard(float cx, float cy, const std::string &title, const std::string &color);
     std::string addLink(const std::string &from, const std::string &to, const std::string &kind);
     void tidy(const std::vector<std::string> &ids);
+    /** 07 M4：加下游 / 同级 / ＋ 后把新卡片所在的这棵树按向右逻辑图排好（跳过 pinned，组根不动） */
+    void autoTidy(const std::string &id);
     /** 换上一级：id 挂到 parent 下面（去掉原来进来的层级线），再把 parent 整棵子树整理一遍 */
     bool reparent(const std::string &id, const std::string &parent);
     /** 正在拖的卡片停在哪张卡片上（松手就挂到它下面），没有为空 */
