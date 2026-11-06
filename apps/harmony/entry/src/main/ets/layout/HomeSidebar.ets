@@ -353,11 +353,8 @@ export struct HomeSidebar {
 
   @Builder
   notebooksHeader() {
-    SubHeader({
-      primaryTitle: '笔记本',
-      operationType: OperationType.BUTTON,
-      operationItem: [{ value: '新建', action: () => this.actions?.askName(NameDialogKind.NewNotebook, '') }]
-    })
+    // 07 R2：新建笔记本走书架第一格，这里不再放“新建”文字
+    SubHeader({ primaryTitle: '笔记本' })
   }
 
   build() {
@@ -388,16 +385,6 @@ export struct HomeSidebar {
         }
         .alignItems(HorizontalAlign.Start)
         Blank()
-        Button({ type: ButtonType.Circle, stateEffect: true }) {
-          SymbolGlyph($r('sys.symbol.square_and_pencil'))
-            .fontSize(22)
-            .fontColor([Colors.textPrimary])
-        }
-        .width(40)
-        .height(40)
-        .backgroundColor(Color.Transparent)
-        .accessibilityText('新建笔记')
-        .onClick(() => this.actions?.startNew())
       }
       .width('100%')
       .height(56)

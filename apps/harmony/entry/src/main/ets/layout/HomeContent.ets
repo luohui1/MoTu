@@ -1,7 +1,7 @@
 /*
  * 首页内容区（文档/04 2.1–2.2；没打开笔记时显示）：
  *   首页：笔记本书架 + 最近；笔记本内页：面包屑 + 文件夹 + 笔记卡片；最近 / 收藏；回收站（恢复 / 彻底删除）。
- * 右下角浮动"+"新建（落在当前笔记本 / 文件夹）。分组标题用高级组件 SubHeader，长按菜单用 bindContextMenu + Menu。
+ * 新建走顶栏 ＋（落在当前笔记本 / 文件夹；07 R2 去掉了右下角浮动 ＋）。分组标题用高级组件 SubHeader，长按菜单用 bindContextMenu + Menu。
  * 卡片用 Flex 折行排列（放在 Scroll 里，比 Grid 不用算高度）。
  * 笔记本区是“书架”（参考同机华为笔记首页）：竖版实体本封面（左侧书脊、右侧圆角、封面图案来自 素材/图片/笔记本封面），
  * 每排下面一条白色搁板，书名 / 篇数写在搁板下；第一格是空白本“新建笔记本”。每排几本按区域宽度算。
@@ -568,9 +568,9 @@ export struct HomeContent {
     } else if (this.model.section === HomeSection.Starred) {
       EmptyState({ kind: 'starred', text: '还没有收藏', hint: '长按笔记卡片，选“收藏”' })
     } else if (this.inNotebook()) {
-      EmptyState({ kind: 'folder', text: '这个文件夹还是空的', hint: '点右下角 + 新建笔记' })
+      EmptyState({ kind: 'folder', text: '这个文件夹还是空的', hint: '点顶栏 + 新建笔记' })
     } else {
-      EmptyState({ kind: 'notes', text: '这里还没有笔记', hint: '点右下角 + 新建' })
+      EmptyState({ kind: 'notes', text: '这里还没有笔记', hint: '点顶栏 + 新建' })
     }
   }
 
@@ -846,22 +846,7 @@ export struct HomeContent {
         onDisappear: () => this.actions?.closeTagging()
       })
 
-      if (this.model.section !== HomeSection.Trash && this.model.section !== HomeSection.Search &&
-        this.model.section !== HomeSection.Settings && this.model.section !== HomeSection.Templates && !this.selectingNow()) {
-        // 浮动新建（设计规范 4 主按钮：56 圆钮）
-        Button({ type: ButtonType.Circle, stateEffect: true }) {
-          SymbolGlyph($r('sys.symbol.plus'))
-            .fontSize(28)
-            .fontColor(['#FFFFFF'])
-        }
-        .width(56)
-        .height(56)
-        .margin({ right: 24, bottom: 24 + this.model.safeBottom })
-        .backgroundColor(Colors.accent)
-        .shadow(ShadowStyle.OUTER_FLOATING_SM)
-        .accessibilityText('新建笔记')
-        .onClick(() => this.actions?.startNew())
-      }
+      // 07 R2：新建入口只留顶栏 ＋ 和书架“新建笔记本”，右下角浮动 ＋ 去掉
     }
     .width('100%')
     .height('100%')

@@ -358,6 +358,11 @@ export class AppController implements AppActions {
     this.model.newTitle = '';
     this.model.newDocName = '';
     this.model.newTemplateId = '';
+    if (kind === NoteKind.Ink) {
+      // 07 R2：手写直接建，不弹标题框；标题“未命名”，进去后在顶栏改
+      this.confirmTitle('未命名');
+      return;
+    }
     this.model.newFlow = NewFlowStage.Title;
   }
 
