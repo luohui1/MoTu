@@ -68,7 +68,12 @@ const SPINE_X: number = 8;
 /** 书架第一格“新建笔记本”的占位 id */
 const NEW_SLOT: string = '__new__';
 /** 笔记 / 文件夹卡片的最小宽度与间距：每排张数按内容区宽度算，卡片均分整排 */
-const CARD_MIN_W: number = 200;
+/** 笔记小卡（07 打磨清单 2.1）：一排 4–5 张，高 ≤ 180vp */
+const CARD_MIN_W: number = 168;
+const CARD_COLS_MIN: number = 4;
+const CARD_COLS_MAX: number = 5;
+/** 缩略区最高（vp）：卡片总高 = 缩略区 + 两行字 ≈ 150–170 */
+const CARD_THUMB_MAX_H: number = 104;
 const CARD_GAP: number = 16;
 
 /** 书架上的一本：竖版实体本封面（封面图案 + 左侧书脊阴影 + 右侧圆角），第一格是空白“新建笔记本” */
@@ -272,15 +277,16 @@ struct NoteCard {
   build() {
     Column({ space: 0 }) {
       Stack({ alignContent: Alignment.TopEnd }) {
+        // 还没有内容缩略图：类型图标 + 类型色 12% 底（半透明底在深色下不发亮，07 打磨清单 0.10）
         Column() {
           SymbolGlyph(kindSymbol(this.note.kind))
-            .fontSize(34)
+            .fontSize(28)
             .fontColor([namedColor(kindColor(this.note.kind)).hex])
         }
         .width('100%')
         .height('100%')
         .justifyContent(FlexAlign.Center)
-        .backgroundColor(namedColor(kindColor(this.note.kind)).soft)
+        .backgroundColor(`#1F${namedColor(kindColor(this.note.kind)).hex.substring(1)}`)
         Row({ space: 4 }) {
           if (this.note.pinned) {
             SymbolGlyph($r('sys.symbol.pin_fill'))
@@ -303,7 +309,7 @@ struct NoteCard {
         }
       }
       .width('100%')
-      .height(Math.round(this.cardW * 0.42))
+      .height(Math.min(CARD_THUMB_MAX_H, Math.round(this.cardW * 0.5)))
       Column({ space: 3 }) {
         Text(this.note.title.length > 0 ? this.note.title : '未命名')
           .fontSize(14)
@@ -625,10 +631,11 @@ export struct HomeContent {
     }
   }
 
-  /** 卡片宽：一排（左内边距 16，每张右边距 CARD_GAP）按最小宽 CARD_MIN_W 放下几张，再均分 */
+  /** 卡片宽：一排（左内边距 16，每张右边距 CARD_GAP）放 4–5 张（窄屏放不下 4 张时按最小宽放），再均分 */
   private cardW(): number {
     const w: number = (this.areaW > 0 ? this.areaW : 800) - 16;
-    const cols: number = Math.max(2, Math.floor(w / (CARD_MIN_W + CARD_GAP)));
+    const fit: number = Math.floor(w / (CARD_MIN_W + CARD_GAP));
+    const cols: number = fit >= CARD_COLS_MIN ? Math.min(CARD_COLS_MAX, fit) : Math.max(2, fit);
     return Math.floor(w / cols) - CARD_GAP;
   }
 
