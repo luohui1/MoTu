@@ -94,6 +94,30 @@ class EraserCmd {
   cmd: string = 'set_eraser';
   mode: string = 'point';
   size: number = 24;
+  /** 仅擦荧光笔 */
+  hl_only: boolean = false;
+}
+
+/** 套索形状：free 自由 / rect 矩形 */
+class LassoModeCmd {
+  cmd: string = 'set_lasso';
+  mode: string = 'free';
+}
+
+/** 套索选中后的操作：copy / delete / color / width / scale / attach */
+class LassoOpCmd {
+  cmd: string = 'lasso_op';
+  op: string = '';
+  color: string = '';
+  factor: number = 1;
+}
+
+/** 笔迹选项：荧光笔置底 / 压感灵敏度 0–100 / 荧光笔直线绘制 */
+class InkOptionsCmd {
+  cmd: string = 'set_ink_options';
+  hl_below: boolean = true;
+  sensitivity: number = 50;
+  hl_straight: boolean = false;
 }
 
 class BrushCmd {
@@ -390,10 +414,33 @@ export class EngineCommands {
     return JSON.stringify(c);
   }
 
-  static setEraser(mode: string, size: number): string {
+  static setEraser(mode: string, size: number, hlOnly: boolean = false): string {
     const c: EraserCmd = new EraserCmd();
     c.mode = mode;
     c.size = size;
+    c.hl_only = hlOnly;
+    return JSON.stringify(c);
+  }
+
+  static setLasso(mode: string): string {
+    const c: LassoModeCmd = new LassoModeCmd();
+    c.mode = mode;
+    return JSON.stringify(c);
+  }
+
+  static lassoOp(op: string, color: string = '', factor: number = 1): string {
+    const c: LassoOpCmd = new LassoOpCmd();
+    c.op = op;
+    c.color = color;
+    c.factor = factor;
+    return JSON.stringify(c);
+  }
+
+  static setInkOptions(hlBelow: boolean, sensitivity: number = 50, hlStraight: boolean = false): string {
+    const c: InkOptionsCmd = new InkOptionsCmd();
+    c.hl_below = hlBelow;
+    c.sensitivity = sensitivity;
+    c.hl_straight = hlStraight;
     return JSON.stringify(c);
   }
 

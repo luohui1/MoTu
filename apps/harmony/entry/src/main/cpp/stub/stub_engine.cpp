@@ -123,6 +123,8 @@ struct MotuEngine {
     Stroke cur;
     std::vector<Pt> lasso;                 // 套索路径（内容坐标）
     std::vector<size_t> selStrokes;        // 套索选中的笔迹下标
+    bool lassoRect = false;                // 矩形套索（set_lasso mode:"rect"）：按下点与当前点围成的矩形
+    std::vector<float> dotBuf;             // 背景点阵坐标（每帧复用，免得反复申请）
     bool minimap = true;
     float miniInsetR = 0, miniInsetB = 0;  // 缩略图避开外壳的笔栏（右侧 / 底部停靠时）
     std::vector<Pt> predicted;
@@ -134,6 +136,10 @@ struct MotuEngine {
     // lasso 圈擦（画一圈，圈里的部分擦掉）/ stroke 整笔擦（碰到哪笔删哪笔）
     std::string eraseMode = "stroke";  // 没收到 set_eraser 时保持旧行为（整笔擦）；外壳选橡皮时会下发用户选的模式
     float eraseSize = 24;            // 擦头边长（屏幕逻辑像素，与缩放无关）
+    bool eraseHlOnly = false;        // 仅擦荧光笔（set_eraser hl_only）：三种擦法都只动荧光笔，压在上面的字不受影响
+    bool hlBelow = true;             // 荧光笔置底（set_ink_options hl_below）：先画荧光笔再画其余笔迹，字不被荧光盖灰
+    float sens = 50;                 // 压感灵敏度 0–100（set_ink_options sensitivity）：落笔时压力过 motu::pressureCurve 再记
+    bool hlStraight = false;         // 荧光笔直线绘制（set_ink_options hl_straight）：一笔只留起点和终点
     bool eraserShown = false;        // 擦头方块显示中（按下到抬起）
     float eraserX = 0, eraserY = 0;  // 擦头中心（内容坐标）
     float pinchLast = 1, pinchDx = 0, pinchDy = 0;
@@ -463,7 +469,7 @@ void eraseAt(MotuEngine *e, float cx, float cy, float radius)
     for (const auto &st : e->m.strokes) {
         float ox = 0, oy = 0;
         bool hit = false;
-        if (!strokeOrigin(e, st, ox, oy)) {
+        if (!strokeOrigin(e, st, ox, oy) || (e->eraseHlOnly && st.brush != "highlighter")) {
             keep.push_back(st);
             continue;
         }
@@ -529,7 +535,7 @@ bool cutStrokes(MotuEngine *e, float rx0, float ry0, float rx1, float ry1, float
     bool any = false;
     for (const auto &st : e->m.strokes) {
         float ox = 0, oy = 0;
-        if (!strokeOrigin(e, st, ox, oy) || st.pts.empty()) {
+        if (!strokeOrigin(e, st, ox, oy) || st.pts.empty() || (e->eraseHlOnly && st.brush != "highlighter")) {
             out.push_back(st);
             continue;
         }
@@ -643,7 +649,12 @@ void inkAdd(MotuEngine *e, float vx, float vy, float pressure)
 {
     Pt p;
     toContent(e, vx, vy, p.x, p.y);
-    p.p = pressure;
+    // 记下的是过了灵敏度曲线的压力（原生层书写中按同一 sensitivity 算），之后改灵敏度不影响旧笔迹
+    p.p = motu::pressureCurve(pressure, e->sens);
+    if (e->hlStraight && e->cur.brush == "highlighter" && e->cur.pts.size() >= 2) {
+        e->cur.pts.back() = p;  // 荧光笔直线：起点 + 当前点
+        return;
+    }
     e->cur.pts.push_back(p);
 }
 
@@ -746,6 +757,138 @@ void lassoSelect(MotuEngine *e)
             e->selStrokes.push_back(i);
         }
     }
+}
+
+bool selectionBounds(MotuEngine *e, float &x0, float &y0, float &x1, float &y1);
+std::string onKey(MotuEngine *e, const Json &j);
+
+/** 状态片段：套索选中笔迹的包围盒（视图逻辑坐标 [x0,y0,x1,y1]，外壳据此把套索菜单放在选区旁边）；没选中时为空串 */
+std::string selBoundsJson(MotuEngine *e)
+{
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    if (e->selStrokes.empty() || !selectionBounds(e, x0, y0, x1, y1)) {
+        return "";
+    }
+    char buf[120];
+    std::snprintf(buf, sizeof(buf), ",\"sel_bounds\":[%.1f,%.1f,%.1f,%.1f]", x0 * e->zoom + e->panX,
+                  y0 * e->zoom + e->panY, x1 * e->zoom + e->panX, y1 * e->zoom + e->panY);
+    return buf;
+}
+
+/**
+ * 套索选中后的操作（第二轮 A5，照华为笔记套索菜单）：每次一步撤销。
+ *   copy 复制一份（视图上错开 16，选中复制出来的）/ color 改色（color）/ width 粗细 × factor /
+ *   scale 以选区中心缩放 factor（点和笔宽一起）/ attach 收进离选区中心最近的卡片（之后跟着卡片移动、折叠）/ delete 删除
+ */
+std::string lassoOp(MotuEngine *e, const Json &j)
+{
+    if (e->selStrokes.empty()) {
+        return fail("没有选中的笔迹", -4);
+    }
+    const std::string op = j.str("op");
+    e->canvas.relayout();
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    if (!selectionBounds(e, x0, y0, x1, y1)) {
+        return fail("选中的笔迹不可见", -4);
+    }
+    const float cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    std::vector<Stroke> &ss = e->m.strokes;
+    if (op == "delete") {
+        Json k;
+        motu::parseJson(R"({"phase":"down","key":"Delete"})", k);
+        return onKey(e, k);
+    }
+    if (op == "copy") {
+        snapshot(e);
+        const float d = 16 / std::max(e->zoom, 0.01f);
+        std::vector<size_t> fresh;
+        for (size_t idx : e->selStrokes) {
+            if (idx >= ss.size()) {
+                continue;
+            }
+            Stroke c = ss[idx];
+            for (auto &q : c.pts) {
+                q.x += d;
+                q.y += d;
+            }
+            ss.push_back(c);
+            fresh.push_back(ss.size() - 1);
+        }
+        e->selStrokes = fresh;
+    } else if (op == "color") {
+        const std::string c = j.str("color");
+        if (c.empty()) {
+            return fail("缺少 color", -1);
+        }
+        snapshot(e);
+        for (size_t idx : e->selStrokes) {
+            if (idx < ss.size()) {
+                ss[idx].color = c;
+            }
+        }
+    } else if (op == "width") {
+        const float k = std::max(0.2f, std::min(5.0f, static_cast<float>(j.num("factor", 1))));
+        snapshot(e);
+        for (size_t idx : e->selStrokes) {
+            if (idx < ss.size()) {
+                ss[idx].width = std::max(0.3f, std::min(120.0f, ss[idx].width * k));
+            }
+        }
+    } else if (op == "scale") {
+        const float k = std::max(0.1f, std::min(10.0f, static_cast<float>(j.num("factor", 1))));
+        snapshot(e);
+        for (size_t idx : e->selStrokes) {
+            if (idx >= ss.size()) {
+                continue;
+            }
+            Stroke &st = ss[idx];
+            float ox = 0, oy = 0;
+            strokeOrigin(e, st, ox, oy);
+            for (auto &q : st.pts) {
+                q.x = cx + (q.x + ox - cx) * k - ox;
+                q.y = cy + (q.y + oy - cy) * k - oy;
+            }
+            st.width = std::max(0.3f, std::min(120.0f, st.width * k));
+        }
+    } else if (op == "attach") {
+        // 离选区中心最近的卡片（到卡片矩形的距离，中心落在卡片里为 0）
+        std::string best;
+        float bestD = 1e30f;
+        for (const auto &kv : e->canvas.rects) {
+            const auto &r = kv.second;
+            const float dx = std::max(0.0f, std::max(r.x - cx, cx - r.r()));
+            const float dy = std::max(0.0f, std::max(r.y - cy, cy - r.b()));
+            const float dd = dx * dx + dy * dy;
+            if (dd < bestD) {
+                bestD = dd;
+                best = kv.first;
+            }
+        }
+        if (best.empty()) {
+            return fail("附近没有卡片", -4);
+        }
+        const auto &r = e->canvas.rects[best];
+        snapshot(e);
+        for (size_t idx : e->selStrokes) {
+            if (idx >= ss.size()) {
+                continue;
+            }
+            Stroke &st = ss[idx];
+            float ox = 0, oy = 0;
+            strokeOrigin(e, st, ox, oy);
+            for (auto &q : st.pts) {
+                q.x += ox - r.x;
+                q.y += oy - r.y;
+            }
+            st.node = best;
+        }
+        changed(e);
+        return "{\"ok\":true,\"node\":" + jsonQuote(best) + "}";
+    } else {
+        return fail("unknown lasso op: " + op, -2);
+    }
+    changed(e);
+    return ok();
 }
 
 /** 选中笔迹的包围盒（内容坐标） */
@@ -945,7 +1088,16 @@ std::string onPointer(MotuEngine *e, const Json &j)
             Pt p;
             p.x = cx;
             p.y = cy;
-            e->lasso.push_back(p);
+            if (e->lassoRect && !e->lasso.empty()) {
+                // 矩形套索：起点与当前点围成的矩形（四个角，顺时针）
+                const Pt a = e->lasso[0];
+                Pt b = a, d = a;
+                b.x = cx;
+                d.y = cy;
+                e->lasso = {a, b, p, d};
+            } else {
+                e->lasso.push_back(p);
+            }
         } else if (e->drag == MotuEngine::Drag::MoveSel) {
             const float dx = (x - e->lastX) / e->zoom, dy = (y - e->lastY) / e->zoom;
             for (size_t idx : e->selStrokes) {
@@ -1224,6 +1376,18 @@ std::string applyOne(MotuEngine *e, const Json &j)
         const std::string mode = j.str("mode", e->eraseMode);
         e->eraseMode = mode == "lasso" || mode == "stroke" ? mode : "point";
         e->eraseSize = std::max(6.0f, std::min(120.0f, static_cast<float>(j.num("size", e->eraseSize))));
+        e->eraseHlOnly = j.boolean("hl_only", e->eraseHlOnly);
+        return ok();
+    }
+    if (cmd == "set_ink_options") {
+        // 笔迹选项（笔栏属性里的开关）：hl_below 荧光笔置底 / sensitivity 压感灵敏度 / hl_straight 荧光笔直线
+        const bool below = j.boolean("hl_below", e->hlBelow);
+        if (below != e->hlBelow) {
+            e->hlBelow = below;
+            ++e->rev;
+        }
+        e->sens = std::max(0.0f, std::min(100.0f, static_cast<float>(j.num("sensitivity", e->sens))));
+        e->hlStraight = j.boolean("hl_straight", e->hlStraight);
         return ok();
     }
     if (cmd == "set_brush") {
@@ -1359,6 +1523,13 @@ std::string applyOne(MotuEngine *e, const Json &j)
     }
     if (cmd == "set_focus_mode" || cmd == "set_layout") {
         return ok();
+    }
+    if (cmd == "set_lasso") {
+        e->lassoRect = j.str("mode", e->lassoRect ? "rect" : "free") == "rect";
+        return ok();
+    }
+    if (cmd == "lasso_op") {
+        return lassoOp(e, j);
     }
     if (cmd == "delete_selection" && !e->selStrokes.empty()) {
         Json k;
@@ -1542,6 +1713,8 @@ void drawPaper(MotuEngine *e, motu::Raster &r, float scale)
 
 /** 本次渲染画了几笔 / 几个点（分项计时日志用） */
 size_t g_drawnStrokes = 0, g_drawnPts = 0;
+/** 本次渲染是深色主题：深色墨水按 motu::inkForTheme 翻亮显示（存盘颜色不变，第二轮 A9） */
+bool g_darkInk = false;
 
 void drawStroke(motu::Raster &r, const std::vector<Pt> &pts, const Stroke &s, float zoom, float panX, float panY,
                 float scale, float alphaMul)
@@ -1568,6 +1741,7 @@ void drawStroke(motu::Raster &r, const std::vector<Pt> &pts, const Stroke &s, fl
     ++g_drawnStrokes;
     g_drawnPts += pts.size();
     Rgba c = motu::rgbaFromHex(s.color.c_str(), motu::rgbaFromHex("#2C2F36", {}));
+    motu::inkForTheme(c.r, c.g, c.b, g_darkInk);
     c.a *= motu::brushAlpha(s.brush) * alphaMul;
     // 笔宽：与书写中（原生层）同一个计算器，按内容坐标逐点算，再换到屏幕（stub/brush.h）
     motu::BrushWalker wk(s.brush, s.width);
@@ -1691,25 +1865,38 @@ void renderScene(MotuEngine *e, uint8_t *buf, uint32_t width, uint32_t height, f
 {
     using Layer = motu::CardCanvas::Layer;
     const bool isMap = isMapKind(e);
+    using Clock = std::chrono::steady_clock;
+    const auto tb = Clock::now();
     motu::Raster r(buf, static_cast<int>(width), static_cast<int>(height));
+    size_t dots = 0;
     if (layer != Layer::Moving) {
         r.clear(isMap ? e->theme.canvas
                       : (e->theme.dark ? motu::rgbaFromHex("#171C28", {}) : motu::rgbaFromHex("#FFFFFF", {})));
         if (isMap && e->theme.dot.a > 0) {
-            const float g = e->theme.dotGap * e->zoom * scale;
+            // 缩小时点阵变稀：屏幕上点距不到 32 像素就按 2 倍加大（白板类软件通行做法），满屏最多五千来个点；
+            // 只影响显示，网格吸附仍按内容坐标（真机：缩到约 0.3 倍时 1.7 万个点，光点阵 41 ms）
+            float g = e->theme.dotGap * e->zoom * scale;
+            while (g > 0 && g < 32) {
+                g *= 2;
+            }
             if (g >= 8) {
+                // 点阵一次画完（Raster::fillDots），不再逐个画圆
                 const float ox = std::fmod(e->panX * scale, g), oy = std::fmod(e->panY * scale, g);
+                std::vector<float> &xy = e->dotBuf;
+                xy.clear();
                 for (float y = oy < 0 ? oy + g : oy; y < height; y += g) {
                     for (float x = ox < 0 ? ox + g : ox; x < width; x += g) {
-                        r.fillCircle(x, y, 1.2f * scale, e->theme.dot);
+                        xy.push_back(x);
+                        xy.push_back(y);
                     }
                 }
+                dots = xy.size() / 2;
+                r.fillDots(xy.data(), dots, 1.2f * scale, e->theme.dot);
             }
         } else if (!isMap) {
             drawPaper(e, r, scale);
         }
     }
-    using Clock = std::chrono::steady_clock;
     const auto t0 = Clock::now();
     if (isMap) {
         const motu::TextFn text = [&](const std::string &s, float x, float yc, float fs, Rgba c, bool bold,
@@ -1721,32 +1908,43 @@ void renderScene(MotuEngine *e, uint8_t *buf, uint32_t width, uint32_t height, f
     const auto t1 = Clock::now();
     g_drawnStrokes = 0;
     g_drawnPts = 0;
-    for (const auto &s : e->m.strokes) {
-        // 附着在被拖卡片上的笔迹跟着卡片动，属于动的一层；批注层笔迹不动
-        const bool mv = isMap && !s.node.empty() && e->canvas.moving(s.node);
-        if (layer != Layer::All && (layer == Layer::Moving) != mv) {
-            continue;
+    g_darkInk = e->theme.dark;
+    // 荧光笔置底：第一遍只画荧光笔，第二遍画其余笔迹（各自保持书写先后）；关掉时一遍按书写先后全画
+    for (int pass = 0; pass < (e->hlBelow ? 2 : 1); ++pass) {
+        for (const auto &s : e->m.strokes) {
+            if (e->hlBelow && (s.brush == "highlighter") != (pass == 0)) {
+                continue;
+            }
+            // 附着在被拖卡片上的笔迹跟着卡片动，属于动的一层；批注层笔迹不动
+            const bool mv = isMap && !s.node.empty() && e->canvas.moving(s.node);
+            if (layer != Layer::All && (layer == Layer::Moving) != mv) {
+                continue;
+            }
+            float ox = 0, oy = 0;
+            if (!strokeOrigin(e, s, ox, oy)) {
+                continue;
+            }
+            if (isMap && s.node.empty() && !e->annotations) {
+                continue;  // 批注层隐藏
+            }
+            drawStroke(r, s.pts, s, e->zoom, e->panX + ox * e->zoom, e->panY + oy * e->zoom, scale, 1);
         }
-        float ox = 0, oy = 0;
-        if (!strokeOrigin(e, s, ox, oy)) {
-            continue;
-        }
-        if (isMap && s.node.empty() && !e->annotations) {
-            continue;  // 批注层隐藏
-        }
-        drawStroke(r, s.pts, s, e->zoom, e->panX + ox * e->zoom, e->panY + oy * e->zoom, scale, 1);
     }
     const auto t2 = Clock::now();
 #if defined(__OHOS__)
     {
+        const double bgMs = std::chrono::duration<double, std::milli>(t0 - tb).count();
         const double cardsMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
         const double inkMs = std::chrono::duration<double, std::milli>(t2 - t1).count();
-        LOGI("[引擎分项] 底色+网格+卡片 %{public}.1f / 笔迹 %{public}.1f ms（画了 %{public}d 笔 %{public}d 点，共 %{public}d 笔）",
-             cardsMs, inkMs, static_cast<int>(g_drawnStrokes), static_cast<int>(g_drawnPts),
-             static_cast<int>(e->m.strokes.size()));
+        LOGI("[引擎分项] 底色+点阵 %{public}.1f（%{public}d 点）/ 卡片 %{public}.1f / 笔迹 %{public}.1f ms"
+             "（画了 %{public}d 笔 %{public}d 点，共 %{public}d 笔）",
+             bgMs, static_cast<int>(dots), cardsMs, inkMs, static_cast<int>(g_drawnStrokes),
+             static_cast<int>(g_drawnPts), static_cast<int>(e->m.strokes.size()));
     }
 #else
     (void)t2;
+    (void)tb;
+    (void)dots;
 #endif
     if (layer != Layer::Moving) {
         drawSelection(e, r, scale);
@@ -1763,6 +1961,10 @@ void renderScene(MotuEngine *e, uint8_t *buf, uint32_t width, uint32_t height, f
     if (isMap && layer != Layer::Static) {
         drawMinimap(e, r, scale);
     }
+#if defined(__OHOS__)
+    LOGI("[引擎分项] 选区+书写中+缩略图 %{public}.1f ms",
+         std::chrono::duration<double, std::milli>(Clock::now() - t2).count());
+#endif
 }
 
 
@@ -2080,10 +2282,11 @@ char *motu_engine_get_state_json(MotuEngine *e)
                     ",\"selection\":" + (sel.empty() ? "null" : jsonQuote(sel)) +
                     ",\"sel_rev\":" + std::to_string(e->canvas.selRev) + ",\"root\":" + jsonQuote(first) +
                     ",\"tool\":" + jsonQuote(e->tool) + ",\"theme\":" + jsonQuote(e->theme.id) +
+                    ",\"dark\":" + (e->theme.dark ? "true" : "false") +
                     ",\"writing\":" + (e->drag == MotuEngine::Drag::Ink ? "true" : "false") + ",\"viewport\":{\"pan_x\":" +
                     std::to_string(e->panX) + ",\"pan_y\":" + std::to_string(e->panY) + ",\"zoom\":" + std::to_string(e->zoom) +
                     "},\"stroke_count\":" + std::to_string(e->m.strokes.size()) +
-                    ",\"selected_strokes\":" + std::to_string(e->selStrokes.size()) +
+                    ",\"selected_strokes\":" + std::to_string(e->selStrokes.size()) + selBoundsJson(e) +
                     ",\"card_count\":" + std::to_string(e->m.doc.cards.size()) +
                     ",\"link_count\":" + std::to_string(e->m.doc.links.size()) +
                     ",\"frame_count\":" + std::to_string(e->m.doc.frames.size()) +

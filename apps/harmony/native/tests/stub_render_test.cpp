@@ -359,6 +359,185 @@ int main(int argc, char **argv)
         motu_engine_free(ee);
     }
 
+    std::printf("2d. 荧光笔置底 / 仅擦荧光笔（第二轮 A8）、深色模式笔迹翻亮（A9）\n");
+    {
+        MotuEngine *ee = motu_engine_new(assets.empty() ? nullptr : assets.c_str());
+        apply(ee, R"({"cmd":"new_note","kind":"ink","title":"hl"})");
+        motu_engine_render_rgba(ee, W, H, scale, frame.data(), frame.size());
+        // 先写一条黑色竖线（字），再用荧光笔横着划过它（后写的荧光笔）
+        apply(ee, R"({"cmd":"set_brush","brush":"pen","color":"#000000","width":4})");
+        dragLine(ee, "pen", 300, 200, 300, 400, 30);
+        apply(ee, R"({"cmd":"set_brush","brush":"highlighter","color":"#EAC54F","width":16})");
+        dragLine(ee, "pen", 200, 300, 400, 300, 30);
+        expect(stateNum(ee, "stroke_count") == 2, "一条字 + 一条荧光笔");
+        auto px = [&](float x, float y) {
+            const uint8_t *p = frame.data() + (static_cast<size_t>(y * scale) * W + static_cast<size_t>(x * scale)) * 4;
+            return static_cast<int>(p[0]) + p[1] + p[2];  // BGR 之和：越小越黑
+        };
+        motu_engine_render_rgba(ee, W, H, scale, frame.data(), frame.size());
+        const int below = px(300, 300);
+        apply(ee, R"({"cmd":"set_ink_options","hl_below":false})");
+        motu_engine_render_rgba(ee, W, H, scale, frame.data(), frame.size());
+        const int above = px(300, 300);
+        expect(below < 60 && above > below + 60, "置底时交叉处是字的黑色；关掉置底，后写的荧光盖在字上");
+        apply(ee, R"({"cmd":"set_ink_options","hl_below":true})");
+        // 仅擦荧光笔：精准擦划过交叉处，字不动、荧光笔切成两段
+        apply(ee, R"({"cmd":"set_tool","tool":"eraser"})");
+        apply(ee, R"({"cmd":"set_eraser","mode":"point","size":24,"hl_only":true})");
+        dragLine(ee, "pen", 300, 280, 300, 320, 6);
+        expect(stateNum(ee, "stroke_count") == 3, "仅擦荧光笔：荧光笔切两段，字完整");
+        // 整笔擦也只删荧光笔
+        apply(ee, R"({"cmd":"set_eraser","mode":"stroke","size":24,"hl_only":true})");
+        dragLine(ee, "pen", 250, 300, 252, 300, 1);
+        expect(stateNum(ee, "stroke_count") == 2, "仅擦荧光笔：整笔擦删掉碰到的荧光段");
+        dragLine(ee, "pen", 300, 380, 302, 380, 1);
+        expect(stateNum(ee, "stroke_count") == 2, "仅擦荧光笔：碰到字不删");
+        apply(ee, R"({"cmd":"set_eraser","mode":"stroke","size":24,"hl_only":false})");
+        dragLine(ee, "pen", 300, 380, 302, 380, 1);
+        expect(stateNum(ee, "stroke_count") == 1, "关掉后整笔擦照常删字");
+        // A9 深色模式：深色墨水翻亮显示（黑 → 近白），亮色（荧光笔）不动；只改显示，存盘颜色不变
+        {
+            float r = 0, g = 0, b = 0;
+            motu::inkForTheme(r, g, b, true);
+            float yr = 0xEA / 255.0f, yg = 0xC5 / 255.0f, yb = 0x4F / 255.0f;
+            const float yr0 = yr;
+            motu::inkForTheme(yr, yg, yb, true);
+            float br = 0x1E / 255.0f, bgc = 0x3A / 255.0f, bb = 0x8A / 255.0f;
+            motu::inkForTheme(br, bgc, bb, true);
+            float lr = 0, lg = 0, lb = 0;
+            motu::inkForTheme(lr, lg, lb, false);
+            expect(r > 0.9f && std::fabs(r - g) < 1e-4f && yr == yr0 && bb > 0.6f && bb > br + 0.2f && lr == 0,
+                   "inkForTheme：黑 → 近白、亮黄不变、深蓝 → 浅蓝、浅色模式不动");
+        }
+        if (!assets.empty()) {
+            apply(ee, R"({"cmd":"set_tool","tool":"pen"})");
+            apply(ee, R"({"cmd":"set_brush","brush":"pen","color":"#000000","width":4})");
+            dragLine(ee, "pen", 500, 200, 500, 400, 30);
+            motu_engine_render_rgba(ee, W, H, scale, frame.data(), frame.size());
+            const int light = px(500, 300);
+            expect(motu_engine_set_theme(ee, "dark-night", 1) == 0, "切深色主题");
+            motu_engine_render_rgba(ee, W, H, scale, frame.data(), frame.size());
+            const int dark = px(500, 300);
+            writePng(outDir + "/frame_dark_ink.png", frame, W, H);
+            expect(light < 60 && dark > 600, "深色模式黑字显示成浅色");
+        }
+        motu_engine_free(ee);
+    }
+
+    std::printf("2e. 套索后的操作 / 矩形套索（第二轮 A5）\n");
+    {
+        MotuEngine *ee = motu_engine_new(nullptr);
+        apply(ee, R"({"cmd":"new_note","kind":"ink","title":"lasso"})");
+        motu_engine_render_rgba(ee, W, H, scale, frame.data(), frame.size());
+        apply(ee, R"({"cmd":"set_brush","brush":"ballpoint","color":"#000000","width":2})");
+        dragLine(ee, "pen", 200, 300, 400, 300, 30);
+        dragLine(ee, "pen", 200, 340, 400, 340, 30);
+        auto bounds = [&](float &x0, float &y0, float &x1, float &y1) {
+            motu::Json st;
+            x0 = y0 = x1 = y1 = 0;
+            if (!motu::parseJson(state(ee), st)) {
+                return false;
+            }
+            const motu::Json *b = st.get("sel_bounds");
+            if (b == nullptr || b->arr.size() < 4) {
+                return false;
+            }
+            x0 = static_cast<float>(b->arr[0].n);
+            y0 = static_cast<float>(b->arr[1].n);
+            x1 = static_cast<float>(b->arr[2].n);
+            y1 = static_cast<float>(b->arr[3].n);
+            return true;
+        };
+        auto lassoBox = [&](float x0, float y0, float x1, float y1) {
+            pointer(ee, "down", "pen", x0, y0);
+            pointer(ee, "move", "pen", x1, y0);
+            pointer(ee, "move", "pen", x1, y1);
+            pointer(ee, "move", "pen", x0, y1);
+            pointer(ee, "up", "pen", x0, y0 + 2);
+        };
+        apply(ee, R"({"cmd":"set_tool","tool":"lasso"})");
+        lassoBox(180, 280, 420, 360);
+        float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        expect(stateNum(ee, "selected_strokes") == 2 && bounds(x0, y0, x1, y1) && std::fabs((x1 - x0) - 200) < 2,
+               "自由套索选中两笔，state 报 sel_bounds");
+        apply(ee, R"({"cmd":"lasso_op","op":"scale","factor":2})");
+        float a0 = 0, b0 = 0, a1 = 0, b1 = 0;
+        bounds(a0, b0, a1, b1);
+        expect(std::fabs((a1 - a0) - 400) < 3 && std::fabs((a0 + a1) / 2 - 300) < 2, "缩放 2 倍：以选区中心放大");
+        apply(ee, R"({"cmd":"undo"})");
+        apply(ee, R"({"cmd":"set_tool","tool":"lasso"})");
+        lassoBox(180, 280, 420, 360);
+        bounds(a0, b0, a1, b1);
+        expect(std::fabs((a1 - a0) - 200) < 2, "缩放一步撤销");
+        auto pxc = [&](float x, float y, int ch) {
+            return static_cast<int>(frame[(static_cast<size_t>(y * scale) * W + static_cast<size_t>(x * scale)) * 4 + ch]);
+        };
+        apply(ee, R"({"cmd":"lasso_op","op":"color","color":"#E84026"})");
+        motu_engine_render_rgba(ee, W, H, scale, frame.data(), frame.size());
+        expect(pxc(300, 300, 2) > 180 && pxc(300, 300, 0) < 100, "改色：两笔变红");
+        const int before = pxc(300, 303, 2) + pxc(300, 303, 1);
+        apply(ee, R"({"cmd":"lasso_op","op":"width","factor":4})");
+        motu_engine_render_rgba(ee, W, H, scale, frame.data(), frame.size());
+        expect(before > 400 && pxc(300, 303, 1) < 120, "粗细 × 4：线变粗（离中线 3 vp 处也有墨）");
+        apply(ee, R"({"cmd":"lasso_op","op":"copy"})");
+        bounds(a0, b0, a1, b1);
+        expect(stateNum(ee, "stroke_count") == 4 && stateNum(ee, "selected_strokes") == 2 && a0 > x0 + 10,
+               "复制：多出两笔并选中复制出来的（错开 16）");
+        apply(ee, R"({"cmd":"lasso_op","op":"delete"})");
+        expect(stateNum(ee, "stroke_count") == 2, "删除选中");
+        // 矩形套索：按下点与抬起点围成的矩形
+        apply(ee, R"({"cmd":"set_lasso","mode":"rect"})");
+        pointer(ee, "down", "pen", 180, 280);
+        pointer(ee, "move", "pen", 300, 320);
+        pointer(ee, "move", "pen", 420, 360);
+        pointer(ee, "up", "pen", 420, 360);
+        expect(stateNum(ee, "selected_strokes") == 2, "矩形套索：两点拉框选中两笔");
+        expect(apply(ee, R"({"cmd":"lasso_op","op":"attach"})").find("\"ok\":false") != std::string::npos,
+               "手写笔记没有卡片：收进卡片报错");
+        // A8：压感灵敏度曲线；荧光笔直线绘制（折线写下去只留起点和终点）
+        expect(std::fabs(motu::pressureCurve(0.25f, 100) - 0.5f) < 1e-4f &&
+                   std::fabs(motu::pressureCurve(0.5f, 0) - 0.25f) < 1e-4f &&
+                   std::fabs(motu::pressureCurve(0.7f, 50) - 0.7f) < 1e-6f,
+               "pressureCurve：100 → p^0.5、0 → p^2、50 原样");
+        apply(ee, R"({"cmd":"lasso_op","op":"delete"})");
+        apply(ee, R"({"cmd":"set_ink_options","hl_straight":true})");
+        apply(ee, R"({"cmd":"set_tool","tool":"pen"})");
+        apply(ee, R"({"cmd":"set_brush","brush":"highlighter","color":"#EAC54F","width":12})");
+        pointer(ee, "down", "pen", 200, 500);
+        pointer(ee, "move", "pen", 300, 560);
+        pointer(ee, "move", "pen", 400, 500);
+        pointer(ee, "up", "pen", 400, 500);
+        apply(ee, R"({"cmd":"set_ink_options","hl_straight":false})");
+        apply(ee, R"({"cmd":"set_tool","tool":"lasso"})");
+        apply(ee, R"({"cmd":"set_lasso","mode":"rect"})");
+        pointer(ee, "down", "pen", 180, 470);
+        pointer(ee, "move", "pen", 420, 590);
+        pointer(ee, "up", "pen", 420, 590);
+        bounds(a0, b0, a1, b1);
+        expect(stateNum(ee, "selected_strokes") == 1 && std::fabs(b1 - b0) < 2 && std::fabs((a1 - a0) - 200) < 2,
+               "荧光笔直线绘制：折线写下去是起点到终点的直线");
+        motu_engine_free(ee);
+        // 导图：卡片旁边写一笔，套索后“收进最近卡片”
+        MotuEngine *em = motu_engine_new(nullptr);
+        apply(em, R"({"cmd":"new_note","kind":"map","title":"收纳"})");
+        motu_engine_render_rgba(em, W, H, scale, frame.data(), frame.size());
+        const NodeInfo root = nodeByTitle(em, "收纳");
+        apply(em, R"({"cmd":"set_tool","tool":"pen"})");
+        apply(em, R"({"cmd":"set_brush","brush":"ballpoint","color":"#000000","width":2})");
+        const float sy = root.y + root.h + 30;
+        dragLine(em, "pen", root.x, sy, root.x + 80, sy, 20);
+        apply(em, R"({"cmd":"set_tool","tool":"lasso"})");
+        pointer(em, "down", "pen", root.x - 10, sy - 12);
+        pointer(em, "move", "pen", root.x + 95, sy - 12);
+        pointer(em, "move", "pen", root.x + 95, sy + 12);
+        pointer(em, "move", "pen", root.x - 10, sy + 12);
+        pointer(em, "up", "pen", root.x - 10, sy - 10);
+        const std::string ar = apply(em, R"({"cmd":"lasso_op","op":"attach"})");
+        expect(root.found && stateNum(em, "selected_strokes") == 1 && ar.find("\"node\":\"" + root.id + "\"") != std::string::npos,
+               "导图：套索选中的笔迹收进最近的卡片");
+        motu_engine_free(em);
+    }
+
     std::printf("3. 撤销 / 重做 / 命中测试\n");
     apply(e, R"({"cmd":"undo"})");
     expect(stateNum(e, "stroke_count") == 1, "undo 撤掉荧光笔");

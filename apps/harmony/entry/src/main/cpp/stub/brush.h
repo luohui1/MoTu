@@ -26,6 +26,73 @@ constexpr float kHighlighterMinW = 10;
 /** 整笔透明度（乘到颜色上）：荧光笔 0.35，其余 1（马克笔 / 铅笔的半透明由颜色自带） */
 inline float brushAlpha(const std::string &brush) { return brush == "highlighter" ? 0.35f : 1.0f; }
 
+/**
+ * 压感灵敏度（第二轮 A8，照华为笔记“压感灵敏度 0–100%”）：落笔时把原始压力过一遍曲线再记下来，
+ * 之后重画不再受灵敏度影响（改灵敏度不会让旧笔迹变粗变细）。sens 50 = 原样；100 = 轻压也粗（p^0.5）；0 = 要用力（p^2）。
+ * 书写中（原生层）和落盘（引擎 inkAdd）都调它，两边宽度一致。
+ */
+inline float pressureCurve(float p, float sens)
+{
+    p = std::min(1.0f, std::max(0.0f, p));
+    const float s = std::min(100.0f, std::max(0.0f, sens));
+    if (std::fabs(s - 50) < 0.5f) {
+        return p;
+    }
+    return std::pow(p, std::exp2((50 - s) / 50));
+}
+
+/**
+ * 深色模式笔迹显示色（第二轮 A9）：深色底上深色墨水按 HSL 亮度翻过来显示（黑 → 近白 0.92，深蓝 → 浅蓝），
+ * 色相和饱和度不变；亮度已 ≥ 0.5 的（荧光笔、亮色）原样。只改显示，存盘颜色不变。r g b 为 0–1（未预乘）。
+ */
+inline void inkForTheme(float &r, float &g, float &b, bool dark)
+{
+    if (!dark) {
+        return;
+    }
+    const float mx = std::max(r, std::max(g, b)), mn = std::min(r, std::min(g, b));
+    const float l = (mx + mn) / 2;
+    if (l >= 0.5f) {
+        return;
+    }
+    const float l2 = 0.92f - 0.84f * l;  // [0, 0.5) → (0.5, 0.92]，0.5 处与原亮度接上
+    const float d = mx - mn;
+    if (d < 1e-4f) {
+        r = g = b = l2;
+        return;
+    }
+    // 求 HSL 的饱和度、色相，换亮度后回 RGB
+    const float sat = d / (1 - std::fabs(2 * l - 1));
+    float h = 0;
+    if (mx == r) {
+        h = std::fmod((g - b) / d + 6, 6.0f);
+    } else if (mx == g) {
+        h = (b - r) / d + 2;
+    } else {
+        h = (r - g) / d + 4;
+    }
+    const float c = (1 - std::fabs(2 * l2 - 1)) * sat;
+    const float x = c * (1 - std::fabs(std::fmod(h, 2.0f) - 1));
+    const float m = l2 - c / 2;
+    float rr = 0, gg = 0, bb = 0;
+    if (h < 1) {
+        rr = c; gg = x;
+    } else if (h < 2) {
+        rr = x; gg = c;
+    } else if (h < 3) {
+        gg = c; bb = x;
+    } else if (h < 4) {
+        gg = x; bb = c;
+    } else if (h < 5) {
+        rr = x; bb = c;
+    } else {
+        rr = c; bb = x;
+    }
+    r = rr + m;
+    g = gg + m;
+    b = bb + m;
+}
+
 /** 一笔的宽度计算器：按书写顺序喂点，返回该点的直径（内容坐标） */
 class BrushWalker {
 public:

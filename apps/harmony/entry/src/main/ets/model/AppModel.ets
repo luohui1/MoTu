@@ -220,6 +220,16 @@ export class AppModel {
   eraserMode: string = 'point';
   /** 擦头边长（vp） */
   eraserSize: number = 24;
+  /** 仅擦荧光笔（第二轮 A8） */
+  eraserHlOnly: boolean = false;
+  /** 荧光笔置底：荧光笔画在其余笔迹下面（第二轮 A8，默认开） */
+  hlBelow: boolean = true;
+  /** 套索形状：free 自由 / rect 矩形（第二轮 A5） */
+  lassoMode: string = 'free';
+  /** 压感灵敏度 0–100（50 = 原样，第二轮 A8） */
+  pressureSens: number = 50;
+  /** 荧光笔直线绘制（第二轮 A8） */
+  hlStraight: boolean = false;
   penColor: string = '#2C2F36';
   /** 内容区左下角显示帧率 / 落笔延迟（设置 → 开发者，实测用） */
   showStats: boolean = false;

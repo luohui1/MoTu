@@ -32,3 +32,5 @@ C 组（搜索 / 标签 / 多选 / 导出 / 设置 / 模板中心）真机自测
 157 template-use-dialog 导图模板“使用”→ 现有新建流程的标题对话框
 
 未做：导图 PNG（等 ohos-shell 的 exportPng NAPI，菜单里选了会提示先用 OPML）；真笔双击 / 仅手写笔的实际响应由 pen-strokes 读 preferences 后生效。
+
+158-templates-papers.png  模板中心“手写纸张 13 种”页签（顶部“纸张背景即将支持”提示行，SVG 预览 + “使用”）；2026-11-06 pen-strokes 装机代截。“坐标纸 → 使用”新建手写笔记 paper-check，取回 motu.db 查 note 表 paper = coordinate（入库已验）。问题：点阵 5mm / 等距点阵预览只有一个大圆点，方格 5mm / 横线 7mm 预览空白（单元 SVG 没平铺）。

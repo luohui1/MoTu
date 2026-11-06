@@ -236,6 +236,29 @@ public:
         });
     }
 
+    /**
+     * 一批同色同大小的圆点（导图背景点阵）：鸿蒙上 Native Drawing 一次 DrawPoints（圆头画笔、线宽 = 直径）。
+     * 原来逐个 DrawCircle，缩小时满屏上万个点，整帧重画里光点阵就要几十毫秒（2026-11-06 真机分项计时）。
+     * xy：x0 y0 x1 y1 …（像素）
+     */
+    void fillDots(const float *xy, size_t n, float rad, Rgba c)
+    {
+#if MOTU_RASTER_NDRAW
+        if (canvas_ != nullptr) {
+            setPen(rad * 2, c);
+            OH_Drawing_CanvasAttachPen(canvas_, pen_);
+            // OH_Drawing_Point2D 就是 {float x, float y}，与 xy 数组同布局
+            OH_Drawing_CanvasDrawPoints(canvas_, POINT_MODE_POINTS, static_cast<uint32_t>(n),
+                                        reinterpret_cast<const OH_Drawing_Point2D *>(xy));
+            OH_Drawing_CanvasDetachPen(canvas_);
+            return;
+        }
+#endif
+        for (size_t i = 0; i < n; ++i) {
+            fillCircle(xy[i * 2], xy[i * 2 + 1], rad, c);
+        }
+    }
+
     void fillCircle(float cx, float cy, float rad, Rgba c)
     {
 #if MOTU_RASTER_NDRAW

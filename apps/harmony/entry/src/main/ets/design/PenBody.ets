@@ -24,6 +24,8 @@ export const PEN_L: number = 84;
 /** 橡皮 / 套索在笔身里的名字（不是 BrushKind） */
 export const PEN_ERASER: string = 'eraser';
 export const PEN_LASSO: string = 'lasso';
+/** 激光笔：深色金属笔杆 + 红色发光笔头（演示用，笔迹不落盘） */
+export const PEN_LASER: string = 'laser';
 
 const CX: number = PEN_W / 2;
 
@@ -381,6 +383,39 @@ export struct PenBody {
     g.restore();
   }
 
+  private drawLaser(): void {
+    const g: CanvasRenderingContext2D = this.g;
+    // 深灰金属笔杆 + 一圈红色按钮
+    this.poly([CX - 7, 26, CX + 7, 26, CX + 7, PEN_L + 2, CX - 7, PEN_L + 2]);
+    const gr: CanvasGradient = g.createLinearGradient(CX - 7, 0, CX + 7, 0);
+    gr.addColorStop(0, '#3A3F48');
+    gr.addColorStop(0.45, '#7A818C');
+    gr.addColorStop(1, '#2E333B');
+    g.fillStyle = gr;
+    g.fill();
+    this.edge();
+    this.roundRect(CX - 2.6, 38, 5.2, 8, 2.6);
+    g.fillStyle = '#FF3B30';
+    g.fill();
+    // 笔头：金属短锥 + 红色光点和光晕
+    this.poly([CX - 7, 26, CX - 4, 14, CX + 4, 14, CX + 7, 26]);
+    g.fillStyle = this.metalFill(CX - 7, CX + 7);
+    g.fill();
+    this.edge();
+    const glow: CanvasGradient = g.createRadialGradient(CX, 9, 0.5, CX, 9, 9);
+    glow.addColorStop(0, 'rgba(255,59,48,0.95)');
+    glow.addColorStop(0.35, 'rgba(255,59,48,0.45)');
+    glow.addColorStop(1, 'rgba(255,59,48,0)');
+    g.beginPath();
+    g.arc(CX, 9, 9, 0, Math.PI * 2);
+    g.fillStyle = glow;
+    g.fill();
+    g.beginPath();
+    g.arc(CX, 12.5, 2, 0, Math.PI * 2);
+    g.fillStyle = '#FF3B30';
+    g.fill();
+  }
+
   redraw(): void {
     if (!this.ready) {
       return;
@@ -423,6 +458,9 @@ export struct PenBody {
         break;
       case PEN_LASSO:
         this.drawLasso();
+        break;
+      case PEN_LASER:
+        this.drawLaser();
         break;
       default:
         this.drawFountain();

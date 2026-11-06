@@ -32,13 +32,24 @@ namespace motu {
 
 /** 当前工具（从 set_tool / set_brush 命令里截获） */
 struct ToolState {
-    std::string tool = "pen";   // pen | eraser | lasso | select | hand
+    std::string tool = "pen";   // pen | eraser | lasso | select | hand | laser
     std::string brush = "pen";  // pen | ballpoint | pencil | highlighter
     float color[4] = {0.172f, 0.184f, 0.212f, 1};
     std::string colorHex = "#2C2F36";
     float width = 2.2f;
     /** 手指也能书写（“更多”菜单开关；自测时用它驱动同一条书写路径：uinput 注入的笔在 C 层报成手指） */
     bool fingerInk = false;
+    /** 压感灵敏度 0–100（set_ink_options sensitivity，50 = 原样；书写中与引擎落盘都过 motu::pressureCurve） */
+    float sens = 50;
+    /** 荧光笔直线绘制（set_ink_options hl_straight）：只画起点到当前点 */
+    bool hlStraight = false;
+};
+
+/** 激光笔淡出线程与视图之间的共享状态：视图析构后线程不再碰渲染器；每次落笔换代，旧的淡出作废 */
+struct LaserFade {
+    std::mutex mu;
+    bool alive = true;
+    uint64_t gen = 0;
 };
 
 class NativeView {
@@ -140,6 +151,12 @@ private:
     float downX_ = 0, downY_ = 0, lastX_ = 0, lastY_ = 0;  // 逻辑像素
     InkStroke live_;
     std::vector<std::string> strokeCmds_;
+    /** 这一笔是激光笔：书写中照常画，抬笔不交引擎、0.4 s 后 0.6 s 淡出（第二轮 A8） */
+    bool laserStroke_ = false;
+    std::shared_ptr<LaserFade> laser_ = std::make_shared<LaserFade>();
+    void startLaserFade(const InkStroke &s);
+    /** 当前这一笔按直线画（荧光笔 + 直线绘制开着） */
+    bool straightNow() const { return !laserStroke_ && tool_.hlStraight && tool_.brush == "highlighter"; }
     ToolState tool_;
     float engineZoom_ = 1;
     struct NodeBox {
@@ -155,6 +172,7 @@ private:
     std::vector<std::pair<float, float>> ports_;  // 选中卡片的连接点（内容坐标，持 vpMu_）
     std::vector<float> portsR_;                    // 每个点的判定半径（内容坐标）
     bool hasHandle_ = false;                      // 选中卡片的移动把手（内容坐标，持 vpMu_）
+    bool darkInk_ = false;                        // 引擎是深色主题：书写中的墨色也按 motu::inkForTheme 翻亮（持 vpMu_）
     float handleX_ = 0, handleY_ = 0;
     /** 落在连接点 / 移动把手上：笔不出墨、手指不平移，交给引擎 */
     bool nearPortCached(float x, float y);

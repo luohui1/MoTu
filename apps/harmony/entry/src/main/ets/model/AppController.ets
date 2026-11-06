@@ -23,7 +23,9 @@ import { EngineSink } from '../engine/EngineSink';
 import { EngineCommands } from '../engine/EngineCommands';
 import { AssetCatalog } from '../engine/AssetCatalog';
 import { AssetsInstaller } from '../engine/AssetsInstaller';
-import { BrushKind, cloneSlot, PenSlot, TOOL_ERASER, TOOL_HAND, TOOL_LASSO, TOOL_SELECT } from '../design/PenDock';
+import {
+  BrushKind, cloneSlot, PenSlot, TOOL_ERASER, TOOL_HAND, TOOL_LASER, TOOL_LASSO, TOOL_SELECT
+} from '../design/PenDock';
 import { inkColor, penSpec } from '../design/PenCatalog';
 import { Motion } from '../design/Tokens';
 import { Log } from '../common/Log';
@@ -256,6 +258,44 @@ export class AppController implements AppActions {
     this.selectTool(TOOL_ERASER);
   }
 
+  setEraserHlOnly(on: boolean): void {
+    this.model.eraserHlOnly = on;
+    this.selectTool(TOOL_ERASER);
+  }
+
+  setLassoMode(mode: string): void {
+    this.model.lassoMode = mode === 'rect' ? 'rect' : 'free';
+    this.selectTool(TOOL_LASSO);
+  }
+
+  lassoOp(op: string, color: string, factor: number): string {
+    const h: number = this.activeHandle();
+    return h === 0 ? '' : nativeEngine.applyCommand(h, EngineCommands.lassoOp(op, color, factor));
+  }
+
+  setHlBelow(on: boolean): void {
+    this.model.hlBelow = on;
+    this.pushInkOptions();
+  }
+
+  setPressureSens(v: number): void {
+    this.model.pressureSens = Math.round(Math.min(100, Math.max(0, v)));
+    this.pushInkOptions();
+  }
+
+  setHlStraight(on: boolean): void {
+    this.model.hlStraight = on;
+    this.pushInkOptions();
+  }
+
+  private pushInkOptions(): void {
+    const h: number = this.activeHandle();
+    if (h !== 0) {
+      nativeEngine.applyCommand(h,
+        EngineCommands.setInkOptions(this.model.hlBelow, this.model.pressureSens, this.model.hlStraight));
+    }
+  }
+
   setSlotPressure(slot: number, on: boolean): void {
     this.updateSlot(slot, (old: PenSlot) => {
       const next: PenSlot = cloneSlot(old);
@@ -297,6 +337,9 @@ export class AppController implements AppActions {
   }
 
   private pushTool(handle: number): void {
+    // 笔迹选项随工具一起下发：原生层（书写中的那一笔）和引擎（落盘）都要拿到同一组灵敏度 / 直线 / 置底
+    nativeEngine.applyCommand(handle,
+      EngineCommands.setInkOptions(this.model.hlBelow, this.model.pressureSens, this.model.hlStraight));
     const t: number = this.model.penTool;
     if (t === TOOL_HAND) {
       nativeEngine.applyCommand(handle, EngineCommands.setTool('hand'));
@@ -304,9 +347,13 @@ export class AppController implements AppActions {
       nativeEngine.applyCommand(handle, EngineCommands.setTool('select'));
     } else if (t === TOOL_ERASER) {
       nativeEngine.applyCommand(handle, EngineCommands.setTool('eraser'));
-      nativeEngine.applyCommand(handle, EngineCommands.setEraser(this.model.eraserMode, this.model.eraserSize));
+      nativeEngine.applyCommand(handle,
+        EngineCommands.setEraser(this.model.eraserMode, this.model.eraserSize, this.model.eraserHlOnly));
+    } else if (t === TOOL_LASER) {
+      nativeEngine.applyCommand(handle, EngineCommands.setTool('laser'));
     } else if (t === TOOL_LASSO) {
       nativeEngine.applyCommand(handle, EngineCommands.setTool('lasso'));
+      nativeEngine.applyCommand(handle, EngineCommands.setLasso(this.model.lassoMode));
     } else if (t < this.model.penSlots.length) {
       const slot: PenSlot = this.model.penSlots[t];
       nativeEngine.applyCommand(handle, EngineCommands.setTool('pen'));
