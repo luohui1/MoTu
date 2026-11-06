@@ -9,6 +9,14 @@ import { FolderInfo, NotebookInfo, NoteKind, NoteMeta } from '../workspace/NoteM
 import { LayoutMode, LayoutOverride } from '../layout/Breakpoint';
 import { defaultPenSlots, PenSlot } from '../design/PenDock';
 import { PaperInfo, TemplateGroup, ThemeInfo } from '../engine/AssetCatalog';
+import { SearchHit, TagInfo } from '../workspace/NoteStore';
+
+/** 笔记本内页的排序方式（文档/04 2.2；存 preferences） */
+export enum SortMode {
+  Updated = 'updated',
+  Created = 'created',
+  Title = 'title'
+}
 
 /** 内容区视图（平板顶部 / PC 工具条的分段控件：文档 | 导图 | 大纲 | 卡片墙；PC 多一个"复习"） */
 export enum ViewMode {
@@ -72,17 +80,27 @@ export enum HomeSection {
   Starred = 2,
   /** 某个笔记本（notebookId / folderId） */
   Notebook = 3,
-  Trash = 4
+  Trash = 4,
+  /** 搜索页（文档/04 2.8） */
+  Search = 5,
+  /** 标签页（tagFilter 为空 = 全部标签；否则列该标签下的笔记） */
+  Tags = 6,
+  /** 设置页（文档/04 2.9） */
+  Settings = 7,
+  /** 模板中心 */
+  Templates = 8
 }
 
-/** 名称对话框用途（新建 / 重命名笔记本、文件夹、笔记） */
+/** 名称对话框用途（新建 / 重命名笔记本、文件夹、笔记、标签） */
 export enum NameDialogKind {
   None = 0,
   NewNotebook = 1,
   RenameNotebook = 2,
   NewFolder = 3,
   RenameFolder = 4,
-  RenameNote = 5
+  RenameNote = 5,
+  NewTag = 6,
+  RenameTag = 7
 }
 
 /**
@@ -123,6 +141,32 @@ export class AppModel {
   nameColor: string = 'sky';
   /** 正在"移动到…"的笔记 id（空 = 没打开移动面板） */
   movingNoteId: string = '';
+  /** 多选批量移动：这些笔记一起移（非空时 moveNoteTo 作用于全部） */
+  movingBatch: string[] = [];
+  // —— 标签（文档/04 1.1、2.9；C2）——
+  tags: TagInfo[] = [];
+  /** 笔记 id → 标签 id 列表（reloadNotes 时整体替换） */
+  noteTagIds: Record<string, string[]> = {};
+  /** 标签页当前筛选的标签 id（空 = 列全部标签） */
+  tagFilter: string = '';
+  /** 正在给哪篇笔记挑标签（空 = 标签面板没开）；多选时为第一篇，tagBatch 为全部 */
+  tagSheetNote: string = '';
+  tagBatch: string[] = [];
+  // —— 搜索（文档/04 2.8；C1）——
+  searchQuery: string = '';
+  searchHits: SearchHit[] = [];
+  searchHistory: string[] = [];
+  // —— 排序（C4）——
+  sortMode: SortMode = SortMode.Updated;
+  // —— 设置（文档/04 2.9；C5；由 preferences 读出，pen-strokes 读同一份）——
+  /** 手写笔双击：eraser 切橡皮 / prev 回上一支笔 / none 不响应 */
+  penDoubleTap: string = 'eraser';
+  /** 仅手写笔模式：手指只平移 / 点选，不书写 */
+  stylusOnly: boolean = false;
+  /** 外观：system / light / dark */
+  appearance: string = 'system';
+  /** 搜索用的是 FTS 还是 LIKE（关于页显示） */
+  searchBackend: string = '';
   /** 当前打开的笔记 id（空 = 未打开） */
   openedId: string = '';
   /** 顶栏标签：打开过的笔记（按打开顺序，最多 OPEN_TABS_MAX 个），点标签快速切换 */
@@ -250,6 +294,63 @@ export class AppModel {
         out.push(n);
       }
     }
+    return out;
+  }
+
+  tag(id: string): TagInfo | undefined {
+    for (const t of this.tags) {
+      if (t.id === id) {
+        return t;
+      }
+    }
+    return undefined;
+  }
+
+  /** 一篇笔记的标签（按名称序） */
+  tagsOf(noteId: string): TagInfo[] {
+    const ids: string[] | undefined = this.noteTagIds[noteId];
+    const out: TagInfo[] = [];
+    if (ids === undefined) {
+      return out;
+    }
+    for (const id of ids) {
+      const t: TagInfo | undefined = this.tag(id);
+      if (t !== undefined) {
+        out.push(t);
+      }
+    }
+    return out;
+  }
+
+  /** 打了某个标签的笔记（按修改时间倒序） */
+  notesWithTag(tagId: string): NoteMeta[] {
+    const out: NoteMeta[] = [];
+    for (const n of this.notes) {
+      const ids: string[] | undefined = this.noteTagIds[n.id];
+      if (ids !== undefined && ids.indexOf(tagId) >= 0) {
+        out.push(n);
+      }
+    }
+    out.sort((a: NoteMeta, b: NoteMeta) => b.updated - a.updated);
+    return out;
+  }
+
+  /** 按当前排序方式排（置顶永远在前） */
+  sorted(list: NoteMeta[]): NoteMeta[] {
+    const out: NoteMeta[] = list.slice();
+    const mode: SortMode = this.sortMode;
+    out.sort((a: NoteMeta, b: NoteMeta) => {
+      if (a.pinned !== b.pinned) {
+        return a.pinned ? -1 : 1;
+      }
+      if (mode === SortMode.Title) {
+        return a.title.localeCompare(b.title, 'zh-Hans-CN');
+      }
+      if (mode === SortMode.Created) {
+        return b.created - a.created;
+      }
+      return b.updated - a.updated;
+    });
     return out;
   }
 

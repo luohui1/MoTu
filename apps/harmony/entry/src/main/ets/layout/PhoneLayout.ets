@@ -89,7 +89,7 @@ export struct PhoneLayout {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
         .margin({ left: this.inNotebook() ? 0 : Space.s12 })
-      this.circleButton($r('sys.symbol.magnifyingglass'), '搜索', () => this.actions?.showToast('搜索：下一版接入'))
+      this.circleButton($r('sys.symbol.magnifyingglass'), '搜索', () => this.actions?.openSearch())
       this.circleButton($r('sys.symbol.plus'), '新建', () => this.actions?.startNew())
       Button({ type: ButtonType.Circle, stateEffect: true }) {
         SymbolGlyph($r('sys.symbol.more'))
@@ -184,6 +184,8 @@ export struct PhoneLayout {
         .border({ width: 1, color: Colors.lineSubtle, radius: Radius.md })
         .clip(true)
         Column() {
+          this.meRow($r('sys.symbol.gearshape'), '设置', () => this.actions?.openSettings())
+          Divider().color(Colors.lineSubtle).margin({ left: Space.s16 })
           this.meRow($r('sys.symbol.square_grid_2x2'), '控件陈列（设计样稿）', () => this.actions?.openGallery())
           Divider().color(Colors.lineSubtle).margin({ left: Space.s16 })
           this.meRow($r('sys.symbol.arrow_clockwise'), '重新读取笔记', () => this.actions?.reloadNotes())

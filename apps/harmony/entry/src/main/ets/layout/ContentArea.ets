@@ -96,7 +96,8 @@ export struct ContentArea {
       .justifyContent(FlexAlign.Center)
       .backgroundColor(Colors.bgCanvas)
     } else if (this.model.penKitInkOpened()) {
-      // 按笔记 id 重建：换笔记时旧组件先保存再销毁，新组件重新 load
+      // 按笔记 id 重建：换笔记时旧组件先保存再销毁，新组件重新 load。
+      // id 'motu-ink-pane' / 'motu-engine-pane'：导出 / 分享用组件截图（organize/ExportService.ets 按笔记类型取）
       Column() {
         ForEach([this.model.openedId], (id: string) => {
           PenKitInkView({ filePath: this.actions === undefined ? '' : this.actions.notePath(id) + '.hw', actions: this.actions })
@@ -106,14 +107,20 @@ export struct ContentArea {
       .height('100%')
       .padding({ top: this.topInset })
       .backgroundColor(Colors.bgContent)
+      .id('motu-ink-pane')
     } else if (this.model.openedNote() !== undefined) {
-      EngineView({
-        noteId: this.model.openedId,
-        kind: this.openedKind(),
-        title: this.openedTitle(),
-        topInset: this.topInset,
-        actions: this.actions
-      })
+      Column() {
+        EngineView({
+          noteId: this.model.openedId,
+          kind: this.openedKind(),
+          title: this.openedTitle(),
+          topInset: this.topInset,
+          actions: this.actions
+        })
+      }
+      .width('100%')
+      .height('100%')
+      .id('motu-engine-pane')
     }
   }
 

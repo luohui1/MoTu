@@ -93,4 +93,40 @@ export interface AppActions {
   restoreNote(id: string): void;
   purgeNote(id: string): void;
   emptyTrash(): void;
+
+  // —— 第二轮 C 组：搜索 / 标签 / 多选 / 导出 / 设置 / 模板中心（文档/06 第 1 节 C 表）——
+  /** 进搜索页（侧栏搜索框、顶栏放大镜、手机页搜索按钮都来这里） */
+  openSearch(): void;
+  /** 执行搜索（页面已做 300 ms 防抖）；结果写进 model.searchHits */
+  search(query: string): void;
+  /** 从结果打开笔记：同时记一条搜索历史 */
+  openSearchHit(noteId: string, query: string): void;
+  clearSearchHistory(): void;
+  /** 标签页；tagId 空 = 全部标签 */
+  openTag(tagId: string): void;
+  /** 新建标签（名称对话框带颜色） */
+  addTag(name: string, color: string): void;
+  deleteTag(tagId: string): void;
+  /** 打开"加标签"面板（一篇或多篇） */
+  startTagging(noteIds: string[]): void;
+  /** 面板里勾 / 取消一个标签（单篇：整体替换；多篇：只加不减） */
+  toggleNoteTag(noteId: string, tagId: string): void;
+  closeTagging(): void;
+  /** 多选批量 */
+  deleteNotes(ids: string[]): void;
+  restoreNotes(ids: string[]): void;
+  purgeNotes(ids: string[]): void;
+  starNotes(ids: string[], on: boolean): void;
+  startMoveMany(ids: string[]): void;
+  setSortMode(mode: string): void;
+  /** 导出 / 分享当前打开的笔记：弹系统操作菜单选格式（导图：PNG / OPML / PDF；手写 / 富文本：图片 / PDF） */
+  exportNote(noteId: string): void;
+  /** 设置页 */
+  openSettings(): void;
+  setPenDoubleTap(mode: string): void;
+  setStylusOnly(on: boolean): void;
+  setAppearance(mode: string): void;
+  /** 模板中心；"使用"笔记模板 = 新建富文本笔记（标题取模板名） */
+  openTemplates(): void;
+  useNoteTemplate(templateId: string, name: string): void;
 }

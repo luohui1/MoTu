@@ -402,9 +402,14 @@ export struct HomeSidebar {
       .width('100%')
       .height(56)
 
+      // 搜索：点进去就到搜索页（文档/04 2.8），回车带着词一起过去
       Search({ placeholder: '搜索笔记' })
         .height(40)
-        .onSubmit(() => this.actions?.showToast('搜索：下一版接入（FTS5）'))
+        .onClick(() => this.actions?.openSearch())
+        .onSubmit((v: string) => {
+          this.actions?.openSearch();
+          this.actions?.search(v);
+        })
 
       List({ space: 2 }) {
         ListItem() {
@@ -439,29 +444,33 @@ export struct HomeSidebar {
         }
         ListItem() {
           NavRow({
+            icon: $r('sys.symbol.bookmark'), label: '标签', count: this.model.tags.length,
+            active: this.onSection(HomeSection.Tags), onTap: () => this.actions?.openTag('')
+          })
+        }
+        .margin({ top: 8 })
+        ListItem() {
+          NavRow({
+            icon: $r('sys.symbol.doc_plaintext_and_pencil'), label: '模板中心',
+            active: this.onSection(HomeSection.Templates), onTap: () => this.actions?.openTemplates()
+          })
+        }
+        ListItem() {
+          NavRow({
             icon: $r('sys.symbol.trash'), label: '回收站', active: this.onSection(HomeSection.Trash),
             onTap: () => this.actions?.openSection(HomeSection.Trash)
           })
         }
-        .margin({ top: 8 })
       }
       .width('100%')
       .layoutWeight(1)
       .edgeEffect(EdgeEffect.Spring)
       .scrollBar(BarState.Off)
 
-      Row({ space: 8 }) {
-        SymbolGlyph($r('sys.symbol.gearshape'))
-          .fontSize(20)
-          .fontColor([Colors.textSecondary])
-        Text('设置与组件陈列')
-          .fontSize(14)
-          .fontColor(Colors.textSecondary)
-      }
-      .height(44)
-      .width('100%')
-      .padding({ left: 12 })
-      .onClick(() => this.actions?.openGallery())
+      NavRow({
+        icon: $r('sys.symbol.gearshape'), label: '设置', active: this.onSection(HomeSection.Settings),
+        onTap: () => this.actions?.openSettings()
+      })
     }
     .width('100%')
     .height('100%')
