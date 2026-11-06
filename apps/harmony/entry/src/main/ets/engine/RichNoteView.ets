@@ -20,6 +20,8 @@ import { HandwriteComponent, HandwriteController } from '@kit.Penkit';
 import { KeyboardAvoidMode } from '@kit.ArkUI';
 import { DocType, DocumentScanner, DocumentScannerConfig, FilterId, SaveOption, ShootingMode } from '@kit.VisionKit';
 import { ImportedImage, RichImages } from './RichImages';
+import { RichTemplates, TemplateInfo } from './RichTemplates';
+import { NoteMeta } from '../workspace/NoteMeta';
 import { AppActions } from '../model/AppActions';
 import { AppModel } from '../model/AppModel';
 import { Colors, Motion } from '../design/Tokens';
@@ -140,6 +142,10 @@ export struct RichNoteView {
   @State private inkSession: number = 0;
   private formulaKey: string = '';
   private formulaBlock: boolean = false;
+  /** 空笔记时列出的模板 */
+  @State private templates: TemplateInfo[] = [];
+  @State private showTpl: boolean = false;
+  @State private viewW: number = 800;
   /** 全屏层：'' / 扫描 / 看大图 */
   @State private cover: string = '';
   @State private viewUri: string = '';
@@ -242,6 +248,124 @@ export struct RichNoteView {
     this.redo = [];
     this.syncUndo();
     Log.i(`富文本已加载 ${this.noteId}：${doc.paras.length} 段`);
+    // 空笔记：正文下方列出笔记模板（学 Notion 的空白页），点一个就填进来，打字就收起（文档/06 B7）
+    if (RichNoteView.isEmptyDoc(doc) && this.actions !== undefined) {
+      this.templates = RichTemplates.list(this.actions.assetsRoot());
+      this.showTpl = this.templates.length > 0;
+    }
+  }
+
+  private static isEmptyDoc(doc: DocJ): boolean {
+    for (const p of doc.paras) {
+      if (p.k !== ParaKind.P || p.runs.length > 0) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** 用模板填空笔记 */
+  private async applyTemplate(info: TemplateInfo): Promise<void> {
+    if (this.actions === undefined) {
+      return;
+    }
+    this.showTpl = false;
+    const n: NoteMeta | undefined = this.model.openedNote();
+    const title: string = n !== undefined && n.id === this.noteId ? n.title : '';
+    const doc: DocJ | undefined = await RichTemplates.toDoc(this.actions.assetsRoot(), info, title);
+    if (doc === undefined) {
+      this.actions.showToast('模板读取失败');
+      return;
+    }
+    for (const p of doc.paras) {
+      for (const r of p.runs) {
+        if (r.img !== undefined && r.img.startsWith('f:') && r.tex !== undefined) {
+          this.ctx.texByKey.set(r.img.substring(2), r.tex);
+        }
+      }
+    }
+    this.loading = true;
+    this.ctx.contentW = this.contentW;
+    RichIO.write(this.ctl, doc, this.ctx, DEFAULT_COLOR);
+    this.ctl.setCaretOffset(0);
+    this.loading = false;
+    this.dirty = true;
+    this.save('template');
+    this.snapshot();
+    this.refreshFmt();
+    Log.i(`已套用模板 ${info.id}：${doc.paras.length} 段`);
+  }
+
+  @Builder
+  templatePanel() {
+    Column({ space: 12 }) {
+      Row() {
+        Text('从模板开始')
+          .fontSize(15)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(Colors.textSecondary)
+        Blank()
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
+          SymbolGlyph($r('sys.symbol.xmark'))
+            .fontSize(16)
+            .fontColor([Colors.textTertiary])
+        }
+        .width(32)
+        .height(32)
+        .backgroundColor(Color.Transparent)
+        .accessibilityText('收起模板')
+        .onClick(() => {
+          this.showTpl = false;
+        })
+      }
+      .width('100%')
+
+      Scroll() {
+        Grid() {
+          ForEach(this.templates, (t: TemplateInfo) => {
+            GridItem() {
+              Column({ space: 4 }) {
+                Text(t.name)
+                  .fontSize(15)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(Colors.textPrimary)
+                  .maxLines(1)
+                Text(t.description)
+                  .fontSize(12)
+                  .lineHeight(17)
+                  .fontColor(Colors.textSecondary)
+                  .maxLines(2)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                Text(t.category)
+                  .fontSize(11)
+                  .fontColor(Colors.accent)
+                  .margin({ top: 2 })
+              }
+              .alignItems(HorizontalAlign.Start)
+              .width('100%')
+              .height(104)
+              .padding(12)
+              .borderRadius(12)
+              .backgroundColor(Colors.bgCanvas)
+              .border({ width: 1, color: Colors.lineSubtle, radius: 12 })
+              .onClick(() => {
+                this.applyTemplate(t);
+              })
+            }
+          }, (t: TemplateInfo) => t.id)
+        }
+        .columnsTemplate(this.contentW >= 640 ? '1fr 1fr 1fr' : '1fr 1fr')
+        .columnsGap(12)
+        .rowsGap(12)
+        .width('100%')
+      }
+      .layoutWeight(1)
+      .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring)
+    }
+    .width(Math.min(this.contentW, MAX_W - 2 * PAD_X))
+    .height(Math.max(240, this.viewH - PAD_TOP - 72))
+    .position({ x: Math.max(PAD_X, (this.viewW - Math.min(this.contentW, MAX_W - 2 * PAD_X)) / 2), y: PAD_TOP + 52 })
   }
 
   private hrReady: boolean = false;
@@ -796,6 +920,7 @@ export struct RichNoteView {
     if (this.loading || !this.ready) {
       return;
     }
+    this.showTpl = false;  // 开始写了就收起模板
     if (this.pendingKind.length > 0) {
       const k: string = this.pendingKind;
       this.pendingKind = '';
@@ -1375,6 +1500,10 @@ export struct RichNoteView {
           this.scrollY = this.scroller.currentOffset().yOffset;
         })
 
+        if (this.showTpl && !this.doodle) {
+          this.templatePanel()
+        }
+
         if (!this.doodle && this.doodleSnap !== undefined && this.doodleRect.length === 4) {
           Image(this.doodleSnap)
             .position({ x: this.doodleRect[0], y: this.doodleRect[1] - this.scrollY })
@@ -1398,6 +1527,7 @@ export struct RichNoteView {
       .clip(true)  // 笔迹快照随正文上移时不盖到功能区上
       .onAreaChange((o: Area, n: Area) => {
         this.viewH = n.height as number;
+        this.viewW = n.width as number;
         this.contentW = Math.min(MAX_W, n.width as number) - 2 * PAD_X;
         this.ctx.contentW = this.contentW;
       })
