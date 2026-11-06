@@ -1,246 +1,279 @@
 /*
- * 手机布局（设计规范 3.3 + style-guide 第 8 节）：
- *   - 单栏 + 底部玻璃 Tab（文档 / 导图 / 复习 / 我的）
- *   - 打开笔记后全屏；学习集可开 Duo：上原文下笔记（上下分栏，把手拖动吸附）
- *   - 导图在手机上只读浏览 + 简单编辑，所以不显示笔刷盘
+ * 手机布局（设计规范 3.3、文档/04 2.1"手机"）：
+ *   - 没打开笔记：顶栏（分区名 · 搜索 · 新建 · ⋯）+ 内容（与平板同一个 HomeContent：书架 / 最近 / 收藏 / 回收站）
+ *     + 系统 Tabs 底栏四项：首页 / 最近 / 收藏 / 我的（图标用 SymbolGlyph，底栏 backgroundBlurStyle）；
+ *     侧栏的内容收进"我的"Tab（回收站、导图主题、手写纸张、控件陈列）。
+ *   - 打开笔记：顶栏（返回 · 笔记名 · ⋯）+ 内容区竖屏（ContentArea portrait），导图工具栏 / Pen Kit 工具栏
+ *     由各自页面提供，放不下时左右滑（design/CardToolbar.ets）。书写区不加任何动画。
+ * 依据（本机 SDK ets/component/tabs.d.ts、tab_content.d.ts）：Tabs({ barPosition: BarPosition.End, index })、
+ *   TabContent.tabBar(BottomTabBarStyle.of(TabBarSymbol, text))、Tabs.barBackgroundBlurStyle。
  */
+import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { AppActions } from '../model/AppActions';
-import { AppModel, PhoneTab } from '../model/AppModel';
-import { GlassPanel } from '../design/GlassPanel';
-import { IconButton } from '../design/Buttons';
-import { MotuIcon } from '../design/MotuIcon';
-import { Colors, GlassLevel, GlassSwitch, Radius } from '../design/Tokens';
+import { AppModel, HomeSection, PickerKind } from '../model/AppModel';
+import { Colors, Dims, Radius, Space, TypeScale } from '../design/Tokens';
 import { ContentArea } from './ContentArea';
-import { NoteList } from './NoteList';
+import { HomeContent } from './HomeContent';
 import { moreMenu } from './MoreMenu';
-import { NoteKind, NoteMeta } from '../workspace/NoteMeta';
+import { NoteMeta } from '../workspace/NoteMeta';
 
-class TabDef {
-  tab: PhoneTab;
-  label: string;
-  icon: string;
+const TOP_BAR_HEIGHT: number = 52;
 
-  constructor(tab: PhoneTab, label: string, icon: string) {
-    this.tab = tab;
-    this.label = label;
-    this.icon = icon;
-  }
-}
-
-const TABS: TabDef[] = [
-  new TabDef(PhoneTab.Docs, '文档', 'file-text'),
-  new TabDef(PhoneTab.Maps, '导图', 'network'),
-  new TabDef(PhoneTab.Review, '复习', 'repeat'),
-  new TabDef(PhoneTab.Me, '我的', 'user')
-];
+/** 底栏四项 → 首页分区（"我的"没有分区，index 3） */
+const TAB_SECTIONS: HomeSection[] = [HomeSection.Home, HomeSection.Recent, HomeSection.Starred];
 
 @Component
 export struct PhoneLayout {
   @Consume('app') model: AppModel;
   actions?: AppActions;
-  @StorageLink(GlassSwitch.KEY_BLUR) blurEnabled: boolean = true;
+  @State private tab: number = 0;
 
   private title(): string {
     const n: NoteMeta | undefined = this.model.openedNote();
-    return n === undefined ? '' : (n.title.length > 0 ? n.title : '未命名');
-  }
-
-  // ---------- 编辑器（打开笔记后） ----------
-  @Builder
-  editor() {
-    Stack({ alignContent: Alignment.TopStart }) {
-      ContentArea({ actions: this.actions, portrait: true, topInset: this.model.safeTop + 60 })
-      Column() {
-        GlassPanel({ level: GlassLevel.L2, radius: Radius.pill, fillParent: true }) {
-          Row({ space: 4 }) {
-            IconButton({ icon: 'chevron-left', onTap: () => this.actions?.closeNote() })
-            Text(this.title())
-              .fontSize(15)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(Colors.textPrimary)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .layoutWeight(1)
-            IconButton({ icon: 'undo-2', onTap: () => this.actions?.undo() })
-            IconButton({ icon: 'ellipsis' })
-              .bindMenu(moreMenu(this.model, this.actions))
-          }
-          .width('100%')
-          .height('100%')
-          .padding({ left: 6, right: 6 })
-        }
-      }
-      .height(44)
-      .width('100%')
-      .padding({ left: 12, right: 12 })
-      .position({ x: 0, y: this.model.safeTop + 8 })
+    if (n !== undefined) {
+      return n.title.length > 0 ? n.title : '未命名';
     }
-    .width('100%')
-    .height('100%')
+    switch (this.model.section) {
+      case HomeSection.Recent:
+        return '最近';
+      case HomeSection.Starred:
+        return '收藏';
+      case HomeSection.Trash:
+        return '回收站';
+      case HomeSection.Notebook:
+        return this.model.notebook(this.model.notebookId)?.name ?? '墨图';
+      default:
+        return '墨图';
+    }
   }
 
-  // ---------- 各 Tab ----------
+  /** 在笔记本内页时顶栏左边多一个"返回书架" */
+  private inNotebook(): boolean {
+    return this.model.section === HomeSection.Notebook;
+  }
+
+  private tabSymbol(normal: Resource, selected: Resource): TabBarSymbol {
+    const s: TabBarSymbol = {
+      normal: new SymbolGlyphModifier(normal).fontColor([Colors.textSecondary]),
+      selected: new SymbolGlyphModifier(selected).fontColor([Colors.accent])
+    };
+    return s;
+  }
+
   @Builder
-  header(title: string) {
-    Row() {
-      Text(title)
-        .fontSize(28)
+  circleButton(icon: Resource, label: string, onTap: () => void) {
+    Button({ type: ButtonType.Circle, stateEffect: true }) {
+      SymbolGlyph(icon)
+        .fontSize(22)
+        .fontColor([Colors.textPrimary])
+    }
+    .width(Dims.hitTouch)
+    .height(Dims.hitTouch)
+    .backgroundColor(Color.Transparent)
+    .accessibilityText(label)
+    .onClick(onTap)
+  }
+
+  // ---------- 顶栏 ----------
+  @Builder
+  homeBar() {
+    Row({ space: Space.s4 }) {
+      if (this.inNotebook()) {
+        this.circleButton($r('sys.symbol.chevron_left'), '返回书架', () => this.actions?.openSection(HomeSection.Home))
+      }
+      Text(this.title())
+        .fontSize(TypeScale.uiTitle)
         .fontWeight(FontWeight.Medium)
         .fontColor(Colors.textPrimary)
-      Blank()
-      IconButton({ icon: 'search', onTap: () => this.actions?.showToast('搜索：下一版接入') })
-      IconButton({ icon: 'plus', glassy: true, onTap: () => this.actions?.startNew() })
-    }
-    .width('100%')
-    .padding({ left: 20, right: 16, top: this.model.safeTop + 12, bottom: 8 })
-  }
-
-  @Builder
-  docsTab() {
-    Column() {
-      this.header('文档')
-      NoteList({ actions: this.actions, filterKind: NoteKind.StudySet })
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
-        .padding({ left: 12, right: 12 })
-    }
-    .width('100%')
-    .height('100%')
-  }
-
-  @Builder
-  mapsTab() {
-    Column() {
-      this.header('笔记')
-      NoteList({ actions: this.actions })
-        .layoutWeight(1)
-        .padding({ left: 12, right: 12 })
-    }
-    .width('100%')
-    .height('100%')
-  }
-
-  @Builder
-  reviewTab() {
-    Column({ space: 12 }) {
-      this.header('复习')
-      Column({ space: 8 }) {
-        MotuIcon({ name: 'calendar-days', iconSize: 40, color: Colors.accent })
-        Text('今日复习')
-          .fontSize(17)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(Colors.textPrimary)
-        Text('复习调度（FSRS）在内容引擎中实现，接入后显示待复习卡片。')
-          .fontSize(13)
-          .fontColor(Colors.textSecondary)
-          .textAlign(TextAlign.Center)
+        .margin({ left: this.inNotebook() ? 0 : Space.s12 })
+      this.circleButton($r('sys.symbol.magnifyingglass'), '搜索', () => this.actions?.openSearch())
+      this.circleButton($r('sys.symbol.plus'), '新建', () => this.actions?.startNew())
+      Button({ type: ButtonType.Circle, stateEffect: true }) {
+        SymbolGlyph($r('sys.symbol.more'))
+          .fontSize(22)
+          .fontColor([Colors.textPrimary])
       }
-      .padding(24)
-      .margin({ left: 16, right: 16 })
-      .borderRadius(Radius.lg)
-      .backgroundColor(Colors.bgContent)
-      .border({ width: 1, color: Colors.lineSubtle, radius: Radius.lg })
+      .width(Dims.hitTouch)
+      .height(Dims.hitTouch)
+      .backgroundColor(Color.Transparent)
+      .accessibilityText('更多')
+      .bindMenu(moreMenu(this.model, this.actions))
     }
     .width('100%')
-    .height('100%')
+    .height(TOP_BAR_HEIGHT)
+    .padding({ left: Space.s8, right: Space.s8 })
+    .alignItems(VerticalAlign.Center)
   }
 
   @Builder
-  meRow(icon: string, label: string, onTap: () => void) {
-    Row({ space: 12 }) {
-      MotuIcon({ name: icon, iconSize: 20 })
-      Text(label).fontSize(15).fontColor(Colors.textPrimary).layoutWeight(1)
-      MotuIcon({ name: 'chevron-right', iconSize: 16, color: Colors.textTertiary })
+  editorBar() {
+    Row({ space: Space.s4 }) {
+      this.circleButton($r('sys.symbol.chevron_left'), '返回', () => this.actions?.closeNote())
+      Text(this.title())
+        .fontSize(TypeScale.uiBody)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(Colors.textPrimary)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1)
+      Button({ type: ButtonType.Circle, stateEffect: true }) {
+        SymbolGlyph($r('sys.symbol.more'))
+          .fontSize(22)
+          .fontColor([Colors.textPrimary])
+      }
+      .width(Dims.hitTouch)
+      .height(Dims.hitTouch)
+      .backgroundColor(Color.Transparent)
+      .accessibilityText('更多')
+      .bindMenu(moreMenu(this.model, this.actions))
     }
     .width('100%')
-    .height(52)
-    .padding({ left: 16, right: 16 })
+    .height(TOP_BAR_HEIGHT)
+    .padding({ left: Space.s8, right: Space.s8 })
+    .alignItems(VerticalAlign.Center)
+  }
+
+  // ---------- "我的"Tab：侧栏里的东西 ----------
+  @Builder
+  meRow(icon: Resource, label: string, onTap: () => void) {
+    Row({ space: Space.s12 }) {
+      SymbolGlyph(icon)
+        .fontSize(22)
+        .fontColor([Colors.textSecondary])
+      Text(label)
+        .fontSize(TypeScale.uiBody)
+        .fontColor(Colors.textPrimary)
+        .layoutWeight(1)
+      SymbolGlyph($r('sys.symbol.chevron_right'))
+        .fontSize(16)
+        .fontColor([Colors.textTertiary])
+    }
+    .width('100%')
+    .height(56)
+    .padding({ left: Space.s16, right: Space.s16 })
+    .stateStyles({
+      pressed: {
+        .backgroundColor(Colors.accentSoft)
+      },
+      normal: {
+        .backgroundColor(Color.Transparent)
+      }
+    })
     .onClick(onTap)
   }
 
   @Builder
   meTab() {
-    Column({ space: 12 }) {
-      this.header('我的')
-      Column() {
-        Row({ space: 12 }) {
-          MotuIcon({ name: 'sparkles', iconSize: 20 })
-          Text('玻璃模糊').fontSize(15).fontColor(Colors.textPrimary).layoutWeight(1)
-          Toggle({ type: ToggleType.Switch, isOn: this.blurEnabled })
-            .selectedColor(Colors.accent)
-            .onChange((on: boolean) => {
-              this.blurEnabled = on;
-            })
+    Scroll() {
+      Column({ space: Space.s12 }) {
+        Column() {
+          this.meRow($r('sys.symbol.trash'), '回收站', () => {
+            this.actions?.openSection(HomeSection.Trash);
+          })
+          Divider().color(Colors.lineSubtle).margin({ left: Space.s16 })
+          this.meRow($r('sys.symbol.paintpalette'), '导图主题', () => this.actions?.openPicker(PickerKind.Theme))
+          Divider().color(Colors.lineSubtle).margin({ left: Space.s16 })
+          this.meRow($r('sys.symbol.doc_plaintext'), '手写纸张', () => this.actions?.openPicker(PickerKind.Paper))
         }
         .width('100%')
-        .height(52)
-        .padding({ left: 16, right: 16 })
-        this.meRow('layout-grid', '控件陈列（设计样稿）', () => this.actions?.openGallery())
-        this.meRow('folder', '工作空间', () => this.actions?.reloadNotes())
+        .borderRadius(Radius.md)
+        .backgroundColor(Colors.bgContent)
+        .border({ width: 1, color: Colors.lineSubtle, radius: Radius.md })
+        .clip(true)
+        Column() {
+          this.meRow($r('sys.symbol.gearshape'), '设置', () => this.actions?.openSettings())
+          Divider().color(Colors.lineSubtle).margin({ left: Space.s16 })
+          this.meRow($r('sys.symbol.square_grid_2x2'), '控件陈列（设计样稿）', () => this.actions?.openGallery())
+          Divider().color(Colors.lineSubtle).margin({ left: Space.s16 })
+          this.meRow($r('sys.symbol.arrow_clockwise'), '重新读取笔记', () => this.actions?.reloadNotes())
+        }
+        .width('100%')
+        .borderRadius(Radius.md)
+        .backgroundColor(Colors.bgContent)
+        .border({ width: 1, color: Colors.lineSubtle, radius: Radius.md })
+        .clip(true)
+        Text('墨图 · 手机布局（竖屏单栏，重编辑请用平板）')
+          .fontSize(TypeScale.uiCaption)
+          .fontColor(Colors.textTertiary)
+          .width('100%')
+          .textAlign(TextAlign.Center)
+          .padding({ top: Space.s8 })
       }
-      .margin({ left: 16, right: 16 })
-      .borderRadius(Radius.lg)
-      .backgroundColor(Colors.bgContent)
-      .border({ width: 1, color: Colors.lineSubtle, radius: Radius.lg })
+      .width('100%')
+      .padding({ left: Space.s16, right: Space.s16, top: Space.s8, bottom: Space.s24 })
     }
     .width('100%')
     .height('100%')
+    .align(Alignment.Top)
+    .scrollBar(BarState.Off)
   }
 
+  /** 回收站 / 笔记本内页不是底栏项，但仍在"首页"Tab 下显示（HomeContent 按 section 切） */
   @Builder
-  tabBar() {
-    GlassPanel({ level: GlassLevel.L2, radius: Radius.pill, fillParent: true }) {
-      Row() {
-        ForEach(TABS, (t: TabDef) => {
-          Column({ space: 2 }) {
-            MotuIcon({ name: t.icon, iconSize: 22, color: this.model.phoneTab === t.tab ? Colors.accent : Colors.textTertiary })
-            Text(t.label)
-              .fontSize(10)
-              .fontColor(this.model.phoneTab === t.tab ? Colors.accent : Colors.textTertiary)
-          }
-          .layoutWeight(1)
-          .height('100%')
-          .justifyContent(FlexAlign.Center)
-          .onClick(() => {
-            this.model.phoneTab = t.tab;
-          })
-        }, (t: TabDef) => t.label)
-      }
-      .width('100%')
-      .height('100%')
+  homeTab() {
+    HomeContent({ actions: this.actions })
+  }
+
+  private onTabChange(index: number): void {
+    this.tab = index;
+    if (index < TAB_SECTIONS.length) {
+      this.actions?.openSection(TAB_SECTIONS[index]);
     }
   }
 
   build() {
-    Stack({ alignContent: Alignment.Bottom }) {
+    Column() {
       if (this.model.openedNote() !== undefined) {
-        this.editor()
+        this.editorBar()
+        ContentArea({ actions: this.actions, portrait: true, topInset: 0 })
+          .layoutWeight(1)
       } else {
-        Column() {
-          if (this.model.phoneTab === PhoneTab.Docs) {
-            this.docsTab()
-          } else if (this.model.phoneTab === PhoneTab.Review) {
-            this.reviewTab()
-          } else if (this.model.phoneTab === PhoneTab.Me) {
-            this.meTab()
-          } else {
-            this.mapsTab()
+        if (this.tab < TAB_SECTIONS.length) {
+          this.homeBar()
+        } else {
+          Row() {
+            Text('我的')
+              .fontSize(TypeScale.uiTitle)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(Colors.textPrimary)
+              .margin({ left: Space.s20 })
           }
+          .width('100%')
+          .height(TOP_BAR_HEIGHT)
+          .alignItems(VerticalAlign.Center)
         }
-        .width('100%')
-        .height('100%')
-        .padding({ bottom: 56 + 24 + this.model.safeBottom })
-
-        Column() {
-          this.tabBar()
+        Tabs({ barPosition: BarPosition.End, index: this.tab }) {
+          TabContent() {
+            this.homeTab()
+          }
+          .tabBar(BottomTabBarStyle.of(this.tabSymbol($r('sys.symbol.house'), $r('sys.symbol.house_fill')), '首页'))
+          TabContent() {
+            this.homeTab()
+          }
+          .tabBar(BottomTabBarStyle.of(this.tabSymbol($r('sys.symbol.clock'), $r('sys.symbol.clock_fill')), '最近'))
+          TabContent() {
+            this.homeTab()
+          }
+          .tabBar(BottomTabBarStyle.of(this.tabSymbol($r('sys.symbol.star'), $r('sys.symbol.star_fill')), '收藏'))
+          TabContent() {
+            this.meTab()
+          }
+          .tabBar(BottomTabBarStyle.of(this.tabSymbol($r('sys.symbol.person'), $r('sys.symbol.person_fill')), '我的'))
         }
-        .width('100%')
-        .height(56)
-        .padding({ left: 12, right: 12 })
-        .margin({ bottom: 12 + this.model.safeBottom })
+        .layoutWeight(1)
+        .scrollable(false)
+        .animationDuration(0)
+        .barBackgroundBlurStyle(BlurStyle.COMPONENT_THICK)
+        .barHeight(56 + this.model.safeBottom)
+        .onChange((index: number) => this.onTabChange(index))
       }
     }
     .width('100%')
     .height('100%')
+    .padding({ top: this.model.safeTop })
     .backgroundColor(Colors.bgCanvas)
   }
 }

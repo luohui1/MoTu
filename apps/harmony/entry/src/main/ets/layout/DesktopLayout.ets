@@ -4,18 +4,20 @@
  *   │栏 │ 列表 280     │ 文档 | 导图（同平板的分栏）              │
  *   │64 │              │                                        │
  *   └───┴──────────────┴──────────────────────────────────────┘
- *   - 顶部固定玻璃工具条（无圆角、密度高，高 44）：笔记名 · 搜索 / 撤销 / 重做 · 视图切换（含"复习"）· 新建 · ⋯
- *   - 最左 64vp 图标栏（学习集 / 复习 / 搜索 / 设置），L1；点"学习集"收起 / 展开列表栏
- *   - 列表行右键菜单（打开 / 在新窗口打开 / 重命名 / 删除），快捷键见 Shortcuts.ets
+ *   - 顶部固定工具条（无圆角、密度高，高 44，系统 backgroundBlurStyle）：笔记名 · 搜索 / 撤销 / 重做 · 视图切换
+ *     （高级组件 SegmentButton，含"复习"）· 新建 · ⋯
+ *   - 最左 64vp 图标栏（学习集 / 复习 / 搜索 / 设置）；点"学习集"收起 / 展开列表栏
+ *   - 列表栏顶部是系统 Search；列表行右键菜单（打开 / 在新窗口打开 / 重命名 / 删除），快捷键见 Shortcuts.ets
  *   - 窗口宽度 < 840vp 时自动收起列表栏
+ *   - 笔刷盘 PenDock 已下线：导图 / 画布页的笔栏由 EngineView 里的 InkToolbar 提供，手写页用 Pen Kit 自带工具栏
  *   - 窗口装饰（最小化 / 最大化 / 关闭）由系统标题栏提供
+ * 依据（本机 SDK）：@ohos.arkui.advanced.SegmentButton.d.ets（options @ObjectLink + selectedIndexes @Link）；
+ *   ets/component/search.d.ts（Search）。
  */
+import { SegmentButton, SegmentButtonOptions } from '@kit.ArkUI';
 import { AppActions } from '../model/AppActions';
-import { AppModel, ViewMode, viewModeOf, VIEW_LABELS } from '../model/AppModel';
+import { AppModel, ViewMode, viewModeOf } from '../model/AppModel';
 import { IconButton } from '../design/Buttons';
-import { GlassInput } from '../design/GlassInput';
-import { PenDock } from '../design/PenDock';
-import { SegmentedControl } from '../design/SegmentedControl';
 import { Colors, Dims, Motion } from '../design/Tokens';
 import { ContentArea } from './ContentArea';
 import { NoteList } from './NoteList';
@@ -26,8 +28,37 @@ const TOOLBAR_HEIGHT: number = 44;
 
 @Component
 export struct DesktopLayout {
-  @Consume('app') model: AppModel;
+  @Consume('app') @Watch('syncView') model: AppModel;
   actions?: AppActions;
+  /** 视图切换（文档 / 导图 / 大纲 / 卡片墙 / 复习）：SegmentButton 最多 5 项，正好 */
+  @State @Watch('onViewIdx') private viewIdx: number[] = [ViewMode.Map];
+  @State private viewOptions: SegmentButtonOptions = SegmentButtonOptions.capsule({
+    buttons: [{ text: '文档' }, { text: '导图' }, { text: '大纲' }, { text: '卡片墙' }, { text: '复习' }],
+    multiply: false,
+    fontSize: 12,
+    selectedFontSize: 12,
+    selectedFontWeight: FontWeight.Medium,
+    selectedFontColor: Colors.textPrimary,
+    selectedBackgroundColor: Colors.bgContent,
+    backgroundColor: Colors.bgCanvas
+  });
+
+  aboutToAppear(): void {
+    this.viewIdx = [this.model.viewMode];
+  }
+
+  /** 别处（侧栏"复习"、快捷键）改了视图时，分段控件跟着走 */
+  syncView(): void {
+    if (this.viewIdx.length === 0 || this.viewIdx[0] !== this.model.viewMode) {
+      this.viewIdx = [this.model.viewMode];
+    }
+  }
+
+  onViewIdx(): void {
+    if (this.viewIdx.length > 0 && this.viewIdx[0] !== this.model.viewMode) {
+      this.actions?.setView(viewModeOf(this.viewIdx[0]));
+    }
+  }
 
   private title(): string {
     const n: NoteMeta | undefined = this.model.openedNote();
@@ -56,19 +87,17 @@ export struct DesktopLayout {
         .constraintSize({ maxWidth: 260 })
         .margin({ left: Dims.rail - 8, right: 8 })
       IconButton({ icon: 'search', touch: false, visualSize: 28, iconSize: 18,
-        onTap: () => this.actions?.showToast('搜索：下一版接入（FTS5 在引擎）') })
+        onTap: () => this.actions?.openSearch() })
       IconButton({ icon: 'undo-2', touch: false, visualSize: 28, iconSize: 18,
         isEnabled: this.model.openedId.length > 0, onTap: () => this.actions?.undo() })
       IconButton({ icon: 'redo-2', touch: false, visualSize: 28, iconSize: 18,
         isEnabled: this.model.openedId.length > 0, onTap: () => this.actions?.redo() })
       Blank()
       if (this.model.openedId.length > 0) {
-        SegmentedControl({
-          items: VIEW_LABELS,
-          selected: this.model.viewMode,
-          compact: true,
-          onChange: (i: number) => this.actions?.setView(viewModeOf(i))
-        })
+        Column() {
+          SegmentButton({ options: this.viewOptions, selectedIndexes: $viewIdx })
+        }
+        .width(360)
       }
       Blank()
       IconButton({ icon: 'plus', touch: false, visualSize: 28, iconSize: 18, onTap: () => this.actions?.startNew() })
@@ -79,8 +108,7 @@ export struct DesktopLayout {
     .height(TOOLBAR_HEIGHT)
     .padding({ right: 12 })
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(Colors.glassFillStrong)
-    .backgroundEffect({ radius: 12, saturation: 1.4 })
+    .backgroundBlurStyle(BlurStyle.COMPONENT_THICK, { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
     .border({ width: { bottom: 1 }, color: Colors.lineSubtle })
   }
 
@@ -91,8 +119,8 @@ export struct DesktopLayout {
       IconButton({ icon: 'rotate-ccw', touch: false, selected: this.model.viewMode === ViewMode.Review,
         onTap: () => this.actions?.setView(ViewMode.Review) })
       IconButton({ icon: 'search', touch: false,
-        onTap: () => this.actions?.showToast('搜索：下一版接入') })
-      IconButton({ icon: 'settings', touch: false, onTap: () => this.actions?.openGallery() })
+        onTap: () => this.actions?.openSearch() })
+      IconButton({ icon: 'settings', touch: false, onTap: () => this.actions?.openSettings() })
       Blank()
       IconButton({ icon: 'plus', touch: false, glassy: true, onTap: () => this.actions?.startNew() })
     }
@@ -100,8 +128,7 @@ export struct DesktopLayout {
     .height('100%')
     .padding({ top: 12, bottom: 16 })
     .alignItems(HorizontalAlign.Center)
-    .backgroundColor(Colors.glassFillStrong)
-    .backgroundEffect({ radius: 12, saturation: 1.4 })
+    .backgroundBlurStyle(BlurStyle.COMPONENT_THICK, { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
     .border({ width: { right: 1 }, color: Colors.lineSubtle })
   }
 
@@ -121,17 +148,21 @@ export struct DesktopLayout {
       }
       .width('100%')
       .padding({ left: 10, right: 10 })
-      GlassInput({ placeholder: '搜索笔记', icon: 'search' })
+      Search({ placeholder: '搜索笔记' })
+        .width('100%')
+        .height(36)
+        .placeholderColor(Colors.textTertiary)
+        .onSubmit(() => this.actions?.showToast('搜索：下一版接入'))
       NoteList({ actions: this.actions })
         .layoutWeight(1)
     }
     .width(Dims.sidebar)
     .height('100%')
     .padding({ left: 10, right: 10, top: 12, bottom: 10 })
-    .backgroundColor(Colors.glassFillStrong)
-    .backgroundEffect({ radius: 12, saturation: 1.4 })
+    .backgroundBlurStyle(BlurStyle.COMPONENT_THICK, { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
     .border({ width: { right: 1 }, color: Colors.lineSubtle })
-    .transition(TransitionEffect.translate({ x: -Dims.sidebar }).combine(TransitionEffect.OPACITY))
+    .transition(TransitionEffect.translate({ x: -Dims.sidebar }).combine(TransitionEffect.OPACITY)
+      .animation({ duration: Motion.baseMs, curve: Motion.base() }))
   }
 
   build() {
@@ -144,22 +175,6 @@ export struct DesktopLayout {
         }
         Stack() {
           ContentArea({ actions: this.actions, portrait: false, topInset: 0 })
-          if (this.model.openedId.length > 0 && this.model.viewMode !== ViewMode.Cards &&
-            this.model.viewMode !== ViewMode.Review && !this.model.penKitInkOpened()) {
-            PenDock({
-              slots: this.model.penSlots,
-              selectedTool: this.model.penTool,
-              selectedColor: this.model.penColor,
-              isPc: true,
-              onSelectTool: (t: number) => this.actions?.selectTool(t),
-              onSelectColor: (c: string) => this.actions?.selectColor(c),
-              onWidthChange: (slot: number, w: number) => this.actions?.setSlotWidth(slot, w),
-              onPressureChange: (slot: number, on: boolean) => this.actions?.setSlotPressure(slot, on)
-            })
-              .position({ x: '50%', y: '100%' })
-              .markAnchor({ x: '50%', y: '100%' })
-              .offset({ x: 0, y: -14 })
-          }
         }
         .layoutWeight(1)
         .height('100%')

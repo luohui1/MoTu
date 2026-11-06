@@ -1,23 +1,20 @@
 /*
- * GalleryPage：设计系统控件陈列（对照 设计/style-guide.html 第 1–4 节）。
- * 入口：首页"⋯ → 控件陈列"，或 Previewer 直接打开本文件。
+ * GalleryPage：设计系统控件陈列（对照 设计/style-guide.html 第 1–4 节；自写组件已换成系统 / 高级组件）。
+ * 入口：首页"⋯ → 控件陈列"，或 Previewer 直接打开本文件。右上角"深色"按钮切换深浅色，E2 深色核对用。
  * 依据：
  *   @Preview：https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/ide-previewer-arkts
  *   深浅色 setColorMode：https://developer.huawei.com/consumer/cn/doc/harmonyos-references/js-apis-inner-application-applicationcontext
+ *   本机 SDK：@ohos.arkui.advanced.SegmentButton.d.ets、@ohos.arkui.advanced.Chip.d.ets，
+ *   ets/component/common.d.ts（bindPopup CustomPopupOptions、backgroundBlurStyle）
  */
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
-import { BarEdge, FloatingBar } from '../design/FloatingBar';
+import { Chip, ChipSize, SegmentButton, SegmentButtonOptions } from '@kit.ArkUI';
 import { ButtonKind, ButtonSize, IconButton, MButton } from '../design/Buttons';
-import { Chip } from '../design/Chip';
-import { BubbleAction, ContextBubble } from '../design/ContextBubble';
 import { ExcerptCardMock, MapNodeMock, OutlineRowMock } from '../design/ContentMocks';
-import { GlassInput } from '../design/GlassInput';
-import { GlassPanel } from '../design/GlassPanel';
 import { MotuIcon } from '../design/MotuIcon';
 import { ICON_PATHS } from '../design/IconData';
-import { defaultPenSlots, PenDock, PenSlot } from '../design/PenDock';
-import { SegmentedControl } from '../design/SegmentedControl';
-import { Colors, GlassLevel, GlassSwitch, Radius, Semantic, SemanticColors, Space, TypeScale } from '../design/Tokens';
+import { EmptyState } from '../design/EmptyState';
+import { Colors, Dims, Motion, Radius, Semantic, SemanticColors, Space, TypeScale } from '../design/Tokens';
 
 class Swatch {
   name: string;
@@ -47,17 +44,27 @@ class TypeRow {
   }
 }
 
+class TagDef {
+  label: string;
+  semantic: Semantic;
+
+  constructor(label: string, semantic: Semantic) {
+    this.label = label;
+    this.semantic = semantic;
+  }
+}
+
 const BASE_SWATCHES: Swatch[] = [
-  new Swatch('bg.canvas', Colors.bgCanvas, '#F4F6FA', true),
-  new Swatch('bg.content', Colors.bgContent, '#FFFFFF', true),
-  new Swatch('bg.map', Colors.bgMap, '#F7F8FB', true),
-  new Swatch('text.primary', Colors.textPrimary, '#0F172A', false),
-  new Swatch('text.secondary', Colors.textSecondary, '#475569', false),
-  new Swatch('text.tertiary', Colors.textTertiary, '#94A3B8', false),
-  new Swatch('line.subtle', Colors.lineSubtle, '#E2E8F0', true),
-  new Swatch('accent', Colors.accent, '#2F80ED', false),
-  new Swatch('accent.soft', Colors.accentSoft, '#E8F1FD', true),
-  new Swatch('accent.ink', Colors.accentInk, '#1B5FC1', false)
+  new Swatch('bg.canvas', Colors.bgCanvas, '#F4F6FA / #121418', true),
+  new Swatch('bg.content', Colors.bgContent, '#FFFFFF / #1C1F26', true),
+  new Swatch('bg.map', Colors.bgMap, '#F7F8FB / #16191F', true),
+  new Swatch('text.primary', Colors.textPrimary, '#0F172A / #E6EAF2', false),
+  new Swatch('text.secondary', Colors.textSecondary, '#475569 / #A3ADC2', false),
+  new Swatch('text.tertiary', Colors.textTertiary, '#94A3B8 / #6B7488', false),
+  new Swatch('line.subtle', Colors.lineSubtle, '#E2E8F0 / #2A2F3A', true),
+  new Swatch('accent', Colors.accent, '#2F80ED / #5AA2FF', false),
+  new Swatch('accent.soft', Colors.accentSoft, '#E8F1FD / 18%', true),
+  new Swatch('accent.ink', Colors.accentInk, '#1B5FC1 / #DCEBFF', false)
 ];
 
 const SEMANTICS: Semantic[] = [
@@ -68,33 +75,41 @@ const SEMANTIC_NAMES: string[] = ['红 Rose', '橙 Amber', '黄 Lemon', '绿 Min
 
 const TYPE_ROWS: TypeRow[] = [
   new TypeRow('display', TypeScale.tablet.display, 600, '墨图 MoTu'),
-  new TypeRow('title', TypeScale.tablet.title, 600, '第三章 民事法律行为'),
+  new TypeRow('title · ui 20', TypeScale.uiTitle, 600, '第三章 民事法律行为'),
   new TypeRow('heading', TypeScale.tablet.heading, 600, '意思表示的生效时间'),
-  new TypeRow('body', TypeScale.tablet.body, 400, '以对话方式作出的意思表示，相对人知道其内容时生效。'),
+  new TypeRow('body · ui 16', TypeScale.uiBody, 400, '以对话方式作出的意思表示，相对人知道其内容时生效。'),
   new TypeRow('body.note', TypeScale.tablet.bodyNote, 400, '我的理解：把"求面积"变成"求原函数再相减"。'),
-  new TypeRow('caption', TypeScale.tablet.caption, 400, '民法典 · p.142'),
+  new TypeRow('caption · ui 13', TypeScale.uiCaption, 400, '民法典 · p.142'),
   new TypeRow('micro', TypeScale.tablet.micro, 500, '待整理 3')
+];
+
+const TAGS: TagDef[] = [
+  new TagDef('重点', Semantic.Rose),
+  new TagDef('定义', Semantic.Sky),
+  new TagDef('已掌握', Semantic.Mint),
+  new TagDef('易错', Semantic.Violet),
+  new TagDef('+ 标签', Semantic.Accent)
 ];
 
 @Entry
 @Preview({ title: 'MatePad 横屏', deviceType: 'tablet' })
 @Component
 struct GalleryPage {
-  @StorageLink(GlassSwitch.KEY_BLUR) blurEnabled: boolean = true;
   @State dark: boolean = false;
-  @State segIndex: number = 1;
-  @State fbarTool: number = 0;
-  @State penTool: number = 0;
-  @State penColor: string = '#2C2F36';
-  @State penSlots: PenSlot[] = defaultPenSlots();
+  @State segIdx: number[] = [1];
+  @State segOptions: SegmentButtonOptions = SegmentButtonOptions.capsule({
+    buttons: [{ text: '文档' }, { text: '导图' }, { text: '大纲' }, { text: '卡片墙' }],
+    multiply: false,
+    selectedFontColor: Colors.textPrimary,
+    selectedBackgroundColor: Colors.bgContent,
+    backgroundColor: Colors.bgCanvas
+  });
   @State inputText: string = '';
-  private bubbleActions: BubbleAction[] = [
-    new BubbleAction('excerpt', 'file-text', '摘录'),
-    new BubbleAction('toNode', 'git-fork', '摘录到当前节点'),
-    new BubbleAction('outline', 'layout-list', '加入大纲'),
-    new BubbleAction('ai', 'sparkles', 'AI 解释')
-  ];
-  private fbarIcons: string[] = ['pen-line', 'highlighter', 'square', 'spline', 'layout-list', 'type', 'rotate-ccw'];
+  @State bubbleShow: boolean = false;
+  @State bubbleActive: string = 'excerpt';
+  @State activeTag: string = '重点';
+  private bubbleIcons: string[] = ['file-text', 'git-fork', 'layout-list', 'sparkles'];
+  private bubbleIds: string[] = ['excerpt', 'toNode', 'outline', 'ai'];
 
   private toggleDark(): void {
     this.dark = !this.dark;
@@ -110,7 +125,7 @@ struct GalleryPage {
   @Builder
   sectionTitle(title: string, sub: string) {
     Row({ space: 10 }) {
-      Text(title).fontSize(20).fontWeight(FontWeight.Medium).fontColor(Colors.textPrimary)
+      Text(title).fontSize(TypeScale.uiTitle).fontWeight(FontWeight.Medium).fontColor(Colors.textPrimary)
       Text(sub).fontSize(12).fontWeight(FontWeight.Medium).fontColor(Colors.textTertiary).letterSpacing(0.5)
     }
     .margin({ top: Space.s48, bottom: Space.s16 })
@@ -127,32 +142,32 @@ struct GalleryPage {
       .alignSelf(ItemAlign.Start)
   }
 
-  /** style-guide .card：白底、1px 线、圆角 14、内边距 16 */
+  /** 卡片：白底、1px 线、圆角 14、内边距 16（调研：描边 + 极弱阴影） */
   @Styles
   cardStyle() {
-    .padding(16)
+    .padding(Space.s16)
     .borderRadius(Radius.md)
     .backgroundColor(Colors.bgContent)
     .border({ width: 1, color: Colors.lineSubtle, radius: Radius.md })
     .flexGrow(1)
     .flexBasis(320)
     .constraintSize({ minWidth: 280 })
-    .margin({ right: 16, bottom: 16 })
+    .margin({ right: Space.s16, bottom: Space.s16 })
   }
 
   // ---------- 1. 颜色 ----------
   @Builder
   colors() {
-    this.subTitle('基础与强调')
+    this.subTitle('基础与强调（浅 / 深）')
     Flex({ wrap: FlexWrap.Wrap }) {
       ForEach(BASE_SWATCHES, (s: Swatch) => {
         Column() {
           Blank()
           Text(s.name).fontSize(11).fontColor(s.darkText ? Colors.textPrimary : Color.White)
-          Text(s.hex).fontSize(11).opacity(0.85).fontColor(s.darkText ? Colors.textPrimary : Color.White)
+          Text(s.hex).fontSize(10).opacity(0.85).fontColor(s.darkText ? Colors.textPrimary : Color.White)
         }
         .alignItems(HorizontalAlign.Start)
-        .width(120)
+        .width(132)
         .height(84)
         .padding(10)
         .borderRadius(12)
@@ -175,9 +190,24 @@ struct GalleryPage {
     }
   }
 
-  // ---------- 2. 玻璃 ----------
+  // ---------- 2. 浮层材质（系统 backgroundBlurStyle 三档） ----------
   @Builder
-  glassDemo() {
+  blurCard(title: string, sub: string, style: BlurStyle) {
+    Column({ space: 4 }) {
+      Text(title).fontSize(14).fontWeight(FontWeight.Medium).fontColor(Colors.textPrimary)
+      Text(sub).fontSize(12).fontColor(Colors.textSecondary)
+    }
+    .padding(Space.s16)
+    .alignItems(HorizontalAlign.Start)
+    .width(180)
+    .borderRadius(Radius.lg)
+    .backgroundBlurStyle(style, { colorMode: ThemeColorMode.SYSTEM, adaptiveColor: AdaptiveColor.DEFAULT })
+    .border({ width: 0.5, color: Colors.lineSubtle, radius: Radius.lg })
+    .shadow(ShadowStyle.OUTER_DEFAULT_SM)
+  }
+
+  @Builder
+  blurDemo() {
     Stack({ alignContent: Alignment.TopStart }) {
       // 背景：模拟"内容"（彩色块 + 文字），用来看模糊效果
       Column({ space: 8 }) {
@@ -195,43 +225,21 @@ struct GalleryPage {
       .padding(20)
       .alignItems(HorizontalAlign.Start)
 
-      Row({ space: 16 }) {
-        GlassPanel({ level: GlassLevel.L1, radius: Radius.lg }) {
-          Column({ space: 4 }) {
-            Text('L1 固定面板').fontSize(14).fontWeight(FontWeight.Medium).fontColor(Colors.textPrimary)
-            Text('fill.strong · 模糊 12').fontSize(12).fontColor(Colors.textSecondary)
-          }
-          .padding(16)
-          .alignItems(HorizontalAlign.Start)
-          .width(180)
+      Row({ space: Space.s16 }) {
+        this.blurCard('固定面板', 'COMPONENT_THICK · 侧栏 / 顶栏', BlurStyle.COMPONENT_THICK)
+        this.blurCard('浮动控件', 'COMPONENT_REGULAR · 笔栏 / 底栏', BlurStyle.COMPONENT_REGULAR)
+        this.blurCard('弹出层', 'COMPONENT_ULTRA_THICK · 气泡 / 菜单', BlurStyle.COMPONENT_ULTRA_THICK)
+        Column({ space: 4 }) {
+          Text('半模态 / 对话框').fontSize(14).fontWeight(FontWeight.Medium).fontColor(Colors.textPrimary)
+          Text('不透明 bg.content（bindSheet）').fontSize(12).fontColor(Colors.textSecondary)
         }
-        GlassPanel({ level: GlassLevel.L2, radius: Radius.lg }) {
-          Column({ space: 4 }) {
-            Text('L2 浮动控件').fontSize(14).fontWeight(FontWeight.Medium).fontColor(Colors.textPrimary)
-            Text('fill · 模糊 24 · 饱和 1.4').fontSize(12).fontColor(Colors.textSecondary)
-          }
-          .padding(16)
-          .alignItems(HorizontalAlign.Start)
-          .width(180)
-        }
-        GlassPanel({ level: GlassLevel.L3, radius: Radius.md }) {
-          Column({ space: 4 }) {
-            Text('L3 弹出层').fontSize(14).fontWeight(FontWeight.Medium).fontColor(Colors.textPrimary)
-            Text('fill.strong · 模糊 28 · 深投影').fontSize(12).fontColor(Colors.textSecondary)
-          }
-          .padding(16)
-          .alignItems(HorizontalAlign.Start)
-          .width(180)
-        }
-        GlassPanel({ level: GlassLevel.L2, radius: Radius.lg, degrade: true }) {
-          Column({ space: 4 }) {
-            Text('降级（书写中）').fontSize(14).fontWeight(FontWeight.Medium).fontColor(Colors.textPrimary)
-            Text('无模糊 · 半透明纯色').fontSize(12).fontColor(Colors.textSecondary)
-          }
-          .padding(16)
-          .alignItems(HorizontalAlign.Start)
-          .width(180)
-        }
+        .padding(Space.s16)
+        .alignItems(HorizontalAlign.Start)
+        .width(180)
+        .borderRadius(Radius.lg)
+        .backgroundColor(Colors.bgContent)
+        .border({ width: 0.5, color: Colors.lineSubtle, radius: Radius.lg })
+        .shadow(ShadowStyle.OUTER_DEFAULT_SM)
       }
       .margin({ top: 56, left: 40 })
     }
@@ -241,37 +249,6 @@ struct GalleryPage {
     .backgroundColor(Colors.bgContent)
     .border({ width: 1, color: Colors.lineSubtle, radius: Radius.lg })
     .clip(true)
-  }
-
-  /** 两种玻璃实现并排（真机上看模糊是否真的生效） */
-  @Builder
-  materialCompare() {
-    Stack({ alignContent: Alignment.TopStart }) {
-      Row({ space: 10 }) {
-        Column().width(90).height(90).borderRadius(18).backgroundColor(Colors.accent)
-        Column().width(70).height(90).borderRadius(18).backgroundColor($r('app.color.rose'))
-        Column().width(110).height(90).borderRadius(18).backgroundColor($r('app.color.mint'))
-        Column().width(80).height(90).borderRadius(18).backgroundColor($r('app.color.lemon'))
-        Column().width(90).height(90).borderRadius(18).backgroundColor($r('app.color.violet'))
-      }
-      .padding(20)
-      Row({ space: 16 }) {
-        GlassPanel({ level: GlassLevel.L2, radius: Radius.lg, material: 'blurStyle' }) {
-          Text('系统材质 backgroundBlurStyle').fontSize(13).fontColor(Colors.textPrimary).padding(16).width(220)
-        }
-        GlassPanel({ level: GlassLevel.L2, radius: Radius.lg, material: 'effect' }) {
-          Text('backgroundEffect 24/1.4').fontSize(13).fontColor(Colors.textPrimary).padding(16).width(220)
-        }
-      }
-      .margin({ top: 50, left: 40 })
-    }
-    .width('100%')
-    .height(150)
-    .borderRadius(Radius.lg)
-    .backgroundColor(Colors.bgContent)
-    .border({ width: 1, color: Colors.lineSubtle, radius: Radius.lg })
-    .clip(true)
-    .margin({ top: 12 })
   }
 
   /** 图标墙：素材/图标 的前 120 个（15 × 8），核对 Path 描边渲染（1.5、圆头圆角） */
@@ -298,7 +275,7 @@ struct GalleryPage {
     .columnsGap(4)
     .width('100%')
     .height(8 * 52)
-    .padding(16)
+    .padding(Space.s16)
     .borderRadius(Radius.md)
     .backgroundColor(Colors.bgContent)
     .border({ width: 1, color: Colors.lineSubtle, radius: Radius.md })
@@ -309,11 +286,11 @@ struct GalleryPage {
   typeScale() {
     Column() {
       ForEach(TYPE_ROWS, (r: TypeRow) => {
-        Row({ space: 16 }) {
+        Row({ space: Space.s16 }) {
           Text(`${r.token} · ${r.size} / ${r.weight}`)
             .fontSize(11)
             .fontColor(Colors.textTertiary)
-            .width(140)
+            .width(150)
           Text(r.sample)
             .fontSize(r.size)
             .fontWeight(r.weight)
@@ -327,7 +304,7 @@ struct GalleryPage {
         .border({ width: { bottom: 1 }, color: Colors.lineSubtle, style: BorderStyle.Dashed })
       }, (r: TypeRow) => r.token)
     }
-    .padding(16)
+    .padding(Space.s16)
     .borderRadius(Radius.md)
     .backgroundColor(Colors.bgContent)
     .border({ width: 1, color: Colors.lineSubtle, radius: Radius.md })
@@ -337,72 +314,132 @@ struct GalleryPage {
   @Builder
   basicControls() {
     this.subTitle('按钮')
-    Row({ space: 8 }) {
+    Row({ space: Space.s8 }) {
       MButton({ label: '摘录到导图', kind: ButtonKind.Primary })
       MButton({ label: '取消', kind: ButtonKind.Secondary })
       MButton({ label: '查看原文', kind: ButtonKind.Text })
       IconButton({ icon: 'ellipsis', glassy: true, visualSize: 34 })
     }
-    Row({ space: 8 }) {
+    Row({ space: Space.s8 }) {
       MButton({ label: '新建思维导图', kind: ButtonKind.Primary, btnSize: ButtonSize.Large, icon: 'plus' })
       MButton({ label: '导入 PDF', kind: ButtonKind.Secondary, btnSize: ButtonSize.Large, icon: 'book-open' })
     }
     .margin({ top: 10 })
-    this.subTitle('分段控件')
-    SegmentedControl({
-      items: ['文档', '导图', '大纲', '卡片墙'],
-      selected: this.segIndex,
-      onChange: (i: number) => {
-        this.segIndex = i;
-      }
-    })
-    this.subTitle('输入框')
-    GlassInput({
-      placeholder: '搜索卡片、笔记、原文…',
-      icon: 'search',
-      onChange: (v: string) => {
-        this.inputText = v;
-      }
-    })
+    this.subTitle('分段控件（高级组件 SegmentButton）')
+    SegmentButton({ options: this.segOptions, selectedIndexes: $segIdx })
+      .width(320)
+    this.subTitle('搜索框 / 输入框（系统 Search / TextInput）')
+    Search({ placeholder: '搜索卡片、笔记、原文…' })
       .width('100%')
-    this.subTitle('标签')
-    Row({ space: 6 }) {
-      Chip({ label: '重点', semantic: Semantic.Rose })
-      Chip({ label: '定义', semantic: Semantic.Sky })
-      Chip({ label: '已掌握', semantic: Semantic.Mint })
-      Chip({ label: '易错', semantic: Semantic.Violet })
-      Chip({ label: '+ 标签', semantic: Semantic.Accent })
+      .height(40)
+      .placeholderColor(Colors.textTertiary)
+    TextInput({ placeholder: '标题', text: this.inputText })
+      .width('100%')
+      .height(Dims.hitTouch)
+      .fontSize(TypeScale.uiBody)
+      .fontColor(Colors.textPrimary)
+      .placeholderColor(Colors.textTertiary)
+      .caretColor(Colors.accent)
+      .borderRadius(Radius.sm)
+      .backgroundColor(Colors.bgCanvas)
+      .margin({ top: Space.s8 })
+      .onChange((v: string) => {
+        this.inputText = v;
+      })
+    this.subTitle('标签（高级组件 Chip，柔和底 + 语义色字）')
+    Flex({ wrap: FlexWrap.Wrap }) {
+      ForEach(TAGS, (t: TagDef) => {
+        Column() {
+          Chip({
+            label: {
+              text: t.label,
+              fontColor: SemanticColors.main(t.semantic),
+              activatedFontColor: Colors.onAccent
+            },
+            backgroundColor: SemanticColors.soft(t.semantic),
+            activatedBackgroundColor: SemanticColors.main(t.semantic),
+            activated: this.activeTag === t.label,
+            size: ChipSize.SMALL,
+            onClicked: () => {
+              this.activeTag = t.label;
+            }
+          })
+        }
+        .margin({ right: 6, bottom: 6 })
+      }, (t: TagDef) => t.label)
     }
   }
 
+  /** 选区气泡：系统 bindPopup 自定义内容（弹出层材质 COMPONENT_ULTRA_THICK，箭头指向目标） */
   @Builder
-  floatingControls() {
-    this.subTitle('浮动工具栏 L2')
-    FloatingBar() {
-      ForEach(this.fbarIcons, (icon: string, index: number) => {
+  bubble() {
+    Row({ space: 2 }) {
+      ForEach(['#EAC54F', '#3B82F6', '#F0586A'], (c: string) => {
+        Stack() {
+          Circle().width(14).height(14).fill(c)
+        }
+        .width(36)
+        .height(36)
+        .onClick(() => {
+          this.bubbleShow = false;
+        })
+      }, (c: string) => c)
+      Column()
+        .width(1)
+        .height(20)
+        .backgroundColor(Colors.lineSubtle)
+        .margin({ left: 4, right: 4 })
+      ForEach(this.bubbleIcons, (icon: string, index: number) => {
         IconButton({
           icon: icon,
-          selected: this.fbarTool === index,
+          selected: this.bubbleIds[index] === this.bubbleActive,
+          visualSize: 36,
           onTap: () => {
-            this.fbarTool = index;
+            this.bubbleActive = this.bubbleIds[index];
           }
         })
       }, (icon: string) => icon)
+      IconButton({ icon: 'ellipsis', visualSize: 36 })
     }
-    this.subTitle('笔刷盘 PenDock')
-    PenDock({
-      slots: this.penSlots,
-      selectedTool: this.penTool,
-      selectedColor: this.penColor,
-      onSelectTool: (t: number) => {
-        this.penTool = t;
-      },
-      onSelectColor: (c: string) => {
-        this.penColor = c;
+    .padding(6)
+  }
+
+  @Builder
+  overlayControls() {
+    this.subTitle('选区气泡（bindPopup 自定义内容；富文本页用 SelectionMenu）')
+    MButton({
+      label: '弹出气泡',
+      kind: ButtonKind.Secondary,
+      onTap: () => {
+        this.bubbleShow = !this.bubbleShow;
       }
     })
-    this.subTitle('选区气泡 L3')
-    ContextBubble({ actions: this.bubbleActions, activeId: 'excerpt' })
+      .bindPopup(this.bubbleShow, {
+        builder: this.bubble(),
+        placement: Placement.Top,
+        enableArrow: true,
+        radius: Radius.md,
+        backgroundBlurStyle: BlurStyle.COMPONENT_ULTRA_THICK,
+        shadow: ShadowStyle.OUTER_DEFAULT_MD,
+        transition: TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 0.96, y: 0.96 }))
+          .animation({ duration: Motion.baseMs, curve: Motion.base() }),
+        onStateChange: (e) => {
+          if (!e.isVisible) {
+            this.bubbleShow = false;
+          }
+        }
+      })
+    this.subTitle('空状态插画（素材/图片/空状态，深浅各一版）')
+    Column() {
+      EmptyState({ kind: 'notes', text: '这里还没有笔记', hint: '点右下角 + 新建', compact: true })
+    }
+    .width('100%')
+    .borderRadius(Radius.md)
+    .backgroundColor(Colors.bgCanvas)
+    this.subTitle('浮动工具栏 / 笔刷盘')
+    Text('已下线：手写页用 Pen Kit 自带工具栏，导图 / 画布页用 design/InkToolbar.ets（可吸附四边）')
+      .fontSize(13)
+      .fontColor(Colors.textTertiary)
   }
 
   @Builder
@@ -434,25 +471,14 @@ struct GalleryPage {
 
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
-      // style-guide body 背景：两团极淡的径向光
       Column()
         .width('100%')
         .height('100%')
         .backgroundColor(Colors.bgCanvas)
-      Column()
-        .width(900)
-        .height(500)
-        .position({ x: -200, y: -150 })
-        .radialGradient({ center: ['50%', '50%'], radius: 450, colors: [['#2E4CA1FF', 0], ['#004CA1FF', 1]] })
-      Column()
-        .width(700)
-        .height(400)
-        .position({ x: '70%', y: -100 })
-        .radialGradient({ center: ['50%', '50%'], radius: 350, colors: [['#1F2DB47C', 0], ['#002DB47C', 1]] })
 
       Scroll() {
         Column() {
-          Row({ space: 12 }) {
+          Row({ space: Space.s12 }) {
             IconButton({
               icon: 'chevron-left',
               onTap: () => {
@@ -461,20 +487,14 @@ struct GalleryPage {
             })
             Column({ space: 4 }) {
               Text('墨图 设计样稿').fontSize(28).fontWeight(FontWeight.Medium).fontColor(Colors.textPrimary)
-              Text('清新液态玻璃 · ArkUI 落地对照 style-guide.html').fontSize(14).fontColor(Colors.textSecondary)
+              Text('实体笔记本书架风格 · ArkUI 系统组件落地').fontSize(14).fontColor(Colors.textSecondary)
             }
             .alignItems(HorizontalAlign.Start)
             Blank()
-            Text('模糊').fontSize(13).fontColor(Colors.textSecondary)
-            Toggle({ type: ToggleType.Switch, isOn: this.blurEnabled })
-              .selectedColor(Colors.accent)
-              .onChange((on: boolean) => {
-                this.blurEnabled = on;
-              })
             MButton({
               label: this.dark ? '浅色' : '深色',
               kind: ButtonKind.Secondary,
-              icon: 'sparkles',
+              icon: 'moon',
               onTap: () => this.toggleDark()
             })
           }
@@ -482,9 +502,8 @@ struct GalleryPage {
 
           this.sectionTitle('1. 颜色', 'COLOR TOKENS')
           this.colors()
-          this.sectionTitle('2. 玻璃材质', 'LIQUID GLASS')
-          this.glassDemo()
-          this.materialCompare()
+          this.sectionTitle('2. 浮层材质', 'BLUR STYLES')
+          this.blurDemo()
           this.sectionTitle('3. 字体', 'TYPOGRAPHY')
           this.typeScale()
           this.sectionTitle('图标墙', 'ICONS · 15 × 8')
@@ -498,7 +517,7 @@ struct GalleryPage {
             .cardStyle()
 
             Column() {
-              this.floatingControls()
+              this.overlayControls()
             }
             .alignItems(HorizontalAlign.Start)
             .cardStyle()
@@ -510,14 +529,14 @@ struct GalleryPage {
             .cardStyle()
           }
           .width('100%')
-          Row({ space: 8 }) {
+          Row({ space: Space.s8 }) {
             MotuIcon({ name: 'sparkles', iconSize: 16, color: Colors.textTertiary })
-            Text('图标：Lucide（ISC），1.5px 描边，24 网格').fontSize(12).fontColor(Colors.textTertiary)
+            Text('图标：系统 SymbolGlyph 为主，Lucide（ISC）回退').fontSize(12).fontColor(Colors.textTertiary)
           }
-          .margin({ top: 24, bottom: 80 })
+          .margin({ top: Space.s24, bottom: 80 })
         }
         .alignItems(HorizontalAlign.Start)
-        .padding({ left: 16, right: 16, top: 64 })
+        .padding({ left: Space.s16, right: Space.s16, top: 64 })
         .constraintSize({ maxWidth: 1240 })
       }
       .width('100%')

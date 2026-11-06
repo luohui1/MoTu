@@ -1530,7 +1530,7 @@ export struct EngineView {
       onFit: () => {
         this.send(EngineCommands.fit(0, 0));
       },
-      onExport: () => this.actions?.showToast('导出：下一版接入（OPML / PNG）'),
+      onExport: () => this.actions?.exportNote(this.noteId),
       onFonts: () => this.askFonts(),
       onTextStyle: (op: string, value: string | number | boolean) => this.onTextStyle(op, value)
     })
