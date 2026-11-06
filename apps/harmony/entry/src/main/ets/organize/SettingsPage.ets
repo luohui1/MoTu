@@ -8,6 +8,7 @@
 import { ComposeListItem, ContentItem, IconType, OperateItem, SubHeader, SymbolGlyphModifier } from '@kit.ArkUI';
 import { AppActions } from '../model/AppActions';
 import { AppModel } from '../model/AppModel';
+import { PaperInfo, ThemeInfo } from '../engine/AssetCatalog';
 import { Colors, Radius } from '../design/Tokens';
 import { Breakpoint, LayoutOverride } from '../layout/Breakpoint';
 import { bundleManager } from '@kit.AbilityKit';
@@ -94,6 +95,40 @@ export struct SettingsPage {
     }
   }
 
+  private themeName(): string {
+    const t: ThemeInfo | undefined = this.model.themes.find((x: ThemeInfo) => x.id === this.model.themeId);
+    return t !== undefined && t.name.length > 0 ? t.name : '默认';
+  }
+
+  private paperName(): string {
+    const p: PaperInfo | undefined = this.model.papers.find((x: PaperInfo) => x.id === this.model.paperId);
+    return p !== undefined && p.name.length > 0 ? p.name : '空白';
+  }
+
+  @Builder
+  themeMenu() {
+    Menu() {
+      ForEach(this.model.themes, (t: ThemeInfo) => {
+        MenuItem({ content: t.name })
+          .selected(t.id === this.model.themeId)
+          .selectIcon(true)
+          .onClick(() => this.actions?.setTheme(t.id))
+      }, (t: ThemeInfo) => t.id)
+    }
+  }
+
+  @Builder
+  paperMenu() {
+    Menu() {
+      ForEach(this.model.papers, (p: PaperInfo) => {
+        MenuItem({ content: p.name })
+          .selected(p.id === this.model.paperId)
+          .selectIcon(true)
+          .onClick(() => this.actions?.setPaper(p.id))
+      }, (p: PaperInfo) => p.id)
+    }
+  }
+
   private setLayout(v: string): void {
     const o: LayoutOverride = Number(v) as LayoutOverride;
     this.model.layoutOverride = o;
@@ -149,15 +184,27 @@ export struct SettingsPage {
       } as ContentItem),
       operateItem: ({ switch: { isCheck: this.model.fingerInk, onChange: (on: boolean) => this.actions?.setFingerInk(on) } } as OperateItem)
     })
+    // 07 R8 / 2.5：显示中文名（不露 default-fresh 这类内部 id），在这里直接选
     ComposeListItem({
       contentItem: ({
         iconStyle: IconType.SYSTEM_ICON,
         symbolStyle: new SymbolGlyphModifier($r('sys.symbol.paintpalette')),
-        primaryText: '导图主题 / 手写纸张',
-        secondaryText: '在打开的笔记里从“⋯”菜单选'
+        primaryText: '导图主题',
+        secondaryText: '新建和打开的导图用这套配色'
       } as ContentItem),
-      operateItem: ({ text: this.model.themeId } as OperateItem)
+      operateItem: ({ text: this.themeName(), arrow: { value: $r('sys.symbol.chevron_right') } } as OperateItem)
     })
+      .bindMenu(this.themeMenu())
+    ComposeListItem({
+      contentItem: ({
+        iconStyle: IconType.SYSTEM_ICON,
+        symbolStyle: new SymbolGlyphModifier($r('sys.symbol.doc_text')),
+        primaryText: '手写纸张',
+        secondaryText: '新建手写笔记默认用的纸'
+      } as ContentItem),
+      operateItem: ({ text: this.paperName(), arrow: { value: $r('sys.symbol.chevron_right') } } as OperateItem)
+    })
+      .bindMenu(this.paperMenu())
   }
 
   @Builder

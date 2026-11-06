@@ -6,7 +6,8 @@
  *       Chip（高级组件）https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ohos-arkui-advanced-chip
  *       SubHeader https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ohos-arkui-advanced-subheader
  */
-import { Chip, ChipSize, OperationType, SubHeader, SymbolGlyphModifier } from '@kit.ArkUI';
+import { Chip, ChipSize, OperationType, SubHeader, SymbolGlyphModifier } from '@kit.ArkUI';
+import { hideLatex } from '../common/TextUtil';
 import { AppActions } from '../model/AppActions';
 import { AppModel } from '../model/AppModel';
 import { Colors, Radius } from '../design/Tokens';
@@ -64,8 +65,9 @@ function kindSymbol(kind: NoteKind): Resource {
   }
 }
 
-/** 取命中词附近的一段并切成高亮片 */
-export function snippetPieces(text: string, terms: string[]): Piece[] {
+/** 取命中词附近的一段并切成高亮片（公式先换成“〔公式〕”，07 R8） */
+export function snippetPieces(raw: string, terms: string[]): Piece[] {
+  const text: string = hideLatex(raw);
   const low: string = text.toLowerCase();
   let first: number = -1;
   for (const t of terms) {

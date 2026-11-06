@@ -1368,7 +1368,7 @@ bool CardCanvas::reparent(const std::string &id, const std::string &parent)
             assignFrame(k);
         }
     }
-    toast = "已挂到「" + (pc->title.empty() ? std::string("新卡片") : pc->title) + "」下面";
+    toast = pc->title.empty() ? std::string("已挂到上一级下面") : "已挂到「" + pc->title + "」下面";
     ++toastRev;
     selCards = {id};
     selLink.clear();
@@ -2929,11 +2929,10 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
         float ty = y + S(kPadY + lineH / 2);
         const Rgba titleC = c.tcolor.empty() ? textC : rgbaFromHex(c.tcolor.c_str(), textC);
         if (ls != lines.end()) {
+            // 07 R8：空标题不画“新卡片”灰字（建好直接进编辑，空着就是空着）
             for (const auto &line : ls->second) {
                 if (!line.empty()) {
                     drawText(line, tx, ty, S(font), titleC, c.tbold, c.tfamily);
-                } else if (c.title.empty() && caretCard != c.id) {
-                    drawText("新卡片", tx, ty, S(font), solid ? withAlpha(textC, 0.75f) : withAlpha(t.subText, 0.7f), false);
                 }
                 ty += S(lineH);
             }

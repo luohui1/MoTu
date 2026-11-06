@@ -7,6 +7,7 @@
  *   https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ohos-arkui-advanced-treeview
  */
 import { CallbackParam, NodeParam, TreeController, TreeListener, TreeListenerManager, TreeListenType, TreeView } from '@kit.ArkUI';
+import { hideLatex } from '../common/TextUtil';
 import { Colors } from '../design/Tokens';
 import { Log } from '../common/Log';
 
@@ -75,7 +76,7 @@ export struct OutlinePanel {
       parentNodeId: parent,
       currentNodeId: me,
       isFolder: n.children.length > 0,
-      primaryTitle: n.title.length > 0 ? n.title : '（无标题）'
+      primaryTitle: n.title.length > 0 ? hideLatex(n.title) : '（无标题）'
     };
     this.controller.addNode(np);
     for (const c of n.children) {
