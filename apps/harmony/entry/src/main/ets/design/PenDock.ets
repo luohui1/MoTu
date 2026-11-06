@@ -75,6 +75,8 @@ export function defaultPenSlots(): PenSlot[] {
 /** 工具索引：0–7 笔刷槽（笔刷扩到 8 种后改号，只按名字引用，不存盘），20 橡皮，21 套索 */
 export const TOOL_ERASER: number = 20;
 export const TOOL_LASSO: number = 21;
+/** 激光笔：书写中照常画、抬笔淡出，不落盘（第二轮 A8） */
+export const TOOL_LASER: number = 22;
 /** 浏览：笔 / 鼠标点选、拖动节点，不写字（导图默认） */
 export const TOOL_HAND: number = 22;
 /** 导图"选择"：笔 / 鼠标点选、拖卡片、空白处框选，不写字 */

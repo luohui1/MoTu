@@ -129,6 +129,8 @@ struct MotuEngine {
     float eraseSize = 24;            // 擦头边长（屏幕逻辑像素，与缩放无关）
     bool eraseHlOnly = false;        // 仅擦荧光笔（set_eraser hl_only）：三种擦法都只动荧光笔，压在上面的字不受影响
     bool hlBelow = true;             // 荧光笔置底（set_ink_options hl_below）：先画荧光笔再画其余笔迹，字不被荧光盖灰
+    float sens = 50;                 // 压感灵敏度 0–100（set_ink_options sensitivity）：落笔时压力过 motu::pressureCurve 再记
+    bool hlStraight = false;         // 荧光笔直线绘制（set_ink_options hl_straight）：一笔只留起点和终点
     bool eraserShown = false;        // 擦头方块显示中（按下到抬起）
     float eraserX = 0, eraserY = 0;  // 擦头中心（内容坐标）
     float pinchLast = 1, pinchDx = 0, pinchDy = 0;
@@ -638,7 +640,12 @@ void inkAdd(MotuEngine *e, float vx, float vy, float pressure)
 {
     Pt p;
     toContent(e, vx, vy, p.x, p.y);
-    p.p = pressure;
+    // 记下的是过了灵敏度曲线的压力（原生层书写中按同一 sensitivity 算），之后改灵敏度不影响旧笔迹
+    p.p = motu::pressureCurve(pressure, e->sens);
+    if (e->hlStraight && e->cur.brush == "highlighter" && e->cur.pts.size() >= 2) {
+        e->cur.pts.back() = p;  // 荧光笔直线：起点 + 当前点
+        return;
+    }
     e->cur.pts.push_back(p);
 }
 
@@ -1307,12 +1314,14 @@ std::string applyOne(MotuEngine *e, const Json &j)
         return ok();
     }
     if (cmd == "set_ink_options") {
-        // 笔迹显示选项（笔栏属性里的开关）：hl_below 荧光笔置底
+        // 笔迹选项（笔栏属性里的开关）：hl_below 荧光笔置底 / sensitivity 压感灵敏度 / hl_straight 荧光笔直线
         const bool below = j.boolean("hl_below", e->hlBelow);
         if (below != e->hlBelow) {
             e->hlBelow = below;
             ++e->rev;
         }
+        e->sens = std::max(0.0f, std::min(100.0f, static_cast<float>(j.num("sensitivity", e->sens))));
+        e->hlStraight = j.boolean("hl_straight", e->hlStraight);
         return ok();
     }
     if (cmd == "set_brush") {

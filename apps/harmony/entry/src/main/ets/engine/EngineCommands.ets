@@ -112,10 +112,12 @@ class LassoOpCmd {
   factor: number = 1;
 }
 
-/** 笔迹显示选项：荧光笔置底 */
+/** 笔迹选项：荧光笔置底 / 压感灵敏度 0–100 / 荧光笔直线绘制 */
 class InkOptionsCmd {
   cmd: string = 'set_ink_options';
   hl_below: boolean = true;
+  sensitivity: number = 50;
+  hl_straight: boolean = false;
 }
 
 class BrushCmd {
@@ -406,9 +408,11 @@ export class EngineCommands {
     return JSON.stringify(c);
   }
 
-  static setInkOptions(hlBelow: boolean): string {
+  static setInkOptions(hlBelow: boolean, sensitivity: number = 50, hlStraight: boolean = false): string {
     const c: InkOptionsCmd = new InkOptionsCmd();
     c.hl_below = hlBelow;
+    c.sensitivity = sensitivity;
+    c.hl_straight = hlStraight;
     return JSON.stringify(c);
   }
 

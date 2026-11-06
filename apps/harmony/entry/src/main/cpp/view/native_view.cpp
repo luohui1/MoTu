@@ -8,6 +8,7 @@
 #include <ace/xcomponent/native_interface_xcomponent.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <dlfcn.h>
 #include <cstdio>
@@ -91,6 +92,10 @@ NativeView::NativeView(const std::string &id) : id_(id) {}
 
 NativeView::~NativeView()
 {
+    {
+        std::lock_guard<std::mutex> lk(laser_->mu);
+        laser_->alive = false;  // 还在淡出的激光笔线程不再碰 gl_
+    }
     unbind();
 }
 
@@ -637,6 +642,9 @@ void NativeView::interceptTool(const std::string &json)
         tool_.colorHex = j.str("color", tool_.colorHex);
         tool_.width = static_cast<float>(j.num("width", tool_.width));
         tool_.tool = "pen";
+    } else if (cmd == "set_ink_options") {
+        tool_.sens = static_cast<float>(j.num("sensitivity", tool_.sens));
+        tool_.hlStraight = j.boolean("hl_straight", tool_.hlStraight);
     }
 }
 
@@ -770,8 +778,43 @@ std::string NativeView::nodeRect(const std::string &nodeId)
 
 float NativeView::strokeRadius(float x, float y, float p)
 {
-    // 与引擎落盘同一个计算器（stub/brush.h），按内容坐标逐点喂，书写中和抬笔后宽度一样
-    return walker_.next(x, y, p) / 2;
+    // 与引擎落盘同一个计算器（stub/brush.h），按内容坐标逐点喂，书写中和抬笔后宽度一样；
+    // 压力先过灵敏度曲线（引擎 inkAdd 用同一个 sensitivity）
+    return walker_.next(x, y, motu::pressureCurve(p, tool_.sens)) / 2;
+}
+
+void NativeView::startLaserFade(const InkStroke &s)
+{
+    std::shared_ptr<LaserFade> lf = laser_;
+    uint64_t gen = 0;
+    {
+        std::lock_guard<std::mutex> lk(lf->mu);
+        gen = ++lf->gen;
+    }
+    GlRenderer *gl = &gl_;
+    std::thread([lf, gl, s, gen]() {
+        // 抬笔后停 0.4 s，再分 6 步 0.6 s 淡出；期间又落笔（换代）或视图没了就停
+        std::this_thread::sleep_for(std::chrono::milliseconds(400));
+        for (int k = 5; k >= 0; --k) {
+            {
+                std::lock_guard<std::mutex> lk(lf->mu);
+                if (!lf->alive || lf->gen != gen) {
+                    return;
+                }
+                if (k == 0) {
+                    gl->clearLiveStroke();
+                    return;
+                }
+                InkStroke f = s;
+                const float a = static_cast<float>(k) / 6.0f;
+                for (float &c : f.color) {
+                    c *= a;  // 预乘颜色整体乘 a = 透明度乘 a
+                }
+                gl->setLiveStroke(f, nowNs());
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+    }).detach();
 }
 
 std::string NativeView::pointerJson(const char *phase, int id, const char *tool, float x, float y, float pressure,
@@ -890,17 +933,29 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
             penDownNs_ = ev.timeStamp;
             emit("{\"event\":\"writing\",\"on\":true}");
             // 笔落在选中卡片的连接点上是拉线，交给引擎，不出墨
-            if (!rubber && tool_.tool == "pen" && gpu_ && !inMinimap(x, y) && !nearPortCached(x, y)) {
+            const bool laser = tool_.tool == "laser";
+            if (!rubber && (tool_.tool == "pen" || laser) && gpu_ && !inMinimap(x, y) && !nearPortCached(x, y)) {
                 mode_ = Mode::Ink;
                 live_ = InkStroke();
-                const bool hl = tool_.brush == "highlighter";
+                laserStroke_ = laser;
+                {
+                    std::lock_guard<std::mutex> lk(laser_->mu);
+                    ++laser_->gen;  // 还在淡出的激光笔作废，不覆盖这一笔
+                }
+                const bool hl = !laser && tool_.brush == "highlighter";
                 bool dark = false;
                 {
                     std::lock_guard<std::mutex> lk(vpMu_);
                     dark = darkInk_;
                 }
-                hexToPremul(tool_.colorHex, motu::brushAlpha(tool_.brush), live_.color, dark);
-                walker_ = motu::BrushWalker(tool_.brush, tool_.width);
+                if (laser) {
+                    // 激光笔：固定红色细线（等宽），不随笔型、深色模式变化
+                    hexToPremul("#FF3B30", 1, live_.color, false);
+                    walker_ = motu::BrushWalker("ballpoint", 2.6f);
+                } else {
+                    hexToPremul(tool_.colorHex, motu::brushAlpha(tool_.brush), live_.color, dark);
+                    walker_ = motu::BrushWalker(tool_.brush, tool_.width);
+                }
                 // 半透明的笔：同一笔内像素只叠一次（引擎落盘时整笔一次合成，书写中也要一样，否则关节处更深）
                 live_.translucent = hl || live_.color[3] < 0.999f;
                 InkPoint p;
@@ -962,6 +1017,11 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
                 liveVp_.toContent(ev.x, ev.y, p.x, p.y);
                 p.r = strokeRadius(p.x, p.y, pressure);
                 live_.pts.push_back(p);
+                if (straightNow() && live_.pts.size() > 2) {
+                    // 荧光笔直线绘制：只留起点和当前点（与引擎 inkAdd 同一规则）
+                    const InkPoint a = live_.pts.front(), b = live_.pts.back();
+                    live_.pts = {a, b};
+                }
                 for (const auto &h : history) {
                     predictHist_.push_back({h.x, h.y, h.timeStamp, h.force});
                 }
@@ -984,7 +1044,7 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
                 // 预测点只接在显示用的副本末端，不写进笔迹；下一次报点到来就被真实点替换
                 PredictFn predict = predictFn();
                 float px = 0, py = 0;
-                if (predict != nullptr && predictHist_.size() >= 3 &&
+                if (predict != nullptr && !straightNow() && predictHist_.size() >= 3 &&
                     predict(predictHist_.data(), static_cast<int32_t>(predictHist_.size()), &px, &py) == 0 &&
                     std::hypot(px - ev.x, py - ev.y) < 80 * scale_) {
                     InkStroke shown = live_;
@@ -1009,7 +1069,12 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
         // UP / CANCEL
         const char *phase = ev.type == OH_NATIVEXCOMPONENT_CANCEL ? "cancel" : "up";
         std::string cmd = pointerJson(phase, ev.id, toolName, x, y, pressure, tiltX, tiltY, tMs, "");
-        if (mode_ == Mode::Ink) {
+        if (mode_ == Mode::Ink && laserStroke_) {
+            // 激光笔：不交引擎、不落盘，抬笔后淡出
+            laserStroke_ = false;
+            strokeCmds_.clear();
+            startLaserFade(live_);
+        } else if (mode_ == Mode::Ink) {
             // 轻点卡片 / 容器 = 点选：这一笔不交 GPU 画（不会先出一个点再消失），"tap" 告诉引擎按点选处理
             const bool tap = ev.type != OH_NATIVEXCOMPONENT_CANCEL && penTap(x, y, ev.timeStamp);
             cmd.insert(cmd.size() - 1, tap ? ",\"tap\":true" : ",\"tap\":false");

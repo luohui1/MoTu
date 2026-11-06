@@ -56,6 +56,10 @@ export interface AppActions {
   setEraserHlOnly(on: boolean): void;
   /** 荧光笔置底（画在其余笔迹下面） */
   setHlBelow(on: boolean): void;
+  /** 压感灵敏度 0–100（钢笔 / 铅笔 / 毛笔等有压感的笔） */
+  setPressureSens(v: number): void;
+  /** 荧光笔直线绘制 */
+  setHlStraight(on: boolean): void;
   /** 套索形状 free / rect（同时拿起套索） */
   setLassoMode(mode: string): void;
   /** 套索选中后的操作：copy / delete / color（color）/ width、scale（factor）/ attach；返回引擎结果 JSON */

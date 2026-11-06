@@ -223,6 +223,10 @@ export class AppModel {
   hlBelow: boolean = true;
   /** 套索形状：free 自由 / rect 矩形（第二轮 A5） */
   lassoMode: string = 'free';
+  /** 压感灵敏度 0–100（50 = 原样，第二轮 A8） */
+  pressureSens: number = 50;
+  /** 荧光笔直线绘制（第二轮 A8） */
+  hlStraight: boolean = false;
   penColor: string = '#2C2F36';
   /** 内容区左下角显示帧率 / 落笔延迟（⋯ 菜单开关，实测用） */
   showStats: boolean = false;

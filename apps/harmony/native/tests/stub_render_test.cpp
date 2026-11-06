@@ -492,6 +492,28 @@ int main(int argc, char **argv)
         expect(stateNum(ee, "selected_strokes") == 2, "矩形套索：两点拉框选中两笔");
         expect(apply(ee, R"({"cmd":"lasso_op","op":"attach"})").find("\"ok\":false") != std::string::npos,
                "手写笔记没有卡片：收进卡片报错");
+        // A8：压感灵敏度曲线；荧光笔直线绘制（折线写下去只留起点和终点）
+        expect(std::fabs(motu::pressureCurve(0.25f, 100) - 0.5f) < 1e-4f &&
+                   std::fabs(motu::pressureCurve(0.5f, 0) - 0.25f) < 1e-4f &&
+                   std::fabs(motu::pressureCurve(0.7f, 50) - 0.7f) < 1e-6f,
+               "pressureCurve：100 → p^0.5、0 → p^2、50 原样");
+        apply(ee, R"({"cmd":"lasso_op","op":"delete"})");
+        apply(ee, R"({"cmd":"set_ink_options","hl_straight":true})");
+        apply(ee, R"({"cmd":"set_tool","tool":"pen"})");
+        apply(ee, R"({"cmd":"set_brush","brush":"highlighter","color":"#EAC54F","width":12})");
+        pointer(ee, "down", "pen", 200, 500);
+        pointer(ee, "move", "pen", 300, 560);
+        pointer(ee, "move", "pen", 400, 500);
+        pointer(ee, "up", "pen", 400, 500);
+        apply(ee, R"({"cmd":"set_ink_options","hl_straight":false})");
+        apply(ee, R"({"cmd":"set_tool","tool":"lasso"})");
+        apply(ee, R"({"cmd":"set_lasso","mode":"rect"})");
+        pointer(ee, "down", "pen", 180, 470);
+        pointer(ee, "move", "pen", 420, 590);
+        pointer(ee, "up", "pen", 420, 590);
+        bounds(a0, b0, a1, b1);
+        expect(stateNum(ee, "selected_strokes") == 1 && std::fabs(b1 - b0) < 2 && std::fabs((a1 - a0) - 200) < 2,
+               "荧光笔直线绘制：折线写下去是起点到终点的直线");
         motu_engine_free(ee);
         // 导图：卡片旁边写一笔，套索后“收进最近卡片”
         MotuEngine *em = motu_engine_new(nullptr);

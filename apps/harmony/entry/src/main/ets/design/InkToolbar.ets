@@ -29,8 +29,8 @@ import { LengthMetrics, SegmentButton, SegmentButtonOptions } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { AppActions } from '../model/AppActions';
 import { AppModel } from '../model/AppModel';
-import { BrushKind, PenSlot, TOOL_ERASER, TOOL_LASSO } from './PenDock';
-import { PEN_ERASER, PEN_LASSO, PenBody, PenDir } from './PenBody';
+import { BrushKind, PenSlot, TOOL_ERASER, TOOL_LASER, TOOL_LASSO } from './PenDock';
+import { PEN_ERASER, PEN_LASER, PEN_LASSO, PenBody, PenDir } from './PenBody';
 import { levelToWidth, PALETTE, PEN_PALETTE, penSpec, PenSpec, widthToLevel } from './PenCatalog';
 import { Colors } from './Tokens';
 import { Log } from '../common/Log';
@@ -425,6 +425,9 @@ export struct InkToolbar {
     if (tool === TOOL_LASSO) {
       return '套索';
     }
+    if (tool === TOOL_LASER) {
+      return '激光笔';
+    }
     return this.spec(tool).name;
   }
 
@@ -435,6 +438,9 @@ export struct InkToolbar {
     }
     if (tool === TOOL_LASSO) {
       return PEN_LASSO;
+    }
+    if (tool === TOOL_LASER) {
+      return PEN_LASER;
     }
     return (this.slot(tool)?.kind ?? BrushKind.Fountain).toString();
   }
@@ -709,6 +715,26 @@ export struct InkToolbar {
       }
       .width('100%')
       .height(32)
+      // 压感灵敏度（照华为笔记 0–100%，所有有压感的笔共用一个；50 = 默认手感）
+      if (this.slot(this.currentPen())?.pressure ?? true) {
+        Column({ space: 4 }) {
+          this.header('压感灵敏度', `${this.model.pressureSens}%`)
+          Slider({ value: this.model.pressureSens, min: 0, max: 100, step: 5 })
+            .width('100%')
+            .trackThickness(4)
+            .selectedColor(Colors.accent)
+            .blockColor('#FFFFFF')
+            .blockSize({ width: 22, height: 22 })
+            .blockBorderColor('rgba(0,0,0,0.12)')
+            .blockBorderWidth(1)
+            .onChange((v: number, mode: SliderChangeMode) => {
+              if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
+                this.actions?.setPressureSens(v);
+              }
+            })
+        }
+        .width('100%')
+      }
     }
   }
 
@@ -722,6 +748,15 @@ export struct InkToolbar {
         Toggle({ type: ToggleType.Switch, isOn: this.model.hlBelow })
           .selectedColor(Colors.accent)
           .onChange((on: boolean) => this.actions?.setHlBelow(on))
+      }
+      .width('100%')
+      .height(32)
+      Row() {
+        Text('直线绘制').fontSize(14).fontColor(Colors.textPrimary)
+        Blank()
+        Toggle({ type: ToggleType.Switch, isOn: this.model.hlStraight })
+          .selectedColor(Colors.accent)
+          .onChange((on: boolean) => this.actions?.setHlStraight(on))
       }
       .width('100%')
       .height(32)
@@ -1148,7 +1183,7 @@ export struct InkToolbar {
 
   /**
    * 笔栏内容（07 打磨清单 2.3，导图页与手写页同一顺序）：
-   * 撤销 重做 | 当前色 + 9 色 | 钢笔 圆珠笔 铅笔 荧光笔 马克笔 毛笔 | 橡皮 套索 |（收藏）| 收起。
+   * 撤销 重做 | 当前色 + 9 色 | 钢笔 圆珠笔 铅笔 荧光笔 马克笔 毛笔 | 橡皮 套索 激光笔 |（收藏）| 收起。
    * 属性面板不在栏里，再点已选中的笔弹气泡（见 build 的 bindPopup）
    */
   @Builder
@@ -1166,6 +1201,7 @@ export struct InkToolbar {
         this.sep()
         this.penButton(TOOL_ERASER)
         this.penButton(TOOL_LASSO)
+        this.penButton(TOOL_LASER)
         this.favBar()
         this.sep()
         this.foldButton()
@@ -1188,6 +1224,7 @@ export struct InkToolbar {
         this.sep()
         this.penButton(TOOL_ERASER)
         this.penButton(TOOL_LASSO)
+        this.penButton(TOOL_LASER)
         this.favBar()
         this.sep()
         this.foldButton()
