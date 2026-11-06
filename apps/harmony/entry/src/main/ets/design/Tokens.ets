@@ -1,7 +1,9 @@
 /*
  * 设计 Token（文档/02-设计规范.md 2.1–2.6 节 的 ArkTS 落地）。
  * - 颜色：全部走资源引用（resources/base|dark/element/color.json），深浅色由系统自动切换；
- * - 尺寸 / 字阶 / 动效：常量；字阶分平板与 PC 两档（设计规范 2.3）。
+ *   深色底不用纯黑（bg.canvas #121418 级，调研"界面美化要点"）；
+ * - 尺寸 / 字阶 / 动效：常量；字阶分平板与 PC 两档（设计规范 2.3）；界面常用三层 20 / 16 / 13（TypeScale.ui）。
+ * - 玻璃：浮层直接用系统 backgroundBlurStyle(BlurStyle.COMPONENT_*)，不再封装 GlassPanel（2026-11-05 用户否决液态玻璃风格）。
  * 依据：
  *   资源引用 $r：https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/resource-categories-and-access
  *   动画曲线 curves：https://developer.huawei.com/consumer/cn/doc/harmonyos-references/js-apis-curve
@@ -134,6 +136,15 @@ export class Space {
   static readonly s48: number = 48;
 }
 
+/** 阴影（调研"界面美化要点"：卡片 1px 浅灰描边 + 极弱阴影 y 1–2、模糊 6、8%；浮层用系统 ShadowStyle） */
+export class Shadows {
+  /** 卡片 / 搁板上的本 */
+  static card(): ShadowOptions {
+    const s: ShadowOptions = { radius: 6, color: Colors.shadowGlass, offsetX: 0, offsetY: 2 };
+    return s;
+  }
+}
+
 /** 尺寸（设计规范 2.4）。不叫 Size，避免与 ArkUI 全局类型 Size 重名 */
 export class Dims {
   /** 触控热区（平板 / 手机） */
@@ -177,6 +188,10 @@ export class TypeScale {
 
   static readonly tablet: TypeScale = new TypeScale(30, 22, 17, 15, 16, 13, 11);
   static readonly pc: TypeScale = new TypeScale(28, 20, 16, 14, 15, 12, 11);
+  /** 界面三层字号（调研：20 / 16 / 13，字重 400 / 600）：标题 / 正文 / 说明 */
+  static readonly uiTitle: number = 20;
+  static readonly uiBody: number = 16;
+  static readonly uiCaption: number = 13;
 }
 
 export class FontWeights {
@@ -185,62 +200,18 @@ export class FontWeights {
   static readonly semibold: number = 600;
 }
 
-/** 玻璃层级（设计规范 2.2） */
-export enum GlassLevel {
-  /** L1 固定面板：fill.strong，模糊 12 */
-  L1 = 1,
-  /** L2 浮动控件：fill，模糊 24 */
-  L2 = 2,
-  /** L3 弹出层：fill.strong，模糊 28 + 更深投影 */
-  L3 = 3
-}
-
-export class GlassSpec {
-  /** 背景模糊半径（vp）。PC 端 L2 用 20（设计规范 2.2） */
-  static blur(level: GlassLevel, isPc: boolean): number {
-    switch (level) {
-      case GlassLevel.L1:
-        return 12;
-      case GlassLevel.L3:
-        return 28;
-      default:
-        return isPc ? 20 : 24;
-    }
-  }
-
-  static fill(level: GlassLevel): Resource {
-    return level === GlassLevel.L2 ? Colors.glassFill : Colors.glassFillStrong;
-  }
-
-  /** 饱和度 1.4（设计规范 2.2） */
-  static readonly saturation: number = 1.4;
-
-  /**
-   * 投影。设计稿为 CSS 双层阴影：0 8px 32px rgba(15,23,42,.10), 0 1px 2px rgba(15,23,42,.06)。
-   * ArkUI .shadow() 只支持一层；这里取主层，radius 按"CSS blur ≈ 2×radius"折算（未核实，真机对照调参）。
-   */
-  static shadow(level: GlassLevel): ShadowOptions {
-    if (level === GlassLevel.L3) {
-      const pop: ShadowOptions = { radius: 24, color: Colors.shadowPop, offsetX: 0, offsetY: 16 };
-      return pop;
-    }
-    if (level === GlassLevel.L1) {
-      const flat: ShadowOptions = { radius: 8, color: Colors.shadowGlass, offsetX: 0, offsetY: 2 };
-      return flat;
-    }
-    const base: ShadowOptions = { radius: 16, color: Colors.shadowGlass, offsetX: 0, offsetY: 8 };
-    return base;
-  }
-}
-
-/** 动效（设计规范 2.6） */
+/**
+ * 动效（设计规范 2.6，按 调研/2026-11-05 "界面美化要点" 收口到 150–250 ms）：
+ *   fast 150 按下反馈 / 淡入淡出，base 200 面板出现 / 布局变化，slow 250 只给"飞入导图"这类标志性动效；
+ *   书写区零动画：笔迹、画布、手写面板升起时的内容都不加 animation / transition（书写时界面不变灰、不闪动）。
+ */
 export class Motion {
-  /** motion.fast：120ms ease-out */
-  static readonly fastMs: number = 120;
-  /** motion.base：220ms，spring(1, 80, 14)（质量 1、刚度 80、阻尼 14） */
-  static readonly baseMs: number = 220;
-  /** motion.slow：320ms，spring(1, 60, 12) */
-  static readonly slowMs: number = 320;
+  /** motion.fast：150ms ease-out */
+  static readonly fastMs: number = 150;
+  /** motion.base：200ms，spring(1, 80, 14)（质量 1、刚度 80、阻尼 14） */
+  static readonly baseMs: number = 200;
+  /** motion.slow：250ms，spring(1, 60, 12) */
+  static readonly slowMs: number = 250;
 
   static fast(): ICurve {
     return curves.initCurve(Curve.EaseOut);
@@ -255,13 +226,8 @@ export class Motion {
     return curves.interpolatingSpring(0, 1, 60, 12);
   }
 
-  /** PenDock 选中抬起（任务要求用 springMotion）：response 0.32s，阻尼比 0.62，略带回弹 */
+  /** 笔栏选中抬起：response 0.25s，阻尼比 0.7，略带回弹（InkToolbar 用） */
   static lift(): ICurve {
-    return curves.springMotion(0.32, 0.62);
+    return curves.springMotion(0.25, 0.7);
   }
-}
-
-/** 全局玻璃开关的 AppStorage 键（设置页"关闭模糊"，低端机默认关闭） */
-export class GlassSwitch {
-  static readonly KEY_BLUR: string = 'glassBlurEnabled';
 }

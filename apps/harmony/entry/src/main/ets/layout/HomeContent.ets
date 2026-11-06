@@ -14,6 +14,7 @@ import { Colors, Radius } from '../design/Tokens';
 import { DEFAULT_NOTEBOOK } from '../workspace/NoteStore';
 import { FolderInfo, formatTime, NotebookInfo, NoteKind, NoteKinds, NoteMeta } from '../workspace/NoteMeta';
 import { coverArt } from '../design/Illustrations';
+import { EmptyState } from '../design/EmptyState';
 
 /** 笔记类型 → 系统 Symbol 图标（导图：两点曲线相连，与 MotuIcon 的 network 一致） */
 function kindSymbol(kind: NoteKind): Resource {
@@ -384,25 +385,24 @@ export struct HomeContent {
     }
   }
 
+  /** 空状态插画 + 文案（design/EmptyState.ets；插画来自 素材/图片/空状态） */
   @Builder
-  empty(text: string) {
-    Column({ space: 8 }) {
-      SymbolGlyph($r('sys.symbol.doc_text'))
-        .fontSize(40)
-        .fontColor([Colors.textTertiary])
-      Text(text)
-        .fontSize(14)
-        .fontColor(Colors.textTertiary)
+  empty() {
+    if (this.trashMode()) {
+      EmptyState({ kind: 'trash', text: '回收站是空的', hint: '删除的笔记会在这里保留 30 天' })
+    } else if (this.model.section === HomeSection.Starred) {
+      EmptyState({ kind: 'starred', text: '还没有收藏', hint: '长按笔记卡片，选“收藏”' })
+    } else if (this.inNotebook()) {
+      EmptyState({ kind: 'folder', text: '这个文件夹还是空的', hint: '点右下角 + 新建笔记' })
+    } else {
+      EmptyState({ kind: 'notes', text: '这里还没有笔记', hint: '点右下角 + 新建' })
     }
-    .width('100%')
-    .padding({ top: 48, bottom: 48 })
   }
 
   @Builder
   noteCards() {
     if (this.cards().length === 0) {
-      this.empty(this.trashMode() ? '回收站是空的' :
-        (this.model.section === HomeSection.Starred ? '长按笔记卡片，选“收藏”' : '这里还没有笔记，点右下角 + 新建'))
+      this.empty()
     } else {
       Flex({ wrap: FlexWrap.Wrap }) {
         ForEach(this.cards(), (n: NoteMeta) => {
