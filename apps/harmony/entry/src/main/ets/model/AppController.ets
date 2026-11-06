@@ -45,6 +45,8 @@ export class AppController implements AppActions {
   private pdf: PdfImport;
   /** 学习集新建流程里已选好的 PDF uri */
   private pendingPdfUri: string = '';
+  /** 模板中心“手写纸张 → 使用”选好的纸张 id，createNote 时写进 NoteMeta.paper */
+  private pendingPaper: string = '';
   private engines: Map<string, EngineSink> = new Map<string, EngineSink>();
   private flushers: Map<string, () => void> = new Map<string, () => void>();
   private pendingSpecs: Map<string, NewNoteSpec> = new Map<string, NewNoteSpec>();
@@ -398,6 +400,7 @@ export class AppController implements AppActions {
 
   cancelNew(): void {
     this.pendingPdfUri = '';
+    this.pendingPaper = '';
     this.uiContext.animateTo({ duration: Motion.fastMs, curve: Motion.fast() }, () => {
       this.model.newFlow = NewFlowStage.Closed;
     });
@@ -426,6 +429,11 @@ export class AppController implements AppActions {
       } else {
         meta.notebookId = DEFAULT_NOTEBOOK;
       }
+      // 模板中心“手写纸张”选的纸张：只对手写笔记有意义
+      if (kind === NoteKind.Ink && this.pendingPaper.length > 0) {
+        meta.paper = this.pendingPaper;
+      }
+      this.pendingPaper = '';
       this.store?.insertNote(meta);
       const spec: NewNoteSpec = new NewNoteSpec();
       spec.kind = kind;
@@ -1137,9 +1145,8 @@ export class AppController implements AppActions {
         const sink: EngineSink | undefined = this.engines.get(n.id);
         r = this.exporter.exportMapPng(title, sink === undefined ? 0 : sink.handleId());
       } else {
-        // 手写页（Pen Kit）截 'motu-ink-pane'；富文本等其他页截 'motu-engine-pane'（ohos-shell 的 RichNoteView 用 'motu-rich-pane'）
-        const paneId: string = this.model.penKitInkOpened() ? 'motu-ink-pane' :
-          (n.kind === NoteKind.Rich ? 'motu-rich-pane' : 'motu-engine-pane');
+        // 手写页（Pen Kit）截 'motu-ink-pane'；引擎视图截 'motu-engine-pane'（富文本已砍，不再有 rich 分支）
+        const paneId: string = this.model.penKitInkOpened() ? 'motu-ink-pane' : 'motu-engine-pane';
         r = await this.exporter.exportSnapshotPng(title, paneId);
       }
       if (r.path.length > 0 && choice === 'PDF') {
@@ -1220,16 +1227,22 @@ export class AppController implements AppActions {
   }
 
   /** 笔记模板：走现有新建流程建手写笔记（标题取模板名）；模板内容以后作为纸张底图接入（富文本已取消） */
-  useNoteTemplate(templateId: string, name: string): void {
+  /** 模板中心“手写纸张 → 使用”：走现有标题对话框建手写笔记，纸张 id 在 createNote 里写进 NoteMeta.paper */
+  newInkWithPaper(paperId: string): void {
     this.model.newKind = NoteKind.Ink;
-    this.model.newTitle = name;
+    this.model.newTitle = '';
     this.model.newDocName = '';
     this.model.newTemplateId = '';
     this.pendingPdfUri = '';
-    Log.i(`模板中心：用笔记模板 ${templateId}`);
+    this.pendingPaper = paperId;
     this.uiContext.animateTo({ duration: Motion.baseMs, curve: Motion.base() }, () => {
       this.model.newFlow = NewFlowStage.Title;
     });
+  }
+
+  setNotePaper(noteId: string, paperId: string): void {
+    this.store?.setNotePaper(noteId, paperId);
+    this.reloadNotes();
   }
 
   // ---------------- 其他 ----------------

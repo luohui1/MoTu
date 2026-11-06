@@ -52,6 +52,11 @@ export class NoteMeta {
   summary: string = '';
   /** 0 = 未删除；否则为移进回收站的时间 */
   deletedAt: number = 0;
+  /**
+   * 手写笔记的纸张 id（素材/纸张/ 文件名去掉 -light.svg，如 'ruled-8mm'；空 = 用全局 paperId / 空白）。
+   * 模板中心“手写纸张 → 使用”写入；手写页读它优先于全局纸张（pen-strokes A2，与 C 组 2026-11-06 约定）
+   */
+  paper: string = '';
 }
 
 /** 笔记本（有封面色；默认一本"我的笔记"不可删） */
