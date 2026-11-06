@@ -29,13 +29,25 @@ export function coverArt(color: string): Resource {
   }
 }
 
-/** 空状态插画是否已入库（E3 生成并同步后置 true；false 时 EmptyState 退回 SymbolGlyph） */
-export const EMPTY_ART_READY: boolean = false;
-
-/** 空状态插画：kind = notes | folder | trash | starred | search */
+/** 空状态插画（素材/图片/空状态，480×480 透明底 WebP）：kind = notes | folder | trash | starred | search */
 export function emptyArt(kind: string): Resource | undefined {
-  if (!EMPTY_ART_READY) {
-    return undefined;
+  switch (kind) {
+    case 'notes':
+      return $r('app.media.il_empty_notes');
+    case 'folder':
+      return $r('app.media.il_empty_folder');
+    case 'trash':
+      return $r('app.media.il_empty_trash');
+    case 'starred':
+      return $r('app.media.il_empty_starred');
+    case 'search':
+      return $r('app.media.il_empty_search');
+    default:
+      return undefined;
   }
-  return undefined;
+}
+
+/** 启动页插画（素材/图片/启动页，512×512 透明底 PNG）；启动窗口在 module.json5 里用 $media:il_launch 直接引用 */
+export function launchArt(): Resource {
+  return $r('app.media.il_launch');
 }
