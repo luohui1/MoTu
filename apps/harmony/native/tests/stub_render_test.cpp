@@ -5,6 +5,7 @@
 //      /Fe:apps\harmony\native\tests\out\stub_render_test.exe
 // 运行：stub_render_test.exe <素材目录> <输出目录>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -1026,6 +1027,53 @@ cd"}]})");
         motu_engine_render_rgba(e, W, H, scale, frame.data(), frame.size());
         writePng(outDir + "/frame_template_dark.png", frame, W, H);
         std::printf("  模板数：%zu 字节的列表\n", tl.size());
+        // 文档/06 D5：每个导图模板都能转成卡片 + 层级线（一棵树：线 = 卡片 - 1），整理后卡片互不重叠
+        motu::Json tj;
+        int okCount = 0, total = 0;
+        std::string bad;
+        if (motu::parseJson(tl, tj)) {
+            for (const auto &tpl : tj.arr) {
+                const std::string id = tpl.str("id");
+                ++total;
+                MotuEngine *et = motu_engine_new(assets.c_str());
+                bool good = motu_engine_new_map_from_template(et, id.c_str(), "") == 0;
+                const double cards = stateNum(et, "card_count");
+                const double links = stateNum(et, "link_count");
+                good = good && cards >= 2 && links == cards - 1;
+                // 重叠：两张卡片矩形相交面积超过小的一张的 10%
+                std::vector<std::array<float, 4>> rs;
+                motu::Json st;
+                if (good && motu::parseJson(state(et), st)) {
+                    if (const motu::Json *nodes = st.get("nodes")) {
+                        for (const auto &nj : nodes->arr) {
+                            const motu::Json *r = nj.get("rect");
+                            if (r != nullptr && r->arr.size() >= 4) {
+                                rs.push_back({static_cast<float>(r->arr[0].n), static_cast<float>(r->arr[1].n),
+                                              static_cast<float>(r->arr[2].n), static_cast<float>(r->arr[3].n)});
+                            }
+                        }
+                    }
+                }
+                for (size_t a = 0; good && a < rs.size(); ++a) {
+                    for (size_t b = a + 1; good && b < rs.size(); ++b) {
+                        const float ix = std::max(0.0f, std::min(rs[a][0] + rs[a][2], rs[b][0] + rs[b][2]) - std::max(rs[a][0], rs[b][0]));
+                        const float iy = std::max(0.0f, std::min(rs[a][1] + rs[a][3], rs[b][1] + rs[b][3]) - std::max(rs[a][1], rs[b][1]));
+                        const float small = std::min(rs[a][2] * rs[a][3], rs[b][2] * rs[b][3]);
+                        if (small > 0 && ix * iy > small * 0.1f) {
+                            good = false;
+                        }
+                    }
+                }
+                if (good) {
+                    ++okCount;
+                } else {
+                    bad += " " + id + "(" + std::to_string(static_cast<int>(cards)) + "/" + std::to_string(static_cast<int>(links)) + ")";
+                }
+                motu_engine_free(et);
+            }
+        }
+        std::printf("  导图模板 %d / %d 转换正常%s%s\n", okCount, total, bad.empty() ? "" : "；有问题：", bad.c_str());
+        expect(total >= 30 && okCount == total, "全部导图模板 → 卡片 + 层级线，整理后不重叠");
     }
     {
         const char *papers[] = {"tianzige-light", "mizige-light", "english-4line-light", "staff-light", "cornell-light",
