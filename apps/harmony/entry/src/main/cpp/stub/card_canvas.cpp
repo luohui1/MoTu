@@ -1871,6 +1871,59 @@ std::string CardCanvas::command(const Json &j, const CView &v, bool &changed)
     auto centerY = [&]() { return (v.viewH / 2 - v.panY) / v.zoom; };
     auto okNode = [](const std::string &id) { return "{\"ok\":true,\"node\":" + quote(id) + "}"; };
 
+    if (cmd == "debug_fill") {
+        // 性能基线（文档/06 D6）：清空后铺 cards 张卡片（40 列网格）+ links 条线
+        // （前 cards−1 条是层级线、每张挂 3 个下游成一棵树，其余为固定种子的随机关系线），只排一次版
+        touch();
+        const int n = std::max(1, std::min(5000, static_cast<int>(j.num("cards", 1000))));
+        const int m = std::max(0, std::min(10000, static_cast<int>(j.num("links", 1500))));
+        static const char *kCols[] = {"sky", "rose", "amber", "lemon", "mint", "teal", "violet", "pink"};
+        d->cards.clear();
+        d->links.clear();
+        d->frames.clear();
+        for (int i = 0; i < n; ++i) {
+            Card c;
+            c.id = newId("c");
+            c.title = "卡片 " + std::to_string(i + 1);
+            c.color = kCols[i % 8];
+            c.x = static_cast<float>(i % 40) * 240.0f;
+            c.y = static_cast<float>(i / 40) * 120.0f;
+            d->cards.push_back(c);
+        }
+        int made = 0;
+        for (int i = 1; i < n && made < m; ++i, ++made) {
+            Link l;
+            l.id = newId("l");
+            l.from = d->cards[static_cast<size_t>((i - 1) / 3)].id;
+            l.to = d->cards[static_cast<size_t>(i)].id;
+            d->links.push_back(l);
+        }
+        unsigned seed = 12345u;
+        while (made < m && n > 1) {
+            seed = seed * 1103515245u + 12345u;
+            const int a = static_cast<int>((seed >> 8) % static_cast<unsigned>(n));
+            seed = seed * 1103515245u + 12345u;
+            const int b = static_cast<int>((seed >> 8) % static_cast<unsigned>(n));
+            if (a == b) {
+                continue;
+            }
+            Link l;
+            l.id = newId("l");
+            l.from = d->cards[static_cast<size_t>(a)].id;
+            l.to = d->cards[static_cast<size_t>(b)].id;
+            l.kind = "rel";
+            l.arrow = "to";
+            d->links.push_back(l);
+            ++made;
+        }
+        selCards.clear();
+        selLink.clear();
+        selFrame.clear();
+        ++selRev;
+        relayout();
+        changed = true;
+        return "{\"ok\":true}";
+    }
     if (cmd == "add_card") {
         touch();
         float cx = centerX() - kMinW / 2, cy = centerY() - kMinH / 2;

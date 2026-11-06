@@ -170,6 +170,12 @@ class PaperCmd {
   id: string = 'blank';
 }
 
+class DebugFillCmd {
+  cmd: string = 'debug_fill';
+  cards: number = 1000;
+  links: number = 1500;
+}
+
 class FitCmd {
   cmd: string = 'fit';
   width: number = 0;
@@ -469,6 +475,14 @@ export class EngineCommands {
   /** 提议命令：缩略图开关 */
   static setMinimap(on: boolean): string {
     return JSON.stringify(new SwitchCmd('set_minimap', on));
+  }
+
+  /** 调试：性能基线（文档/06 D6）清空后铺 cards 张卡片 + links 条线 */
+  static debugFill(cards: number, links: number): string {
+    const c: DebugFillCmd = new DebugFillCmd();
+    c.cards = cards;
+    c.links = links;
+    return JSON.stringify(c);
   }
 
   /** 大纲（文档/06 D4）：按层级线排成的树 {"ok","roots":[{id,title,children}]} */

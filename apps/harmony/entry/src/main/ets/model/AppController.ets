@@ -25,6 +25,9 @@ import { Motion } from '../design/Tokens';
 import { Log } from '../common/Log';
 import { StoreKeys, WantKeys } from '../common/WantKeys';
 
+/** 性能基线自测笔记的标题（tools/perf-baseline.ps1） */
+const PERF_NOTE_TITLE: string = '性能基线';
+
 /** 新建笔记的初始化说明：EngineView 打开引擎后按它生成内容 */
 class NewNoteSpec {
   kind: NoteKind = NoteKind.Map;
@@ -118,6 +121,10 @@ export class AppController implements AppActions {
           this.showToast(`模板创建失败：${nativeEngine.lastError(handle)}`);
           nativeEngine.newMapNote(handle, spec.title);
         }
+      } else if (spec.kind === NoteKind.Map && spec.title === PERF_NOTE_TITLE) {
+        // 调试：性能基线笔记（文档/06 D6）建好就铺 1000 张卡片 + 1500 条线
+        nativeEngine.newMapNote(handle, spec.title);
+        nativeEngine.applyCommand(handle, EngineCommands.debugFill(1000, 1500));
       } else if (spec.kind === NoteKind.Map || spec.kind === NoteKind.StudySet) {
         nativeEngine.newMapNote(handle, spec.title);
       } else {
@@ -886,6 +893,17 @@ export class AppController implements AppActions {
       }
     }
     this.createNote(NoteKind.Map, '导图自测', '', '');
+  }
+
+  /** 调试：打开（没有就新建）「性能基线」导图（1000 卡片 + 1500 线；aa start ... --ps motu.debugPage perf-test） */
+  openDebugPerf(): void {
+    for (const n of this.model.notes) {
+      if (n.kind === NoteKind.Map && n.title === PERF_NOTE_TITLE) {
+        this.openNote(n.id);
+        return;
+      }
+    }
+    this.createNote(NoteKind.Map, PERF_NOTE_TITLE, '', '');
   }
 
   /** 调试：打开（没有就新建）标题为「富文本自测」的富文本笔记（aa start ... --ps motu.debugPage rich-test） */

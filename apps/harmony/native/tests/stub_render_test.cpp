@@ -6,6 +6,7 @@
 // 运行：stub_render_test.exe <素材目录> <输出目录>
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -1074,6 +1075,24 @@ cd"}]})");
         }
         std::printf("  导图模板 %d / %d 转换正常%s%s\n", okCount, total, bad.empty() ? "" : "；有问题：", bad.c_str());
         expect(total >= 30 && okCount == total, "全部导图模板 → 卡片 + 层级线，整理后不重叠");
+        // 文档/06 D6：性能基线笔记（1000 卡片 + 1500 线），PC 上整帧渲染耗时作参考（真机帧率见 screenshots/perf-baseline.txt）
+        {
+            MotuEngine *ef = motu_engine_new(assets.c_str());
+            motu_engine_new_map_note(ef, "性能基线");
+            apply(ef, R"({"cmd":"debug_fill","cards":1000,"links":1500})");
+            expect(stateNum(ef, "card_count") == 1000 && stateNum(ef, "link_count") == 1500,
+                   "debug_fill：1000 张卡片 + 1500 条线");
+            apply(ef, R"({"cmd":"fit"})");
+            motu_engine_render_rgba(ef, W, H, scale, frame.data(), frame.size());
+            const auto t0 = std::chrono::steady_clock::now();
+            for (int k = 0; k < 5; ++k) {
+                motu_engine_render_rgba(ef, W, H, scale, frame.data(), frame.size());
+            }
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 5;
+            std::printf("  1000 卡片 + 1500 线：PC 整帧渲染 %.1f ms（%u×%u，Windows 近似排版）\n", ms, W, H);
+            writePng(outDir + "/frame_perf_1000.png", frame, W, H);
+            motu_engine_free(ef);
+        }
     }
     {
         const char *papers[] = {"tianzige-light", "mizige-light", "english-4line-light", "staff-light", "cornell-light",

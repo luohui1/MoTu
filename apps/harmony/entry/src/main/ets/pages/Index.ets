@@ -107,6 +107,9 @@ struct Index {
     } else if (this.pendingPage === 'rich-test') {
       this.pendingPage = '';
       this.controller.openDebugRich();
+    } else if (this.pendingPage === 'perf-test') {
+      this.pendingPage = '';
+      this.controller.openDebugPerf();
     }
     if (this.pendingPdf.length > 0) {
       const uri: string = this.pendingPdf;
