@@ -887,10 +887,10 @@ std::string onPointer(MotuEngine *e, const Json &j)
                 e->drag = MotuEngine::Drag::Lasso;
             }
         } else if (isMap && penLike && e->tool == "pen" &&
-                   (e->canvas.hitAddChild(cx, cy, e->zoom) || e->canvas.hitMoveHandle(cx, cy, e->zoom) ||
-                    e->canvas.hitResize(cx, cy, e->zoom)) &&
+                   (e->canvas.hitAddChild(cx, cy, e->zoom) || !e->canvas.hitCollapse(cx, cy, e->zoom).empty() ||
+                    e->canvas.hitMoveHandle(cx, cy, e->zoom) || e->canvas.hitResize(cx, cy, e->zoom)) &&
                    e->canvas.down(cx, cy, device, e->tool, tMs, e->zoom)) {
-            // 笔落在“＋”上加下一级、移动把手上移动卡片、四角把手上改大小，不写字（连接点已不能拖）
+            // 笔落在“＋”上加下一级、⊖ 上折叠 / 展开、移动把手上移动卡片、四角把手上改大小，不写字（连接点已不能拖）
             e->drag = MotuEngine::Drag::Canvas;
         } else if (penLike && e->tool == "pen") {
             inkBegin(e);

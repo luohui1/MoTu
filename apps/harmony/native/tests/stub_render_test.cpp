@@ -1093,6 +1093,31 @@ cd"}]})");
             writePng(outDir + "/frame_perf_1000.png", frame, W, H);
             motu_engine_free(ef);
         }
+        // 07 文档 M3：点卡片左侧 ⊖ 折叠 / 再点展开（原来只画了钮，点了没反应）
+        {
+            MotuEngine *ec = motu_engine_new(assets.c_str());
+            motu_engine_new_map_note(ec, "折叠根");
+            apply(ec, R"({"cmd":"add_child","parent":"$root","title":"子一"})");
+            apply(ec, R"({"cmd":"add_child","parent":"$root","title":"子二"})");
+            apply(ec, R"({"cmd":"select","node":"$root"})");
+            motu_engine_render_rgba(ec, W, H, scale, frame.data(), frame.size());
+            const NodeInfo root = nodeByTitle(ec, "折叠根");
+            motu::Json st0;
+            const bool portsOk = motu::parseJson(state(ec), st0) && st0.get("ports") != nullptr;
+            const motu::Json *vp = st0.get("viewport");
+            const double z = vp != nullptr ? vp->num("zoom", 1) : 1;
+            const float bx = root.x - 11 * static_cast<float>(z), by = root.y + root.h / 2;
+            pointer(ec, "down", "finger", bx, by);
+            pointer(ec, "up", "finger", bx, by);
+            const bool folded = nodeByTitle(ec, "折叠根").collapsed && !nodeByTitle(ec, "子一").found;
+            pointer(ec, "down", "finger", bx, by);
+            pointer(ec, "up", "finger", bx, by);
+            const bool unfolded = !nodeByTitle(ec, "折叠根").collapsed && nodeByTitle(ec, "子一").found;
+            std::printf("  折叠钮：根 %s，缩放 %.2f，点 (%.0f, %.0f)，折叠 %d 展开 %d\n", root.found ? "找到" : "没找到", z, bx, by,
+                        folded ? 1 : 0, unfolded ? 1 : 0);
+            expect(root.found && portsOk && folded && unfolded, "点 ⊖ 折叠、再点展开；ports JSON 正常");
+            motu_engine_free(ec);
+        }
         // 文档/06 C3：导图整图导出 PNG（离屏，屏幕视口不变）
         {
             MotuEngine *ex = motu_engine_new(assets.c_str());

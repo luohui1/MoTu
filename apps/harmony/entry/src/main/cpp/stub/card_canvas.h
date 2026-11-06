@@ -174,6 +174,10 @@ public:
     /** 加下一级的“＋”钮：只选中一张卡片时在它右侧（视图半径 11 vp），点一下 = 工具栏“下游” */
     bool addChildBtn(float zoom, float &bx, float &by) const;
     bool hitAddChild(float cx, float cy, float zoom) const;
+    /** 卡片左侧折叠钮 ⊖ 的圆心（内容坐标；与渲染同一位置：左边缘外 11、垂直居中）；没有下游的卡片没有 */
+    bool collapseBtn(const std::string &id, float &bx, float &by) const;
+    /** (cx, cy) 点中哪张卡片的折叠钮（命中半径 18 视图 vp，即 36 vp 宽；离得最近的那个），没有为空 */
+    std::string hitCollapse(float cx, float cy, float zoom) const;
     /** 选中卡片的四角把手（视图半径 14 vp）：拖动改宽度和高度 */
     bool hitResize(float cx, float cy, float zoom) const;
     bool bounds(float &x0, float &y0, float &x1, float &y1) const;
@@ -241,7 +245,7 @@ public:
 
 private:
     enum class Drag { None, CardPress, CardMove, CardResize, LinkPress, LinkFromPort, FramePress, FrameMove, FrameResize, Box, TextSel,
-                      AddPress };
+                      AddPress, CollapsePress };
     Drag drag_ = Drag::None;
     std::string dragId_;
     /** 在卡片 p 右侧新建一张下一级并连上层级线（排在已有下一级下面），返回新卡片 id；不存撤销点、不改选中 */

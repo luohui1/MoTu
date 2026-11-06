@@ -976,6 +976,37 @@ bool CardCanvas::addChildBtn(float zoom, float &bx, float &by) const
     return true;
 }
 
+bool CardCanvas::collapseBtn(const std::string &id, float &bx, float &by) const
+{
+    auto it = rects.find(id);
+    if (it == rects.end() || treeChildren(id).empty()) {
+        return false;
+    }
+    bx = it->second.x - 11;
+    by = it->second.y + it->second.h / 2;
+    return true;
+}
+
+std::string CardCanvas::hitCollapse(float cx, float cy, float zoom) const
+{
+    // 07 文档 M3：命中区 ≥ 32 px。视图上 18 vp 半径；缩得很小时不超过 22（内容坐标），免得盖住卡片本身
+    const float rad = std::min(18 / std::max(zoom, 0.01f), 22.0f);
+    std::string best;
+    float bd = rad;
+    for (const auto &kv : rects) {
+        float bx = 0, by = 0;
+        if (!collapseBtn(kv.first, bx, by)) {
+            continue;
+        }
+        const float dd = std::hypot(cx - bx, cy - by);
+        if (dd <= bd) {
+            bd = dd;
+            best = kv.first;
+        }
+    }
+    return best;
+}
+
 bool CardCanvas::hitAddChild(float cx, float cy, float zoom) const
 {
     float bx = 0, by = 0;
@@ -1347,6 +1378,15 @@ bool CardCanvas::down(float cx, float cy, const std::string &device, const std::
         dragId_ = primary();
         return true;
     }
+    // 卡片左侧折叠钮 ⊖：松手时还在钮上才折叠 / 展开（07 文档 M3：原来只画了钮，点了没反应）
+    {
+        const std::string cid = hitCollapse(cx, cy, zoom);
+        if (!cid.empty()) {
+            drag_ = Drag::CollapsePress;
+            dragId_ = cid;
+            return true;
+        }
+    }
     // 移动把手：按下即开始移动（不用先过 6 vp 阈值）
     if (hitMoveHandle(cx, cy, zoom)) {
         touch();
@@ -1614,6 +1654,19 @@ bool CardCanvas::up(float cx, float cy, bool cancel, double tMs)
     guideY_.clear();
     bool changed = false;
     switch (drag) {
+        case Drag::CollapsePress: {
+            float bx = 0, by = 0;
+            Card *cc = card(dragId_);
+            if (cancel || cc == nullptr || !collapseBtn(dragId_, bx, by) ||
+                std::hypot(cx - bx, cy - by) > std::min(18 / std::max(zoom_, 0.01f), 22.0f) * 1.5f) {
+                break;
+            }
+            touch();
+            cc->collapsed = !cc->collapsed;
+            relayout();
+            changed = true;
+            break;
+        }
         case Drag::AddPress: {
             // 卡片右侧“＋”：与工具栏“下游”、Tab 同一做法；新卡片选中并请外壳打开手写面板写标题（同双击空白建卡）
             float bx = 0, by = 0;
@@ -3236,11 +3289,26 @@ std::string CardCanvas::stateJson(const CView &v) const
             fp = false;
         }
     }
+    // 各卡片左侧的折叠钮 ⊖（只列视口内的）：笔点在上面折叠 / 展开，不出墨
+    for (const auto &kv : rects) {
+        float cbx = 0, cby = 0;
+        if (!collapseBtn(kv.first, cbx, cby)) {
+            continue;
+        }
+        const float px = vx(cbx), py = vy(cby);
+        if (px < -40 || py < -40 || px > v.viewW + 40 || py > v.viewH + 40) {
+            continue;
+        }
+        std::snprintf(buf, sizeof(buf), "%s[%.1f,%.1f,%.1f]", fp ? "" : ",", px, py, 18.0f);
+        o += buf;
+        fp = false;
+    }
     // 加下一级的“＋”钮也列进来：外壳 C 层把笔落在这些点上交给引擎（不出墨），手指按上去也转发引擎
     float abx = 0, aby = 0;
     if (addChildBtn(v.zoom, abx, aby)) {
         std::snprintf(buf, sizeof(buf), "%s[%.1f,%.1f,%.1f]", fp ? "" : ",", vx(abx), vy(aby), kAddHit);
         o += buf;
+        fp = false;
     }
     o += "]";
     // 移动把手（外壳 C 层：笔 / 手指按在上面交给引擎移动卡片）
