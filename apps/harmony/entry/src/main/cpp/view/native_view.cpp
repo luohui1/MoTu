@@ -65,7 +65,8 @@ OH_NativeXComponent_Callback g_callback = {cbCreated, cbChanged, cbDestroyed, cb
 
 // 颜色解析与引擎（stub/raster.h rgbaFromHex）一致：#RRGGBB 或 #AARRGGBB（笔参数面板的不透明度）。
 // 只认 #RRGGBB 时，带透明度的笔书写中会退回默认墨色、抬笔后才变成真实颜色。
-void hexToPremul(const std::string &hex, float alpha, float out[4])
+// dark：深色主题时按 motu::inkForTheme 翻亮（与引擎落盘重画同一规则，第二轮 A9），否则写的时候是黑、抬笔才变亮。
+void hexToPremul(const std::string &hex, float alpha, float out[4], bool dark)
 {
     unsigned r = 0x2C, g = 0x2F, b = 0x36, a = 0xFF;
     if (hex.size() == 7 && hex[0] == '#') {
@@ -73,10 +74,12 @@ void hexToPremul(const std::string &hex, float alpha, float out[4])
     } else if (hex.size() == 9 && hex[0] == '#') {
         std::sscanf(hex.c_str() + 1, "%02x%02x%02x%02x", &a, &r, &g, &b);
     }
+    float rf = r / 255.0f, gf = g / 255.0f, bf = b / 255.0f;
+    motu::inkForTheme(rf, gf, bf, dark);
     alpha *= a / 255.0f;
-    out[0] = r / 255.0f * alpha;
-    out[1] = g / 255.0f * alpha;
-    out[2] = b / 255.0f * alpha;
+    out[0] = rf * alpha;
+    out[1] = gf * alpha;
+    out[2] = bf * alpha;
     out[3] = alpha;
 }
 
@@ -407,6 +410,7 @@ void NativeView::readStateLocked()
     hasHandle_ = hasHandle;
     handleX_ = hx;
     handleY_ = hy;
+    darkInk_ = st.boolean("dark", false);
     std::copy(mini, mini + 4, miniRect_);
 }
 
@@ -890,7 +894,12 @@ void NativeView::onTouch(OH_NativeXComponent *component, void *window)
                 mode_ = Mode::Ink;
                 live_ = InkStroke();
                 const bool hl = tool_.brush == "highlighter";
-                hexToPremul(tool_.colorHex, motu::brushAlpha(tool_.brush), live_.color);
+                bool dark = false;
+                {
+                    std::lock_guard<std::mutex> lk(vpMu_);
+                    dark = darkInk_;
+                }
+                hexToPremul(tool_.colorHex, motu::brushAlpha(tool_.brush), live_.color, dark);
                 walker_ = motu::BrushWalker(tool_.brush, tool_.width);
                 // 半透明的笔：同一笔内像素只叠一次（引擎落盘时整笔一次合成，书写中也要一样，否则关节处更深）
                 live_.translucent = hl || live_.color[3] < 0.999f;

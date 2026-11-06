@@ -1986,6 +1986,7 @@ char *motu_engine_get_state_json(MotuEngine *e)
                     ",\"selection\":" + (sel.empty() ? "null" : jsonQuote(sel)) +
                     ",\"sel_rev\":" + std::to_string(e->canvas.selRev) + ",\"root\":" + jsonQuote(first) +
                     ",\"tool\":" + jsonQuote(e->tool) + ",\"theme\":" + jsonQuote(e->theme.id) +
+                    ",\"dark\":" + (e->theme.dark ? "true" : "false") +
                     ",\"writing\":" + (e->drag == MotuEngine::Drag::Ink ? "true" : "false") + ",\"viewport\":{\"pan_x\":" +
                     std::to_string(e->panX) + ",\"pan_y\":" + std::to_string(e->panY) + ",\"zoom\":" + std::to_string(e->zoom) +
                     "},\"stroke_count\":" + std::to_string(e->m.strokes.size()) +
