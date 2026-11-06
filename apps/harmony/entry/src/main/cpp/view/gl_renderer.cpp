@@ -412,6 +412,20 @@ void GlRenderer::addPendingStroke(InkStroke &&s)
     cv_.notify_all();
 }
 
+void GlRenderer::setBackdrop(std::vector<uint8_t> &&pixels, int w, int h, const Viewport &vp)
+{
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        bdIn_.swap(pixels);
+        bdInW_ = w;
+        bdInH_ = h;
+        bdInVp_ = vp;
+        bdNew_ = true;
+        dirty_ = true;
+    }
+    cv_.notify_all();
+}
+
 void GlRenderer::setClearColor(float r, float g, float b)
 {
     std::lock_guard<std::mutex> lk(mu_);
@@ -505,7 +519,9 @@ bool GlRenderer::initGl(OHNativeWindow *window)
     glBufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STATIC_DRAW);
     glGenBuffers(1, &inkVbo_);
     glGenTextures(2, tex_);
-    for (unsigned t : tex_) {
+    glGenTextures(1, &bdTex_);
+    const unsigned all[3] = {tex_[0], tex_[1], bdTex_};
+    for (unsigned t : all) {
         glBindTexture(GL_TEXTURE_2D, t);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -528,6 +544,9 @@ void GlRenderer::destroyGl()
     }
     EGLDisplay display = static_cast<EGLDisplay>(display_);
     glDeleteTextures(2, tex_);
+    glDeleteTextures(1, &bdTex_);
+    bdTex_ = 0;
+    hasBd_ = false;
     glDeleteBuffers(1, &quadVbo_);
     glDeleteBuffers(1, &inkVbo_);
     glDeleteVertexArrays(1, &vao_);
@@ -624,8 +643,20 @@ void GlRenderer::drawFrame()
     std::deque<InkStroke> pending;
     int64_t inputNs = 0;
     float clr[3];
+    std::vector<uint8_t> bdPx;
+    int bdW = 0, bdH = 0;
+    Viewport bdVp;
+    bool bdNew = false;
     {
         std::lock_guard<std::mutex> lk(mu_);
+        if (bdNew_) {
+            bdPx.swap(bdIn_);
+            bdW = bdInW_;
+            bdH = bdInH_;
+            bdVp = bdInVp_;
+            bdNew = true;
+            bdNew_ = false;
+        }
         dirty_ = more || contentNew_;  // 分批上传没完成：下一 vsync 继续
         w = width_;
         h = height_;
@@ -653,16 +684,27 @@ void GlRenderer::drawFrame()
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);  // 预乘
     glBindVertexArray(vao_);
 
-    // 1. 内容层：纹理像素 p 来自 cvp，显示到 view：p' = k * p + off
-    if (hasContent && texW_ > 0) {
-        const float k = view.a() / cvp.a();
-        const float offX = view.bx() - k * cvp.bx();
-        const float offY = view.by() - k * cvp.by();
+    // 底图：新的一张整张上传（半分辨率，几 MB 以内）
+    if (bdNew && bdW > 0 && bdH > 0 && bdPx.size() >= static_cast<size_t>(bdW) * bdH * 4) {
+        glBindTexture(GL_TEXTURE_2D, bdTex_);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, bdW, bdH, 0, GL_RGBA, GL_UNSIGNED_BYTE, bdPx.data());
+        bdW_ = bdW;
+        bdH_ = bdH;
+        bdVp_ = bdVp;
+        hasBd_ = true;
+    }
+
+    // 纹理像素 p 来自 tvp，显示到 view：p' = k * p + off（内容层、底图同一变换）
+    auto drawTex = [&](unsigned tex, int tw, int th, const Viewport &tvp) {
+        const float k = view.a() / tvp.a();
+        const float offX = view.bx() - k * tvp.bx();
+        const float offY = view.by() - k * tvp.by();
         glUseProgram(texProg_);
-        glUniform4f(glGetUniformLocation(texProg_, "uRect"), offX, offY, texW_ * k, texH_ * k);
+        glUniform4f(glGetUniformLocation(texProg_, "uRect"), offX, offY, tw * k, th * k);
         glUniform2f(glGetUniformLocation(texProg_, "uViewport"), static_cast<float>(w), static_cast<float>(h));
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, tex_[front_]);
+        glBindTexture(GL_TEXTURE_2D, tex);
         glUniform1i(glGetUniformLocation(texProg_, "uTex"), 0);
         glBindBuffer(GL_ARRAY_BUFFER, quadVbo_);
         glEnableVertexAttribArray(0);
@@ -670,6 +712,14 @@ void GlRenderer::drawFrame()
         glDisable(GL_BLEND);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         glEnable(GL_BLEND);
+    };
+    // 0. 底图（07 M1）：缩小 / 平移到内容纹理外的地方先有个低清画面，不露空白
+    if (hasBd_ && hasContent && bdW_ > 0) {
+        drawTex(bdTex_, bdW_, bdH_, bdVp_);
+    }
+    // 1. 内容层
+    if (hasContent && texW_ > 0) {
+        drawTex(tex_[front_], texW_, texH_, cvp);
     }
 
     // 2/3. 待提交笔迹 + 当前笔迹

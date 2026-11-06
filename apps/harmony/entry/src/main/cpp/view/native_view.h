@@ -221,6 +221,11 @@ private:
     static constexpr size_t kPredictHistory = 12;
     std::vector<PredictPoint> predictHist_;  // 当前一笔最近的原始报点
     Viewport prevVp_;
+    // —— 低清底图（07 M1）：视口变了 / 内容变了一阵子后，工作线程空闲时画一张覆盖 3 倍视口的半分辨率画面给 GPU 垫底 ——
+    bool backdropStale_ = true;
+    int64_t lastBackdropNs_ = 0;
+    std::vector<uint8_t> backdrop_;
+    void renderBackdropLocked();  // 持 engine_->mu
 };
 
 }  // namespace motu

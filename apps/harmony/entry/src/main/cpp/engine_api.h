@@ -42,6 +42,14 @@ int32_t motu_engine_render_rgba(MotuEngine *e, uint32_t width, uint32_t height, 
  */
 int32_t motu_engine_export_png(MotuEngine *e, const char *path_utf8, float scale, float padding);
 
+/**
+ * 低清底图（07 打磨清单 M1）：以当前视口中心为中心、覆盖 cover 倍视口宽高的离屏画面，width × height 像素（scale 为它的 vp → px），
+ * 不画选中框 / 把手 / 缩略图；屏幕上的视口不变。实际用的 zoom / pan（逻辑像素）写回 out_zoom / out_pan_x / out_pan_y。
+ * 缩小 / 平移时 GPU 把它垫在清晰内容层下面，视口外不露空白。只有导图有（其他返回 -5）；还没画过第一帧返回 -4。
+ */
+int32_t motu_engine_render_backdrop(MotuEngine *e, uint32_t width, uint32_t height, float scale, float cover,
+                                    uint8_t *out_buf, size_t out_len, float *out_zoom, float *out_pan_x, float *out_pan_y);
+
 /** 命中测试（逻辑像素）：命中返回节点 id，否则 NULL */
 char *motu_engine_hit_test(MotuEngine *e, float x, float y);
 /** 状态快照 JSON：节点列表、选中、视口、can_undo / can_redo */

@@ -2187,6 +2187,60 @@ int32_t motu_engine_render_rgba(MotuEngine *e, uint32_t width, uint32_t height, 
     return 0;
 }
 
+int32_t motu_engine_render_backdrop(MotuEngine *e, uint32_t width, uint32_t height, float scale, float cover,
+                                    uint8_t *out_buf, size_t out_len, float *out_zoom, float *out_pan_x, float *out_pan_y)
+{
+    if (e == nullptr || out_buf == nullptr || out_len < static_cast<size_t>(width) * height * 4 || scale <= 0 ||
+        cover < 1) {
+        return -3;
+    }
+    if (!isMapKind(e)) {
+        return -5;
+    }
+    if (!e->viewInit || e->viewW <= 0 || e->viewH <= 0) {
+        return -4;
+    }
+    // 视口中心（内容坐标）不变，zoom 缩小 cover 倍：同样的逻辑尺寸看到 cover 倍宽高的内容
+    const float oz = e->zoom, opx = e->panX, opy = e->panY, ovw = e->viewW, ovh = e->viewH;
+    const bool omini = e->minimap;
+    const std::vector<std::string> oSelCards = e->canvas.selCards;
+    const std::string oSelLink = e->canvas.selLink, oSelFrame = e->canvas.selFrame;
+    const float cx = (ovw / 2 - opx) / oz, cy = (ovh / 2 - opy) / oz;
+    const float lw = width / scale, lh = height / scale;
+    const float zb = oz / cover;
+    e->zoom = zb;
+    e->panX = lw / 2 - cx * zb;
+    e->panY = lh / 2 - cy * zb;
+    e->viewW = lw;
+    e->viewH = lh;
+    e->minimap = false;
+    e->canvas.selCards.clear();
+    e->canvas.selLink.clear();
+    e->canvas.selFrame.clear();
+    e->canvas.relayout();
+    renderScene(e, out_buf, width, height, scale, motu::CardCanvas::Layer::All);
+    if (out_zoom != nullptr) {
+        *out_zoom = e->zoom;
+    }
+    if (out_pan_x != nullptr) {
+        *out_pan_x = e->panX;
+    }
+    if (out_pan_y != nullptr) {
+        *out_pan_y = e->panY;
+    }
+    e->zoom = oz;
+    e->panX = opx;
+    e->panY = opy;
+    e->viewW = ovw;
+    e->viewH = ovh;
+    e->minimap = omini;
+    e->canvas.selCards = oSelCards;
+    e->canvas.selLink = oSelLink;
+    e->canvas.selFrame = oSelFrame;
+    e->layer.valid = false;
+    return 0;
+}
+
 int32_t motu_engine_export_png(MotuEngine *e, const char *path, float scale, float padding)
 {
     if (e == nullptr || path == nullptr || path[0] == '\0' || scale <= 0 || padding < 0) {

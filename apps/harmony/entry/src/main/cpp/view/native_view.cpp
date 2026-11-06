@@ -313,6 +313,15 @@ void NativeView::workerLoop()
             if (render) {
                 renderContentLocked(seq);
             }
+            // 低清底图：排队的活都做完了才画（不耽误手势后的清晰重画）
+            bool idle = false;
+            {
+                std::lock_guard<std::mutex> lk(jobMu_);
+                idle = jobs_.empty();
+            }
+            if (idle && backdropStale_ && gpu_) {
+                renderBackdropLocked();
+            }
         }
         {
             std::lock_guard<std::mutex> lk(jobMu_);
@@ -517,6 +526,10 @@ void NativeView::renderContentLocked(uint64_t seq)
         }
     }
     const size_t rectCount = rects.size();
+    // 视口变了，或内容变了且底图已超过 3 秒没更新：空闲时重画底图
+    if (!sameVp || (dirtyArea > 0 && nowNs() - lastBackdropNs_ > 3000000000LL)) {
+        backdropStale_ = true;
+    }
     const int64_t t3 = nowNs();
     // 三块缓冲轮换，不再每次分配 / 拷两份整帧：
     //   prevFrame_ ← 本帧（下次比较用），frame_ ← 上一帧的旧内存（下次渲染目标），
@@ -538,6 +551,31 @@ void NativeView::renderContentLocked(uint64_t seq)
          (t1 - t0) / 1e6, (t2 - t1) / 1e6, (t3 - t2) / 1e6, fresh ? "(新)" : "", (t3a - t3) / 1e6, (t3b - t3a) / 1e6,
          (t4 - t3b) / 1e6, sameVp ? "" : "整帧 ", rectCount, dirtyArea);
     refreshPrediction();
+}
+
+void NativeView::renderBackdropLocked()
+{
+    backdropStale_ = false;
+    const uint32_t w = static_cast<uint32_t>(widthPx_ / 2), h = static_cast<uint32_t>(heightPx_ / 2);
+    if (w == 0 || h == 0 || engine_ == nullptr) {
+        return;
+    }
+    backdrop_.resize(static_cast<size_t>(w) * h * 4);
+    float zb = 0, px = 0, py = 0;
+    const int64_t t0 = nowNs();
+    if (motu_engine_render_backdrop(engine_->engine, w, h, scale_ / 2, 3.0f, backdrop_.data(), backdrop_.size(), &zb, &px,
+                                    &py) != 0) {
+        return;
+    }
+    Viewport vp;
+    vp.zoom = zb;
+    vp.panX = px;
+    vp.panY = py;
+    vp.scale = scale_ / 2;
+    lastBackdropNs_ = nowNs();
+    LOGI("[底图] %{public}ux%{public}u 覆盖 3 倍视口，%{public}.1f ms", w, h, (lastBackdropNs_ - t0) / 1e6);
+    // setBackdrop 用 swap 交接：backdrop_ 换回上一张没被取走的缓冲（或空的），下次 resize 复用
+    gl_.setBackdrop(std::move(backdrop_), static_cast<int>(w), static_cast<int>(h), vp);
 }
 
 void NativeView::refreshPrediction()
@@ -707,18 +745,9 @@ std::string NativeView::applySync(const std::string &json)
             pinchScale_ = static_cast<float>(j.num("scale", 1));
             gestureDx_ = cx - pinchCx_;
             gestureDy_ = cy - pinchCy_;
-            // 捏合中途：引擎空闲且距上次提交 ≥ 150ms 就把已捏的部分交给引擎重画，
-            // 缩小时露出的空白、放大后的模糊不用等到松手才补上
-            bool idle = false;
-            {
-                std::lock_guard<std::mutex> lk(jobMu_);
-                idle = jobs_.empty() && !busy_;
-            }
-            if (idle && nowNs() - lastPinchCommitNs_ >= 150000000LL) {
-                commitPinch(false);
-            } else {
-                refreshPrediction();
-            }
+            // 07 M1：捏合中途不交引擎重画（原来每 150ms 交一次，1000 张卡片一次整帧要 150ms+，捏着就卡）；
+            // 全程只做 GPU 变换旧内容纹理，缩小露出的地方由低清底图垫着，松手再按新 zoom 重画一次
+            refreshPrediction();
         } else if ((phase == "end" || phase == "cancel") && pinching_) {
             commitPinch(true);
         }

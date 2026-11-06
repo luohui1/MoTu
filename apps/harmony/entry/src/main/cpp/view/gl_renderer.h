@@ -78,6 +78,11 @@ public:
     void setLiveStroke(const InkStroke &s, int64_t inputNs);
     void clearLiveStroke();
     void addPendingStroke(InkStroke &&s);
+    /**
+     * 低清底图（07 M1）：覆盖约 3 倍视口的离屏画面（预乘 BGRA），先于内容层画；缩小 / 平移到内容纹理外时露出它而不是空白。
+     * 整张一次上传（半分辨率，比内容层小得多）。
+     */
+    void setBackdrop(std::vector<uint8_t> &&pixels, int w, int h, const Viewport &vp);
     /** 背景色（内容层没覆盖到的区域，平移时露出） */
     void setClearColor(float r, float g, float b);
     void requestFrame();
@@ -126,6 +131,11 @@ private:
     int64_t lastInputNs_ = 0;
     std::deque<InkStroke> pending_;
     float clear_[3] = {0.969f, 0.973f, 0.984f};
+    // 底图（持 mu_ 交接）
+    std::vector<uint8_t> bdIn_;
+    int bdInW_ = 0, bdInH_ = 0;
+    Viewport bdInVp_;
+    bool bdNew_ = false;
 
     // —— vsync ——
     void *vsync_ = nullptr;  // OH_NativeVSync*
@@ -137,6 +147,10 @@ private:
     void *display_ = nullptr, *surface_ = nullptr, *context_ = nullptr;
     unsigned texProg_ = 0, inkProg_ = 0, quadVbo_ = 0, inkVbo_ = 0, vao_ = 0;
     unsigned tex_[2] = {0, 0};
+    unsigned bdTex_ = 0;           // 底图纹理（渲染线程）
+    int bdW_ = 0, bdH_ = 0;
+    Viewport bdVp_;
+    bool hasBd_ = false;
     int front_ = 0;
     int texW_ = 0, texH_ = 0;      // 前台纹理尺寸
     int backW_ = 0, backH_ = 0;    // 后备纹理尺寸

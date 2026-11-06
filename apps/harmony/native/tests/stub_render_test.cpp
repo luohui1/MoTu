@@ -1297,6 +1297,50 @@ cd"}]})");
             expect(root.found && portsOk && folded && unfolded, "点 ⊖ 折叠、再点展开；ports JSON 正常");
             motu_engine_free(ec);
         }
+        // 07 文档 M1：低清底图——覆盖 3 倍视口的离屏画面，屏幕视口不变，视口外的卡片在底图里
+        {
+            MotuEngine *eb = motu_engine_new(assets.c_str());
+            motu_engine_new_map_note(eb, "底图根");
+            ::apply(eb, R"({"cmd":"add_child","parent":"$root","title":"远处"})");
+            ::apply(eb, R"({"cmd":"set_card","node":"$selection","fill":"solid","color":"rose"})");
+            ::apply(eb, R"({"cmd":"select","node":null})");
+            motu_engine_render_rgba(eb, W, H, scale, frame.data(), frame.size());
+            // 把画布往左推 1.2 个视口宽：“远处”跑到屏幕左边外面
+            ::apply(eb, std::string(R"({"cmd":"pan_by","dx":)") + std::to_string(-1.2f * W / scale) + R"(,"dy":0})");
+            motu_engine_render_rgba(eb, W, H, scale, frame.data(), frame.size());
+            auto vpOf = [&](float &z, float &px, float &py) {
+                motu::Json st;
+                const motu::Json *v = motu::parseJson(state(eb), st) ? st.get("viewport") : nullptr;
+                z = v != nullptr ? static_cast<float>(v->num("zoom", 1)) : 1;
+                px = v != nullptr ? static_cast<float>(v->num("pan_x", 0)) : 0;
+                py = v != nullptr ? static_cast<float>(v->num("pan_y", 0)) : 0;
+            };
+            float z0 = 0, px0 = 0, py0 = 0;
+            vpOf(z0, px0, py0);
+            const NodeInfo far = nodeByTitle(eb, "远处");
+            const uint32_t bw = W / 2, bh = H / 2;
+            std::vector<uint8_t> bd(static_cast<size_t>(bw) * bh * 4);
+            float zb = 0, pbx = 0, pby = 0;
+            const int32_t br = motu_engine_render_backdrop(eb, bw, bh, scale / 2, 3.0f, bd.data(), bd.size(), &zb, &pbx, &pby);
+            float z1 = 0, px1 = 0, py1 = 0;
+            vpOf(z1, px1, py1);
+            // “远处”中心：视图坐标 → 内容坐标 → 底图像素
+            const float ccx = (far.x + far.w / 2 - px0) / z0, ccy = (far.y + far.h / 2 - py0) / z0;
+            const int bx = static_cast<int>((ccx * zb + pbx) * scale / 2), by = static_cast<int>((ccy * zb + pby) * scale / 2);
+            int bgDiff = -1;
+            if (bx >= 0 && by >= 0 && bx < static_cast<int>(bw) && by < static_cast<int>(bh)) {
+                const size_t k = (static_cast<size_t>(by) * bw + static_cast<size_t>(bx)) * 4;
+                const size_t k0 = 0;  // 左上角是画布底色
+                bgDiff = std::abs(bd[k] - bd[k0]) + std::abs(bd[k + 1] - bd[k0 + 1]) + std::abs(bd[k + 2] - bd[k0 + 2]);
+            }
+            writePng(outDir + "/backdrop.png", bd, bw, bh);
+            std::printf("  底图：返回 %d，zoom %.3f → %.3f，“远处”在屏幕 x=%.0f（屏宽 %.0f），底图 (%d, %d) 与底色差 %d\n", br, z0, zb,
+                        far.x, W / scale, bx, by, bgDiff);
+            expect(br == 0 && std::fabs(zb - z0 / 3) < 1e-4f, "底图 zoom = 视口 zoom / 3");
+            expect(z1 == z0 && px1 == px0 && py1 == py0, "画底图不改屏幕视口");
+            expect(far.found && (far.x + far.w < 0 || far.x > W / scale) && bgDiff > 60, "视口外的卡片画进了底图");
+            motu_engine_free(eb);
+        }
         // 07 文档 M4：加下游 / 同级 / ＋ 后自动排好这棵树（向右逻辑图、兄弟等距、上游居中、不重叠）；手动拖过的卡片钉住
         {
             MotuEngine *et = motu_engine_new(assets.c_str());
