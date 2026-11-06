@@ -1,0 +1,26 @@
+// ArkTS 代码检查（DevEco Studio → Code Linter / 命令行 codelinter）
+// 依据：https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/ide-code-linter
+{
+  "files": [
+    "**/*.ets"
+  ],
+  "ignore": [
+    "**/src/ohosTest/**/*",
+    "**/src/test/**/*",
+    "**/src/mock/**/*",
+    "**/node_modules/**/*",
+    "**/oh_modules/**/*",
+    "**/build/**/*",
+    "**/.preview/**/*"
+  ],
+  "ruleSet": [
+    "plugin:@performance/recommended",
+    "plugin:@typescript-eslint/recommended"
+  ],
+  "rules": {
+    "@typescript-eslint/no-explicit-any": "error",
+    "@typescript-eslint/explicit-function-return-type": "warn",
+    "@security/no-unsafe-aes": "error",
+    "@security/no-unsafe-hash": "error"
+  }
+}

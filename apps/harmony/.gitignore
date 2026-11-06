@@ -1,0 +1,21 @@
+/node_modules
+/oh_modules
+/local.properties
+/.idea
+**/build
+/.hvigor
+.cxx
+/.clangd
+/.clang-format
+/.clang-tidy
+**/.test
+/.appanalyzer
+oh-package-lock.json5
+**/.preview
+# Rust 引擎交叉编译产物（由 native/README.md 的脚本拷入，不进仓）
+entry/src/main/cpp/third_party/motu_core/lib/
+# 本地测试输出
+native/tests/out/
+
+# 素材同步产物（来源 素材/，由 tools/sync-assets.cjs 生成）
+entry/src/main/resources/rawfile/motu-assets/

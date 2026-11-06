@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>motu formula</title>
+<script>
+  // 只用 tex2svg 转换，不扫描页面；fontCache none：每个 SVG 自带字形路径，单独拿出来也能画
+  window.MathJax = {
+    svg: { fontCache: 'none' },
+    startup: { typeset: false }
+  };
+</script>
+<script src="tex-svg.js"></script>
+<script>
+  // 1ex 折算的逻辑像素（em = 15，与导图卡片标题字号一致；MathJax 默认 ex = em / 2）
+  var EX_PX = 7.5;
+
+  function send(id, obj) {
+    motuFormula.done(id, JSON.stringify(obj));
+  }
+
+  function exToPx(v) {
+    var n = parseFloat(v);
+    return isNaN(n) ? 0 : n * EX_PX;
+  }
+
+  /** LaTeX → PNG（base64），宽高为逻辑像素；scale 为栅格倍数 */
+  function renderTex(id, tex, display, color, scale) {
+    try {
+      var node = MathJax.tex2svg(tex, { display: display, em: 15, ex: EX_PX, containerWidth: 1600 });
+      var err = node.querySelector('[data-mml-node="merror"]');
+      if (err) {
+        send(id, { ok: false, error: err.getAttribute('data-mjx-error') || err.textContent || '公式有误' });
+        return;
+      }
+      var svg = node.querySelector('svg');
+      var w = exToPx(svg.getAttribute('width'));
+      var h = exToPx(svg.getAttribute('height'));
+      if (w <= 0 || h <= 0) {
+        send(id, { ok: false, error: '公式为空' });
+        return;
+      }
+      svg.setAttribute('width', w + 'px');
+      svg.setAttribute('height', h + 'px');
+      if (!svg.getAttribute('xmlns')) {
+        svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      }
+      var xml = svg.outerHTML.replace(/currentColor/g, color);
+      var img = new Image();
+      img.onload = function () {
+        var c = document.createElement('canvas');
+        c.width = Math.max(1, Math.ceil(w * scale));
+        c.height = Math.max(1, Math.ceil(h * scale));
+        var g = c.getContext('2d');
+        g.scale(scale, scale);
+        g.drawImage(img, 0, 0, w, h);
+        var url = c.toDataURL('image/png');
+        send(id, { ok: true, png: url.substring(url.indexOf(',') + 1), w: w, h: h, pw: c.width, ph: c.height });
+      };
+      img.onerror = function () {
+        send(id, { ok: false, error: 'SVG 栅格化失败' });
+      };
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
+    } catch (e) {
+      send(id, { ok: false, error: String(e && e.message ? e.message : e) });
+    }
+  }
+
+  function ready() {
+    return typeof MathJax !== 'undefined' && typeof MathJax.tex2svg === 'function';
+  }
+</script>
+</head>
+<body></body>
+</html>

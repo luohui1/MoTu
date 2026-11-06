@@ -1,0 +1,12 @@
+// 应用级配置
+// 依据：https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/app-configuration-file
+{
+  "app": {
+    "bundleName": "com.motu.notes",
+    "vendor": "motu",
+    "versionCode": 1000000,
+    "versionName": "0.1.0",
+    "icon": "$media:layered_image",
+    "label": "$string:app_name"
+  }
+}

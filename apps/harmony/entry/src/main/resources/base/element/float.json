@@ -1,0 +1,15 @@
+{
+  "float": [
+    { "name": "radius_xs", "value": "6vp" },
+    { "name": "radius_sm", "value": "10vp" },
+    { "name": "radius_md", "value": "14vp" },
+    { "name": "radius_lg", "value": "20vp" },
+    { "name": "radius_xl", "value": "28vp" },
+    { "name": "sidebar_width", "value": "280vp" },
+    { "name": "rail_width", "value": "64vp" },
+    { "name": "floating_bar_height_tablet", "value": "48vp" },
+    { "name": "floating_bar_height_pc", "value": "40vp" },
+    { "name": "hit_target_touch", "value": "44vp" },
+    { "name": "hit_target_pointer", "value": "28vp" }
+  ]
+}

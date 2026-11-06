@@ -1,0 +1,7 @@
+// Previewer 不加载 NAPI 模块：用 mock 顶替 libmotu_native.so，让 GalleryPage / 平板主布局可预览。
+// 依据：https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/ide-previewer-mock
+{
+  "libmotu_native.so": {
+    "source": "src/mock/Libmotu_native.mock.ets"
+  }
+}

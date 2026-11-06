@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<!--
+  墨图公式编辑宿主页：MathLive 0.111.4（MIT，https://github.com/arnog/mathlive）的 <math-field> + 数学虚拟键盘。
+  外壳 engine/FormulaEditor.ets 加载后调用 init(tex, groupsJson)：
+    tex        —— 打开时的 LaTeX；
+    groupsJson —— 素材/公式/symbols.json 里要做成键盘的分组（高数 / 变量函数 / 矩阵），排在 MathLive 内置的
+                  数字 / 符号 / 字母 / 希腊键盘前面。
+  内容每次变化经 javaScriptProxy 的 motuMathEdit.changed(latex) 回传；外壳也可以 runJavaScript('getLatex()') 取值。
+-->
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; -webkit-tap-highlight-color: transparent; }
+  body { font-family: "HarmonyOS Sans SC", sans-serif; }
+  #wrap { padding: 4px 2px 0; }
+  math-field {
+    display: block; width: 100%; box-sizing: border-box; min-height: 88px; font-size: 30px;
+    padding: 10px 14px; border-radius: 14px; background: #FFFFFF; border: 1.5px solid #2F80ED; outline: none;
+    --caret-color: #2F80ED; --selection-background-color: rgba(47, 128, 237, 0.16); --primary-color: #2F80ED;
+  }
+  math-field::part(menu-toggle), math-field::part(virtual-keyboard-toggle) { display: none; }
+  #tex { margin: 6px 6px 0; font: 12px/1.4 monospace; color: #64748B; word-break: break-all; min-height: 17px; }
+  /* 长名字的键帽（arctan、Taylor、f(g(x))…）用小一号字，免得被截断 */
+  .mt-long, .mt-long * { font-size: 12px !important; letter-spacing: -0.2px; }
+</style>
+<script src="mathlive.min.js"></script>
+<script>
+  // 不带音效文件，关掉按键音
+  MathfieldElement.soundsDirectory = null;
+  MathfieldElement.keypressSound = null;
+  MathfieldElement.plonkSound = null;
+</script>
+</head>
+<body>
+<div id="wrap">
+  <math-field id="mf" math-virtual-keyboard-policy="auto"></math-field>
+  <div id="tex"></div>
+</div>
+<script>
+  const mf = document.getElementById('mf');
+  const texEl = document.getElementById('tex');
+
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  }
+
+  /** symbols.json 的一组 → MathLive 键盘的若干行（键帽显示 glyph，按下插入 latex，长按提示 label） */
+  function rows(items, perRow) {
+    const out = [];
+    for (let i = 0; i < items.length; i += perRow) {
+      out.push(items.slice(i, i + perRow).map((it) => ({
+        label: esc(it.glyph), insert: it.latex, tooltip: it.label,
+        class: String(it.glyph).length > 4 ? 'small mt-long' : 'small'
+      })));
+    }
+    return out;
+  }
+
+  function sync() {
+    const v = mf.value;
+    texEl.textContent = v;
+    if (window.motuMathEdit) {
+      window.motuMathEdit.changed(v);
+    }
+  }
+
+  let keyboardOn = true;  // “手写”模式下收起数学键盘，输入框留给识别结果
+  mf.addEventListener('input', sync);
+  mf.addEventListener('focusin', () => {
+    if (keyboardOn) {
+      mathVirtualKeyboard.show();
+    }
+  });
+
+  function setKeyboard(on) {
+    keyboardOn = !!on;
+    mf.mathVirtualKeyboardPolicy = keyboardOn ? 'auto' : 'manual';
+    if (keyboardOn) {
+      mf.focus();
+      mathVirtualKeyboard.show();
+    } else {
+      mathVirtualKeyboard.hide();
+    }
+    return 'ok';
+  }
+
+  /** 手写识别的结果：输入框空就替换，否则插到光标处 */
+  function insertLatex(tex) {
+    if (!mf.value) {
+      mf.value = tex;
+    } else {
+      mf.insert(tex);
+    }
+    sync();
+    return 'ok';
+  }
+
+  function init(tex, groupsJson) {
+    try {
+      const groups = JSON.parse(groupsJson || '[]');
+      const custom = groups.map((g) => ({
+        label: g.name, tooltip: g.name, rows: rows(g.items, g.items.length > 24 ? 8 : 10)
+      }));
+      mathVirtualKeyboard.layouts = [...custom, 'numeric', 'symbols', 'alphabetic', 'greek'];
+    } catch (e) {
+      // 分组数据坏了就只用内置键盘
+    }
+    mf.value = tex || '';
+    sync();
+    mf.focus();
+    mathVirtualKeyboard.show();
+    return 'ok';
+  }
+
+  function getLatex() {
+    return mf.value;
+  }
+
+  function ready() {
+    return typeof MathfieldElement !== 'undefined' && !!customElements.get('math-field');
+  }
+</script>
+</body>
+</html>

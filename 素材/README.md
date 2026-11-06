@@ -13,6 +13,8 @@
 | `图形库/` | 画布图形 | JSON + SVG path（见其 `SCHEMA.md`） | **引擎**（画布 / 导图上的图形） | 原样复制 |
 | `图标/` | 界面图标（Lucide 精选 + 自绘工具图标） | SVG + `index.json` | **两端外壳** | Windows：脚本生成 XAML 路径资源；鸿蒙：直接作为 `rawfile` / `media` 使用 |
 | `示例文档/` | 公版示例文本与 PDF 来源清单 | Markdown | 外壳（首次启动的示例内容） | 原样复制 |
+| `公式/` | 公式编辑面板的符号分组（LaTeX 片段） | JSON（见其 `SCHEMA.md`） | **两端外壳**（公式编辑面板） | 原样复制 |
+| `图片/` | 界面插画：首页书架的笔记本封面（AI 生成、原创） | WebP，`-light`（可选 `-dark`，见其 `SCHEMA.md`） | **外壳** | 鸿蒙：同步为 `resources/base|dark/media/il_<名>.webp`（不进 rawfile） |
 
 ## 2. 打包方式
 
@@ -29,6 +31,7 @@
 - 字体：只写名称回退序列，不随素材分发字体文件。
 - 文本：UTF-8，中文为主。
 - 每个目录必须有 `SCHEMA.md`（格式）和 `LICENSES.md`（来源与许可证）；只接受 CC0 / CC-BY / MIT / ISC / OFL。
+  例外：`图片/` 为 AI 生成的原创插画，`LICENSES.md` 标“AI 生成，原创”（CLAUDE.md“原创图片素材”）。
 - 所有 JSON 必须通过 `python -I -c "import json,glob;[json.load(open(f,encoding='utf-8')) for f in glob.glob('素材/**/*.json',recursive=True)]"`。
 
 ## 4. 版本

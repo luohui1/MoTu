@@ -1,0 +1,11 @@
+{
+  "name": "entry",
+  "version": "1.0.0",
+  "description": "墨图鸿蒙外壳主模块；libmotu_native.so 类型声明见 src/main/cpp/types/libmotu_native",
+  "main": "",
+  "author": "",
+  "license": "",
+  "dependencies": {
+    "libmotu_native.so": "file:./src/main/cpp/types/libmotu_native"
+  }
+}

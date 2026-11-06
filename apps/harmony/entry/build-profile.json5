@@ -1,0 +1,48 @@
+// entry 模块构建配置
+// 依据：https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/ide-hvigor-build-profile
+//       https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/ide-ndk-build（externalNativeOptions）
+// abiFilters：arm64-v8a 为真机（MatePad / 手机 / 鸿蒙电脑），x86_64 为模拟器；
+// 模拟器没有 Rust 引擎产物时 CMake 自动改用 C++ 桩，见 src/main/cpp/CMakeLists.txt。
+{
+  "apiType": "stageMode",
+  "buildOption": {
+    "externalNativeOptions": {
+      "path": "./src/main/cpp/CMakeLists.txt",
+      "arguments": "",
+      "cppFlags": "",
+      "abiFilters": [
+        "arm64-v8a",
+        "x86_64"
+      ]
+    }
+  },
+  "buildOptionSet": [
+    {
+      "name": "release",
+      "arkOptions": {
+        "obfuscation": {
+          "ruleOptions": {
+            "enable": false,
+            "files": [
+              "./obfuscation-rules.txt"
+            ]
+          }
+        }
+      },
+      "nativeLib": {
+        "debugSymbol": {
+          "strip": true,
+          "exclude": []
+        }
+      }
+    }
+  ],
+  "targets": [
+    {
+      "name": "default"
+    },
+    {
+      "name": "ohosTest"
+    }
+  ]
+}

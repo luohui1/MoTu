@@ -1,0 +1,13 @@
+# 混淆规则（release 暂未开启混淆）
+# 依据：https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/source-obfuscation
+# 开启混淆前需保留 NAPI 导出名与命令协议 JSON 字段名：
+# -keep-property-name
+# engineNew
+# engineFree
+# applyCommand
+# hitTest
+# getStateJson
+# attachSurface
+# resize
+# detachSurface
+# requestRender
