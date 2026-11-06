@@ -1,13 +1,14 @@
 # 墨图 · 鸿蒙外壳（HarmonyOS NEXT，API 12+，Stage 模型，ArkTS + C++ NAPI）
 
-外壳只做"摆放引擎视图 + 转发输入 + 系统控件"；内容（导图、笔记、手写、PDF）由 Rust 引擎在 XComponent Surface 上绘制（技术架构 2.1 / 2.3）。
+**现状（2026-11-05）**：只做鸿蒙端，全部走华为成熟方案（仓库 `CLAUDE.md`）。手写笔记页用 Pen Kit `HandwriteComponent`；导图页是自研画布：C++ 桩引擎（`cpp/stub/`）管卡片 / 连线 / 笔迹数据，Native Drawing 画内容层，GPU 线程画书写中的笔迹，公式用 MathLive 编辑 + MathJax 渲染，手写识别走端侧（Core Vision Kit 文字 + Pix2Text 公式）。Rust 引擎与 Windows 外壳分支已暂停，`native/` 下的交叉编译说明仅备用。富文本页 / 画布页 / 学习集尚是占位，见 `文档/06-第二轮迭代计划.md`。
 
 | 文档 | 内容 |
 |---|---|
 | [环境搭建.md](环境搭建.md) | DevEco Studio / SDK / 命令行工具、镜像构建（中文路径限制）、签名、真机调试、Previewer、常见编译问题 |
-| [native/README.md](native/README.md) | Rust → `aarch64-unknown-linux-ohos` 交叉编译、`.cargo/config.toml`、接入 HAP、C ABI 约定 |
-| [native/命令协议.md](native/命令协议.md) | 外壳 → 引擎 JSON 命令协议（Windows 端遵守同一份）与素材接口 |
-| [手写方案.md](手写方案.md) | 原始报点、报点预测、掌压拒绝、延迟实测、Pen Kit 备选 |
+| [手写方案.md](手写方案.md) | Pen Kit 与自研画布两条路径、报点 / 预测 / 掌压拒绝、延迟与帧率实测、华为笔记笔型参数对照、待办 |
+| [组件映射.md](组件映射.md) | 设计规范组件 → 系统组件 / 高级组件的替换状态 |
+| [native/命令协议.md](native/命令协议.md) | 外壳 → 引擎 JSON 命令协议（C++ 桩已实现的部分标明） |
+| [native/README.md](native/README.md) | （暂停）Rust 交叉编译说明 |
 | [THIRD_PARTY.md](THIRD_PARTY.md) | 三方依赖与素材许可 |
 
 ## 目录
