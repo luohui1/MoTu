@@ -126,6 +126,8 @@ export interface AppActions {
   setPenDoubleTap(mode: string): void;
   setStylusOnly(on: boolean): void;
   setAppearance(mode: string): void;
+  /** 设置 → 关于 → 连点版本号 7 次：打开开发者选项（记住） */
+  unlockDevMode(): void;
   /** 模板中心；"手写纸张 → 使用" = 新建手写笔记并把纸张 id 存进 NoteMeta.paper */
   openTemplates(): void;
   newInkWithPaper(paperId: string): void;

@@ -14,7 +14,9 @@ import { AppModel, HomeSection, NameDialogKind, NewFlowStage, OPEN_TABS_MAX, Pic
 import { DocRef, FolderInfo, NotebookInfo, NoteKind, NoteMeta } from '../workspace/NoteMeta';
 import { Workspace } from '../workspace/Workspace';
 import { DEFAULT_NOTEBOOK, NoteStore, TagInfo } from '../workspace/NoteStore';
-import { KEY_APPEARANCE, KEY_PEN_DOUBLE_TAP, KEY_SORT_MODE, KEY_STYLUS_ONLY, SettingsStore } from '../organize/SettingsStore';
+import {
+  KEY_APPEARANCE, KEY_DEV_MODE, KEY_PEN_DOUBLE_TAP, KEY_SORT_MODE, KEY_STYLUS_ONLY, SettingsStore
+} from '../organize/SettingsStore';
 import { ExportResult, ExportService } from '../organize/ExportService';
 import { PdfImport } from '../workspace/PdfImport';
 import { EngineSink } from '../engine/EngineSink';
@@ -80,6 +82,7 @@ export class AppController implements AppActions {
     this.model.appearance = this.settings.getString(KEY_APPEARANCE, 'system');
     this.model.sortMode = AppController.sortModeOf(this.settings.getString(KEY_SORT_MODE, SortMode.Updated));
     this.model.searchHistory = this.settings.searchHistory();
+    this.model.devMode = this.settings.getBool(KEY_DEV_MODE, false);
     this.applyAppearance(this.model.appearance);
   }
 
@@ -1193,6 +1196,16 @@ export class AppController implements AppActions {
   setPenDoubleTap(mode: string): void {
     this.model.penDoubleTap = mode;
     this.settings.put(KEY_PEN_DOUBLE_TAP, mode);
+  }
+
+  unlockDevMode(): void {
+    if (this.model.devMode) {
+      this.showToast('开发者选项已经打开');
+      return;
+    }
+    this.model.devMode = true;
+    this.settings.put(KEY_DEV_MODE, true);
+    this.showToast('已打开开发者选项');
   }
 
   setStylusOnly(on: boolean): void {

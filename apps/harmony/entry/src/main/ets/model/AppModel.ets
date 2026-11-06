@@ -221,8 +221,10 @@ export class AppModel {
   /** 擦头边长（vp） */
   eraserSize: number = 24;
   penColor: string = '#2C2F36';
-  /** 内容区左下角显示帧率 / 落笔延迟（⋯ 菜单开关，实测用） */
+  /** 内容区左下角显示帧率 / 落笔延迟（设置 → 开发者，实测用） */
   showStats: boolean = false;
+  /** 开发者选项已打开（设置 → 关于 → 连点版本号 7 次；07 R7：调试用的东西平时不出现） */
+  devMode: boolean = false;
   /** 手指也能书写（默认关：手指平移 / 缩放 / 点选） */
   fingerInk: boolean = false;
   /** 手写笔记的书写后端：'penkit'（默认，系统 Pen Kit 手写套件）| 'engine'（自研 C 层 + GPU 路径，仅保留作备选，见 手写方案.md） */

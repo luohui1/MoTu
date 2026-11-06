@@ -6,6 +6,7 @@
  *   appearance:   'system' | 'light' | 'dark'  外观
  *   sortMode:     'updated' | 'created' | 'title'  笔记本内页排序
  *   searchHistory: string（JSON 数组，最多 10 条）
+ *   devMode:      boolean                      开发者选项（设置 → 关于 → 连点版本号 7 次打开；07 打磨清单 R7）
  * 依据：@ohos.data.preferences（getPreferencesSync / getSync / putSync 自 API 10；flush 异步落盘）
  *   https://developer.huawei.com/consumer/cn/doc/harmonyos-references/js-apis-data-preferences
  */
@@ -20,6 +21,7 @@ export const KEY_STYLUS_ONLY: string = 'stylusOnly';
 export const KEY_APPEARANCE: string = 'appearance';
 export const KEY_SORT_MODE: string = 'sortMode';
 export const KEY_SEARCH_HISTORY: string = 'searchHistory';
+export const KEY_DEV_MODE: string = 'devMode';
 /** 搜索历史最多保留几条（文档/04 2.8） */
 export const SEARCH_HISTORY_MAX: number = 10;
 
