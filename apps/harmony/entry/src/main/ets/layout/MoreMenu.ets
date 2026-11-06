@@ -1,11 +1,10 @@
 /*
- * "⋯"菜单（平板顶部条 / PC 工具条 / 手机顶栏共用）：控件陈列、布局切换（调试）、模糊开关、关闭笔记。
+ * "⋯"菜单（平板顶部条 / PC 工具条 / 手机顶栏共用）：主题 / 纸张、控件陈列、布局切换（调试）、关闭笔记。
  * 依据：bindMenu https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-universal-attributes-menu
  */
 import { AppActions } from '../model/AppActions';
 import { AppModel, PickerKind } from '../model/AppModel';
 import { Breakpoint, LayoutOverride } from './Breakpoint';
-import { GlassSwitch } from '../design/Tokens';
 
 function applyOverride(model: AppModel, o: LayoutOverride): void {
   model.layoutOverride = o;
@@ -31,11 +30,6 @@ export function moreMenu(model: AppModel, actions: AppActions | undefined) {
       MenuItem({ content: '鸿蒙电脑', labelInfo: model.layoutOverride === LayoutOverride.Desktop ? '✓' : '' })
         .onClick(() => applyOverride(model, LayoutOverride.Desktop))
     }
-    MenuItem({ content: AppStorage.get<boolean>(GlassSwitch.KEY_BLUR) === false ? '开启玻璃模糊' : '关闭玻璃模糊（省电）' })
-      .onClick(() => {
-        const on: boolean = AppStorage.get<boolean>(GlassSwitch.KEY_BLUR) !== false;
-        AppStorage.setOrCreate<boolean>(GlassSwitch.KEY_BLUR, !on);
-      })
     MenuItem({ content: model.fingerInk ? '手指书写：关' : '手指书写：开' })
       .onClick(() => actions?.setFingerInk(!model.fingerInk))
     MenuItem({ content: model.showStats ? '隐藏帧率' : '显示帧率（实测）' })
@@ -47,6 +41,10 @@ export function moreMenu(model: AppModel, actions: AppActions | undefined) {
         model.inkBackend = model.inkBackend === 'penkit' ? 'engine' : 'penkit';
       })
     if (model.openedId.length > 0) {
+      MenuItem({ content: '导出 / 分享…' })
+        .onClick(() => actions?.exportNote(model.openedId))
+      MenuItem({ content: '加标签…' })
+        .onClick(() => actions?.startTagging([model.openedId]))
       MenuItem({ content: '关闭笔记' })
         .onClick(() => actions?.closeNote())
     }

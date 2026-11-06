@@ -11,7 +11,7 @@
  */
 import { AppActions } from '../model/AppActions';
 import { AppModel, HomeSection, SIDEBAR_EMBED_MIN } from '../model/AppModel';
-import { Colors } from '../design/Tokens';
+import { Colors, Dims, Motion } from '../design/Tokens';
 import { ContentArea } from './ContentArea';
 import { HomeSidebar } from './HomeSidebar';
 import { moreMenu } from './MoreMenu';
@@ -66,6 +66,7 @@ struct NoteTab {
       .width(22)
       .height(22)
       .backgroundColor(Color.Transparent)
+      .responseRegion({ x: -11, y: -11, width: 44, height: 44 })
       .accessibilityText(`关闭 ${this.label}`)
       .onClick(() => this.onClose())
     }
@@ -98,6 +99,14 @@ export struct TabletLayout {
         return '收藏';
       case HomeSection.Trash:
         return '回收站';
+      case HomeSection.Search:
+        return '搜索';
+      case HomeSection.Tags:
+        return '标签';
+      case HomeSection.Settings:
+        return '设置';
+      case HomeSection.Templates:
+        return '模板中心';
       case HomeSection.Notebook:
         return this.model.notebook(this.model.notebookId)?.name ?? '墨图';
       default:
@@ -130,8 +139,8 @@ export struct TabletLayout {
         .fontSize(22)
         .fontColor([Colors.textPrimary])
     }
-    .width(40)
-    .height(40)
+    .width(Dims.hitTouch)
+    .height(Dims.hitTouch)
     .backgroundColor(Color.Transparent)
     .onClick(onTap)
   }
@@ -191,15 +200,15 @@ export struct TabletLayout {
       .edgeEffect(EdgeEffect.Spring)
       .layoutWeight(1)
       .margin({ left: 4 })
-      this.toolButton($r('sys.symbol.magnifyingglass'), () => this.actions?.showToast('搜索：下一版接入'))
+      this.toolButton($r('sys.symbol.magnifyingglass'), () => this.actions?.openSearch())
       this.toolButton($r('sys.symbol.plus'), () => this.actions?.startNew())
       Button({ type: ButtonType.Circle, stateEffect: true }) {
         SymbolGlyph($r('sys.symbol.more'))
           .fontSize(22)
           .fontColor([Colors.textPrimary])
       }
-      .width(40)
-      .height(40)
+      .width(Dims.hitTouch)
+      .height(Dims.hitTouch)
       .backgroundColor(Color.Transparent)
       .bindMenu(moreMenu(this.model, this.actions))
     }
@@ -220,7 +229,7 @@ export struct TabletLayout {
         .width('100%')
         .height('100%')
         .backgroundColor('#33000000')
-        .transition(TransitionEffect.OPACITY.animation({ duration: 200 }))
+        .transition(TransitionEffect.OPACITY.animation({ duration: Motion.baseMs, curve: Curve.EaseOut }))
         .onClick(() => {
           this.model.sidebarOpen = false;
         })

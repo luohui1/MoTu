@@ -14,3 +14,5 @@
 .DS_Store
 Thumbs.db
 *.log
+# 生图原图（CLAUDE.md：不入库，挑选后进 素材/图片/）
+images/

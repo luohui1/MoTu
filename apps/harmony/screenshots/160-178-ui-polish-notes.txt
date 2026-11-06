@@ -1,0 +1,33 @@
+E 组 UI 收口 —— 真机自测（MatePad 11.5 S，横屏 2800×1840，hdc 无线 192.168.0.11:38351，2026-11-06 02:50–03:00）
+装的包：分支 claude/ui-polish-cf2640，提交 328c7a3 + 半模态高度修正（本次一并提交），镜像目录 D:\motu\harmony-ui。
+注意：第一次装的是 D:\motu\harmony 里别的会话的包（镜像目录被覆盖），截图作废后用专属镜像重装。
+
+- 160-home-light：平板首页浅色。书架封面 / 搁板 / 最近卡片与第一轮一致；顶栏圆钮热区 44vp。
+- 161-new-sheet-light：顶栏"＋"→ 系统半模态 bindSheet（SheetType.CENTER，宽 520，标题"新建"+ ×，高度随内容）。
+  第一版居中半模态没按内容收高（只给 detents 不给 height），补 height: SheetSize.FIT_CONTENT 后重装重截（此图）。
+- 162-trash-light：回收站（里面有一篇，不是空状态）。
+- 163-gallery-light：控件陈列页浅色：颜色 Token（浅 / 深两组值）、浮层材质三档 backgroundBlurStyle。
+- 164-gallery-dark / 165-gallery-dark-components：点右上"深色"（setColorMode）后同页深色；深色底 #121418 不是纯黑。
+- 166-popup-dark：高级组件 Chip（柔和底 + 语义色字，选中反色）、"弹出气泡"按钮 → bindPopup 自定义内容
+  （COMPONENT_ULTRA_THICK 材质 + 箭头，三色点 + 四个动作 + 更多）；下方是空状态插画样张（深色版）。
+- 167-trash-dark：回收站深色。
+- 168-starred-dark：收藏为空 → 空状态插画（蓝本 + 星星，深色版）+ 两行文案。
+- 169-map-dark：导图页深色（ohos-shell 的工具栏 / pen-strokes 的笔栏原样）。黑墨笔迹在深色底上几乎看不见 → A9 笔迹反色（pen-strokes）。
+- 170-home-dark：首页深色：封面插画深浅共用一张；"最近"卡片的类型底色（Palette 固定 hex）在深色下偏亮，见下"待改"。
+- 171-ink-dark：Pen Kit 手写页深色：套件自己把笔迹反成白色，工具栏深色材质。
+- 172-new-sheet-dark：新建半模态深色（bg.content #1C1F26）。
+- 173-home-scroll-fps.txt：首页来回滚动 3 次 + 分区切换 3 次时 RenderService 合成帧率：滚动中的秒 112–120 帧，
+  间隔 P50 8.3 ms / P95 8.3–8.4 ms（120 Hz 满帧）；切分区的秒 25–81 帧（切换本身只画几帧，静止时合成器不出帧）。
+  文件前半段（第 0–9 秒、42–45 秒）是采样前残留的历史时间戳，不算。
+- 174-phone-home-dark：⋯ → 布局 → 手机：系统 Tabs 底栏（首页 / 最近 / 收藏 / 我的，SymbolGlyph 选中填充 + 强调色）
+  + 顶栏（分区名 · 搜索 · 新建 · ⋯）+ 同一个 HomeContent（书架 + 最近）。平板横屏宽度下看，真·手机宽度待 Previewer / 真机手机。
+- 175-phone-me-dark："我的"Tab：回收站 / 导图主题 / 手写纸张 / 控件陈列 / 重新读取笔记（侧栏内容收进来）。
+- 176-phone-new-sheet-dark：手机布局下"＋"→ 半模态从底部升起（SheetType.BOTTOM，全宽）。
+- 177-phone-map-dark：手机布局打开导图：顶栏（返回 · 名字 · ⋯）+ 导图工具栏 + 画布 + 笔栏；工具栏放不下时左右滑（CardToolbar 已有）。
+- 178-phone-ink-dark：手机布局打开手写笔记（Pen Kit）。
+
+待改 / 交给别组：
+- 深色下"最近"卡片顶部的类型底色用的是 design/Palette.ets 的固定 hex（柔和底 #DBEAFE 等），深色里过亮；
+  建议改成 SemanticColors.soft(语义) 资源（深色自动 18%）。HomeContent / Palette 是 notes-organize 的文件，没动。
+- 导图页深色黑墨不反色：A9（pen-strokes）。
+- 手机布局只在平板横屏宽度下核对，真·手机窄窗口（<600vp）还没看：书架每排按宽度算（最少 2 本）。

@@ -30,7 +30,8 @@
         "description": "$string:EntryAbility_desc",
         "icon": "$media:layered_image",
         "label": "$string:EntryAbility_label",
-        "startWindowIcon": "$media:startIcon",
+        // 启动窗口：素材/图片/启动页 的插画（深浅各一版，sync-assets 同步为 il_launch），底色 start_window_background
+        "startWindowIcon": "$media:il_launch",
         "startWindowBackground": "$color:start_window_background",
         "exported": true,
         // 多实例：同一学习集 / 笔记复用窗口，不同的开新窗口（鸿蒙电脑多窗口）

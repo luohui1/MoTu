@@ -5,7 +5,7 @@
  *   clickEffect（按下缩放 0.97）：https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-universal-attributes-click-effect
  *   responseRegion（扩大触控热区到 44）：https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-universal-attributes-touch-target
  */
-import { Colors, Radius } from './Tokens';
+import { Colors, Motion, Radius } from './Tokens';
 import { MotuIcon } from './MotuIcon';
 
 export enum ButtonKind {
@@ -85,7 +85,7 @@ export struct MButton {
       .shadow({ radius: 7, color: Colors.accentGlow, offsetX: 0, offsetY: 4 })
       .opacity(this.isEnabled ? 1 : 0.5)
       .scale({ x: this.pressed ? 0.97 : 1, y: this.pressed ? 0.97 : 1 })
-      .animation({ duration: 120, curve: Curve.EaseOut })
+      .animation({ duration: Motion.fastMs, curve: Curve.EaseOut })
       .onTouch((e: TouchEvent) => this.onPress(e))
       .enabled(this.isEnabled)
       .onClick(() => this.onTap())
@@ -101,7 +101,7 @@ export struct MButton {
       .shadow({ radius: 4, color: Colors.shadowGlass, offsetX: 0, offsetY: 2 })
       .opacity(this.isEnabled ? 1 : 0.5)
       .scale({ x: this.pressed ? 0.97 : 1, y: this.pressed ? 0.97 : 1 })
-      .animation({ duration: 120, curve: Curve.EaseOut })
+      .animation({ duration: Motion.fastMs, curve: Curve.EaseOut })
       .onTouch((e: TouchEvent) => this.onPress(e))
       .enabled(this.isEnabled)
       .onClick(() => this.onTap())
@@ -112,7 +112,7 @@ export struct MButton {
       .borderRadius(this.btnRadius())
       .opacity(this.isEnabled ? 1 : 0.5)
       .scale({ x: this.pressed ? 0.97 : 1, y: this.pressed ? 0.97 : 1 })
-      .animation({ duration: 120, curve: Curve.EaseOut })
+      .animation({ duration: Motion.fastMs, curve: Curve.EaseOut })
       .onTouch((e: TouchEvent) => this.onPress(e))
       .enabled(this.isEnabled)
       .onClick(() => this.onTap())
@@ -176,7 +176,7 @@ export struct IconButton {
     .opacity(this.isEnabled ? 1 : 0.4)
     .enabled(this.isEnabled)
     .scale({ x: this.pressed ? 0.94 : 1, y: this.pressed ? 0.94 : 1 })
-    .animation({ duration: 120, curve: Curve.EaseOut })
+    .animation({ duration: Motion.fastMs, curve: Curve.EaseOut })
     .onTouch((e: TouchEvent) => {
       if (e.type === TouchType.Down) {
         this.pressed = true;

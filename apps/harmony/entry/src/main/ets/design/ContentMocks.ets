@@ -3,7 +3,7 @@
  * 真正的导图节点、大纲行、卡片、公式块、手写块由 Rust 引擎在 Surface 上绘制；
  * 这里的实现是"外壳侧的样式参考"，同时可复用到外壳里的列表 / 托盘等非引擎区域（如待整理托盘的卡片）。
  */
-import { Chip } from './Chip';
+import { Chip, ChipSize } from '@kit.ArkUI';
 import { Colors, Radius, Semantic, SemanticColors } from './Tokens';
 
 /** 导图节点样张（组件规范 MapNode：白底 + 1px 描边 + 左侧 3px 分支色条；选中 accent 2px + 外发光） */
@@ -80,7 +80,12 @@ export struct OutlineRowMock {
       Circle().width(8).height(8).fill(SemanticColors.main(this.branch))
       Text(this.title).fontSize(14).fontColor(Colors.textPrimary)
       if (this.tag.length > 0) {
-        Chip({ label: this.tag, semantic: Semantic.Rose, compact: true })
+        // 高级组件 Chip（本机 @ohos.arkui.advanced.Chip.d.ets）：柔和底 + 语义色字
+        Chip({
+          label: { text: this.tag, fontColor: SemanticColors.main(Semantic.Rose), fontSize: 11 },
+          backgroundColor: SemanticColors.soft(Semantic.Rose),
+          size: ChipSize.SMALL
+        })
       }
     }
     .height(36)

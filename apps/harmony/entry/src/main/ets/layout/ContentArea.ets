@@ -60,22 +60,21 @@ export struct ContentArea {
     return n.docs[0].name;
   }
 
-  /** 富文本 / 画布：引擎尚未实现，显示占位（不是空白） */
+  /** 富文本 / 画布：类型已停用（2026-11-06 决定只做手写 + 导图），旧笔记打开时提示，不是空白 */
   @Builder
   pendingEngine(kind: NoteKind) {
     Column({ space: 14 }) {
       MotuIcon({ name: kind === NoteKind.Rich ? 'notebook-pen' : 'shapes', iconSize: 44, color: Colors.accent })
-      Text(kind === NoteKind.Rich ? '富文本编辑器 · 引擎接入中' : '自由画布 · 引擎接入中')
+      Text(kind === NoteKind.Rich ? '富文本笔记已停用' : '自由画布已停用')
         .fontSize(18)
         .fontWeight(FontWeight.Medium)
         .fontColor(Colors.textPrimary)
-      Text(kind === NoteKind.Rich ? '块式编辑（段落 / 标题 / 列表 / 公式 / 手写块 / 画布块）由 Rust 内容引擎实现，接入后在这里编辑。' :
-        '图形、连线、手绘、文本框由 Rust 内容引擎实现，接入后在这里绘制。')
+      Text('墨图只做手写笔记和思维导图。这条旧笔记可以删除或移到回收站。')
         .fontSize(13)
         .fontColor(Colors.textSecondary)
         .textAlign(TextAlign.Center)
         .constraintSize({ maxWidth: 420 })
-      Text('现在可以用：思维导图笔记（含模板）、手写笔记')
+      Text('现在可以用：手写笔记、思维导图笔记（含模板）')
         .fontSize(12)
         .fontColor(Colors.textTertiary)
     }
@@ -96,7 +95,8 @@ export struct ContentArea {
       .justifyContent(FlexAlign.Center)
       .backgroundColor(Colors.bgCanvas)
     } else if (this.model.penKitInkOpened()) {
-      // 按笔记 id 重建：换笔记时旧组件先保存再销毁，新组件重新 load
+      // 按笔记 id 重建：换笔记时旧组件先保存再销毁，新组件重新 load。
+      // id 'motu-ink-pane' / 'motu-engine-pane'：导出 / 分享用组件截图（organize/ExportService.ets 按笔记类型取）
       Column() {
         ForEach([this.model.openedId], (id: string) => {
           PenKitInkView({ filePath: this.actions === undefined ? '' : this.actions.notePath(id) + '.hw', actions: this.actions })
@@ -106,14 +106,20 @@ export struct ContentArea {
       .height('100%')
       .padding({ top: this.topInset })
       .backgroundColor(Colors.bgContent)
+      .id('motu-ink-pane')
     } else if (this.model.openedNote() !== undefined) {
-      EngineView({
-        noteId: this.model.openedId,
-        kind: this.openedKind(),
-        title: this.openedTitle(),
-        topInset: this.topInset,
-        actions: this.actions
-      })
+      Column() {
+        EngineView({
+          noteId: this.model.openedId,
+          kind: this.openedKind(),
+          title: this.openedTitle(),
+          topInset: this.topInset,
+          actions: this.actions
+        })
+      }
+      .width('100%')
+      .height('100%')
+      .id('motu-engine-pane')
     }
   }
 
