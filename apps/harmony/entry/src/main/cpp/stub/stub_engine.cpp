@@ -117,6 +117,7 @@ struct MotuEngine {
     std::vector<Pt> lasso;                 // 套索路径（内容坐标）
     std::vector<size_t> selStrokes;        // 套索选中的笔迹下标
     bool lassoRect = false;                // 矩形套索（set_lasso mode:"rect"）：按下点与当前点围成的矩形
+    std::vector<float> dotBuf;             // 背景点阵坐标（每帧复用，免得反复申请）
     bool minimap = true;
     std::vector<Pt> predicted;
     float lastX = 0, lastY = 0, downX = 0, downY = 0;
@@ -1773,25 +1774,38 @@ void renderScene(MotuEngine *e, uint8_t *buf, uint32_t width, uint32_t height, f
 {
     using Layer = motu::CardCanvas::Layer;
     const bool isMap = isMapKind(e);
+    using Clock = std::chrono::steady_clock;
+    const auto tb = Clock::now();
     motu::Raster r(buf, static_cast<int>(width), static_cast<int>(height));
+    size_t dots = 0;
     if (layer != Layer::Moving) {
         r.clear(isMap ? e->theme.canvas
                       : (e->theme.dark ? motu::rgbaFromHex("#171C28", {}) : motu::rgbaFromHex("#FFFFFF", {})));
         if (isMap && e->theme.dot.a > 0) {
-            const float g = e->theme.dotGap * e->zoom * scale;
+            // 缩小时点阵变稀：屏幕上点距不到 32 像素就按 2 倍加大（白板类软件通行做法），满屏最多五千来个点；
+            // 只影响显示，网格吸附仍按内容坐标（真机：缩到约 0.3 倍时 1.7 万个点，光点阵 41 ms）
+            float g = e->theme.dotGap * e->zoom * scale;
+            while (g > 0 && g < 32) {
+                g *= 2;
+            }
             if (g >= 8) {
+                // 点阵一次画完（Raster::fillDots），不再逐个画圆
                 const float ox = std::fmod(e->panX * scale, g), oy = std::fmod(e->panY * scale, g);
+                std::vector<float> &xy = e->dotBuf;
+                xy.clear();
                 for (float y = oy < 0 ? oy + g : oy; y < height; y += g) {
                     for (float x = ox < 0 ? ox + g : ox; x < width; x += g) {
-                        r.fillCircle(x, y, 1.2f * scale, e->theme.dot);
+                        xy.push_back(x);
+                        xy.push_back(y);
                     }
                 }
+                dots = xy.size() / 2;
+                r.fillDots(xy.data(), dots, 1.2f * scale, e->theme.dot);
             }
         } else if (!isMap) {
             drawPaper(e, r, scale);
         }
     }
-    using Clock = std::chrono::steady_clock;
     const auto t0 = Clock::now();
     if (isMap) {
         const motu::TextFn text = [&](const std::string &s, float x, float yc, float fs, Rgba c, bool bold,
@@ -1828,14 +1842,18 @@ void renderScene(MotuEngine *e, uint8_t *buf, uint32_t width, uint32_t height, f
     const auto t2 = Clock::now();
 #if defined(__OHOS__)
     {
+        const double bgMs = std::chrono::duration<double, std::milli>(t0 - tb).count();
         const double cardsMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
         const double inkMs = std::chrono::duration<double, std::milli>(t2 - t1).count();
-        LOGI("[引擎分项] 底色+网格+卡片 %{public}.1f / 笔迹 %{public}.1f ms（画了 %{public}d 笔 %{public}d 点，共 %{public}d 笔）",
-             cardsMs, inkMs, static_cast<int>(g_drawnStrokes), static_cast<int>(g_drawnPts),
-             static_cast<int>(e->m.strokes.size()));
+        LOGI("[引擎分项] 底色+点阵 %{public}.1f（%{public}d 点）/ 卡片 %{public}.1f / 笔迹 %{public}.1f ms"
+             "（画了 %{public}d 笔 %{public}d 点，共 %{public}d 笔）",
+             bgMs, static_cast<int>(dots), cardsMs, inkMs, static_cast<int>(g_drawnStrokes),
+             static_cast<int>(g_drawnPts), static_cast<int>(e->m.strokes.size()));
     }
 #else
     (void)t2;
+    (void)tb;
+    (void)dots;
 #endif
     if (layer != Layer::Moving) {
         drawSelection(e, r, scale);
@@ -1852,6 +1870,10 @@ void renderScene(MotuEngine *e, uint8_t *buf, uint32_t width, uint32_t height, f
     if (isMap && layer != Layer::Static) {
         drawMinimap(e, r, scale);
     }
+#if defined(__OHOS__)
+    LOGI("[引擎分项] 选区+书写中+缩略图 %{public}.1f ms",
+         std::chrono::duration<double, std::milli>(Clock::now() - t2).count());
+#endif
 }
 
 }  // namespace
