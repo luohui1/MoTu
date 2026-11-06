@@ -14,8 +14,10 @@
  */
 import { common } from '@kit.AbilityKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
+import { image } from '@kit.ImageKit';
 import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import { HandwriteComponent, HandwriteController } from '@kit.Penkit';
+import { KeyboardAvoidMode } from '@kit.ArkUI';
 import { AppActions } from '../model/AppActions';
 import { AppModel } from '../model/AppModel';
 import { Colors, Motion } from '../design/Tokens';
@@ -29,6 +31,7 @@ import {
 } from './RichDoc';
 
 const PAD_X: number = 32;
+const PAD_TOP: number = 24;
 const MAX_W: number = 860;
 const SAVE_MS: number = 2000;
 const UNDO_MS: number = 700;
@@ -36,6 +39,41 @@ const UNDO_MAX: number = 80;
 /** 公式图相对卡片里的放大倍数（正文 16 比卡片字大） */
 const FORMULA_SCALE: number = 1.15;
 const DEFAULT_COLOR: ResourceColor = $r('app.color.text_primary');
+
+/** Markdown 行首前缀 → 段落类型（'formula' = 打开公式编辑；'' = 不是快捷前缀）；中文输入法下的全角写法也认 */
+function mdPrefixKind(head: string): string {
+  switch (head) {
+    case '#':
+      return ParaKind.H1;
+    case '##':
+      return ParaKind.H2;
+    case '###':
+      return ParaKind.H3;
+    case '-':
+    case '*':
+    case '+':
+    case '·':
+      return ParaKind.UL;
+    case '[]':
+    case '[ ]':
+    case '【】':
+      return ParaKind.TODO;
+    case '[x]':
+    case '[X]':
+      return ParaKind.DONE;
+    case '>':
+    case '》':
+      return ParaKind.QUOTE;
+    case '```':
+    case '···':
+      return ParaKind.CODE;
+    case '$$':
+    case '￥￥':
+      return 'formula';
+    default:
+      return '';
+  }
+}
 
 class Snap {
   json: string;
@@ -61,6 +99,11 @@ export struct RichNoteView {
   @State private doodle: boolean = false;
   /** 手写层第一次打开后才挂上（没用过手写的笔记不加载 Pen Kit） */
   @State private doodleMounted: boolean = false;
+  /** 文字模式下显示的手写内容快照（vp：左、上、宽、高） */
+  @State private doodleSnap: image.PixelMap | undefined = undefined;
+  @State private doodleRect: number[] = [];
+  /** 正文滚动位置（vp），笔迹快照跟着它移 */
+  @State private scrollY: number = 0;
   @State private viewH: number = 600;
   @State private contentW: number = 600;
   @State private canUndo: boolean = false;
@@ -71,6 +114,8 @@ export struct RichNoteView {
   @State private inkMode: number = MODE_TEXT;
   @State private inkSession: number = 0;
   private formulaKey: string = '';
+  private formulaBlock: boolean = false;
+  private oldAvoid: KeyboardAvoidMode = KeyboardAvoidMode.OFFSET;
   private filePath: string = '';
   private doodlePath: string = '';
   private flushKey: string = '';
@@ -93,6 +138,14 @@ export struct RichNoteView {
     const base: string = this.actions === undefined ? '' : this.actions.notePath(this.noteId);
     this.filePath = base.length > 0 ? `${base}.rich.json` : '';
     this.doodlePath = base.length > 0 ? `${base}.doodle.hw` : '';
+    try {
+      // 已有手写内容：打开时就把手写层挂上（隐藏），加载完出快照，文字模式下也看得到笔迹
+      if (this.doodlePath.length > 0 && fs.accessSync(this.doodlePath)) {
+        this.doodleMounted = true;
+      }
+    } catch (e) {
+      Log.w(`检查手写层文件失败 ${JSON.stringify(e)}`);
+    }
     const slash: number = base.lastIndexOf('/');
     this.ctx.imagesDir = slash > 0 ? `${base.substring(0, slash)}/images` : '';
     try {
@@ -104,6 +157,15 @@ export struct RichNoteView {
     this.ctx.formulaUri = (key: string) => FormulaService.fileUriOf(key);
     this.ctx.px2vp = (v: number) => this.getUIContext().px2vp(v);
     this.ctx.onImageTap = (id: string) => this.onImageTap(id);
+    // 键盘弹起：默认 OFFSET 会把整页往上推（真机 2026-11-06：标签栏、功能区被推出屏幕）；
+    // 富文本页改成缩小内容区并让光标留在可见处，离开时还原
+    try {
+      this.oldAvoid = this.getUIContext().getKeyboardAvoidMode();
+      this.getUIContext().setKeyboardAvoidMode(deviceInfo.sdkApiVersion >= 14 ? KeyboardAvoidMode.RESIZE_WITH_CARET :
+        KeyboardAvoidMode.RESIZE);
+    } catch (e) {
+      Log.w(`设置键盘避让失败 ${JSON.stringify(e)}`);
+    }
     this.flushKey = `rich:${this.noteId}`;
     this.actions?.registerFlush(this.flushKey, () => this.flush('flush'));
     // 先备好分割线图再加载（文档里有分割线时要用）
@@ -115,6 +177,11 @@ export struct RichNoteView {
   }
 
   aboutToDisappear(): void {
+    try {
+      this.getUIContext().setKeyboardAvoidMode(this.oldAvoid);
+    } catch (e) {
+      Log.w(`还原键盘避让失败 ${JSON.stringify(e)}`);
+    }
     this.actions?.registerFlush(this.flushKey, undefined);
     this.flush('close');
     clearTimeout(this.saveTimer);
@@ -228,7 +295,7 @@ export struct RichNoteView {
     }
     this.loggedStyles = true;
     try {
-      const paras: RichEditorParagraphResult[] = this.ctl.getParagraphs();
+      const paras: RichEditorParagraphResult[] = RichIO.paras(this.ctl);
       for (let i = 0; i < Math.min(paras.length, 12); i++) {
         const st: RichEditorParagraphStyle = paras[i].style;
         let lm: string = 'none';
@@ -244,6 +311,18 @@ export struct RichNoteView {
       }
     } catch (e) {
       Log.w(`[富文本核对] 读段落失败 ${JSON.stringify(e)}`);
+    }
+    // 文档/04 待核实 #3：StyledString.toHtml 对图片段（公式 / 分割线）怎么输出，决定 HTML 能否当存盘格式
+    if (deviceInfo.sdkApiVersion >= 14) {
+      try {
+        const ss: StyledString = this.ctl.toStyledString({ start: 0 });
+        const html: string = StyledString.toHtml(ss);
+        const img: number = html.indexOf('<img');
+        Log.i(`[富文本核对] toHtml ${html.length} 字符，图片标签 ${img >= 0 ? html.substring(img, img + 160) : '无'}`);
+        Log.i(`[富文本核对] toHtml 开头 ${html.substring(0, 400)}`);
+      } catch (e) {
+        Log.w(`[富文本核对] toHtml 失败 ${JSON.stringify(e)}`);
+      }
     }
   }
 
@@ -334,8 +413,8 @@ export struct RichNoteView {
     }
     let spans: Array<RichEditorImageSpanResult | RichEditorTextSpanResult> = [];
     try {
-      spans = f.hasSel ? this.ctl.getSpans({ start: r[0], end: r[1] }) :
-        this.ctl.getSpans({ start: Math.max(0, r[0] - 1), end: Math.max(1, r[0]) });
+      spans = f.hasSel ? RichIO.spans(this.ctl, { start: r[0], end: r[1] }) :
+        RichIO.spans(this.ctl, { start: Math.max(0, r[0] - 1), end: Math.max(1, r[0]) });
     } catch (e) {
       spans = [];
     }
@@ -394,6 +473,13 @@ export struct RichNoteView {
 
   // ---------------- 段落类型 / 文字格式 ----------------
 
+  /** 空段落（还没有字）的段落样式只能设成“将要输入的段落样式”，接口 API 20 起才有 */
+  private typingPara(st: RichEditorParagraphStyle): void {
+    if (deviceInfo.sdkApiVersion >= 20) {
+      this.ctl.setTypingParagraphStyle(st);
+    }
+  }
+
   private applyKind(pi: ParaInfo, k: string): void {
     const style: RichEditorParagraphStyle = RichIO.paraStyleOf(k, k === ParaKind.P ? pi.ind : 0, pi.align);
     const ts: RichEditorTextStyle = RichIO.kindDelta(pi.kind, k, DEFAULT_COLOR);
@@ -404,7 +490,7 @@ export struct RichNoteView {
       }
       const caret: number = this.ctl.getCaretOffset();
       if (caret >= pi.s && caret <= pi.e) {
-        this.ctl.setTypingParagraphStyle(style);
+        this.typingPara(style);
         this.ctl.setTypingStyle(this.mergeTyping(ts));
       }
     } catch (e) {
@@ -462,7 +548,7 @@ export struct RichNoteView {
             if (pi.e > pi.s) {
               this.ctl.updateParagraphStyle({ start: pi.s, end: pi.e, style: { textAlign: this.alignOf(v as number) } });
             } else {
-              this.ctl.setTypingParagraphStyle(RichIO.paraStyleOf(pi.kind, pi.ind, v as number));
+              this.typingPara(RichIO.paraStyleOf(pi.kind, pi.ind, v as number));
             }
           } else if (pi.kind === ParaKind.P || isHeading(pi.kind)) {
             const ind: number = Math.max(0, Math.min(6, pi.ind + (v as number)));
@@ -470,7 +556,7 @@ export struct RichNoteView {
             if (pi.e > pi.s) {
               this.ctl.updateParagraphStyle({ start: pi.s, end: pi.e, style: st });
             } else {
-              this.ctl.setTypingParagraphStyle(st);
+              this.typingPara(st);
             }
           }
         } catch (e) {
@@ -556,7 +642,7 @@ export struct RichNoteView {
     let s: string = '';
     try {
       const spans: Array<RichEditorImageSpanResult | RichEditorTextSpanResult> =
-        this.ctl.getSpans({ start: pi.s, end: pi.e });
+        RichIO.spans(this.ctl, { start: pi.s, end: pi.e });
       for (const sp of spans) {
         const ts: RichEditorTextSpanResult = sp as RichEditorTextSpanResult;
         if (typeof ts.value === 'string') {
@@ -579,9 +665,77 @@ export struct RichNoteView {
     if (this.loading || !this.ready) {
       return true;
     }
+    if (v.insertValue === ' ' || v.insertValue === '　') {
+      return !this.markdown(v.insertOffset, false);
+    }
     if (v.insertValue === '\n') {
+      if (this.markdown(v.insertOffset, true)) {
+        return false;
+      }
       return this.onEnter(v.insertOffset);
     }
+    return true;
+  }
+
+  /**
+   * Markdown 行首快捷（文档/06 B5，学 Notion / Bear）：正文段落行首打下面这些再按空格，转成对应段落：
+   *   #  ## ###  → 标题 1–3；- * +  → 列表；[] [ ]  → 待办；[x]  → 已完成；>  → 引用；```  → 代码；
+   *   $$  → 打开公式编辑；---  后按回车 → 分割线；```  后按回车也转代码。
+   * 转换了返回 true（吃掉这个空格 / 回车）。
+   */
+  private markdown(off: number, enter: boolean): boolean {
+    const infos: ParaInfo[] = RichIO.infos(this.ctl, this.ctx, off, off);
+    if (infos.length === 0) {
+      return false;
+    }
+    const pi: ParaInfo = infos[0];
+    if (pi.kind !== ParaKind.P || off <= pi.s) {
+      return false;
+    }
+    const full: string = this.paraText(pi);
+    let head: string = full.substring(0, off - pi.s);
+    let delEnd: number = off;
+    // 输入法会把 [ 自动配成 []、【 配成 【】，光标停在中间：把右半边也算进前缀
+    if (!enter && ((head === '[' && full.charAt(off - pi.s) === ']') ||
+      (head === '【' && full.charAt(off - pi.s) === '】'))) {
+      head = head === '[' ? '[]' : '【】';
+      delEnd = off + 1;
+    }
+    let kind: string = '';
+    if (enter) {
+      if (head === '---' || head === '***' || head === '———') {
+        kind = ParaKind.HR;
+      } else if (head === '```' || head === '···') {
+        kind = ParaKind.CODE;
+      }
+    } else {
+      kind = mdPrefixKind(head);
+    }
+    if (kind.length === 0) {
+      return false;
+    }
+    try {
+      this.ctl.deleteSpans({ start: pi.s, end: delEnd });
+      this.ctl.setCaretOffset(pi.s);
+    } catch (e) {
+      Log.w(`Markdown 快捷删前缀失败 ${JSON.stringify(e)}`);
+      return false;
+    }
+    if (kind === 'formula') {
+      this.markDirty();
+      this.openFormula('', '', true);
+      return true;
+    }
+    if (kind === ParaKind.HR) {
+      this.insertHr();
+      return true;
+    }
+    const now: ParaInfo[] = RichIO.infos(this.ctl, this.ctx, pi.s, pi.s);
+    if (now.length > 0) {
+      this.applyKind(now[0], kind);
+    }
+    this.markDirty();
+    this.refreshFmt();
     return true;
   }
 
@@ -628,10 +782,13 @@ export struct RichNoteView {
   // ---------------- 点段首圆框：勾选 / 取消待办 ----------------
 
   private onEditorTouch(e: TouchEvent): void {
-    if (e.touches.length === 0 || this.doodle) {
+    // 抬起时 touches 可能已经空了，用 changedTouches 取这次变化的点
+    const list: TouchObject[] = e.changedTouches !== undefined && e.changedTouches.length > 0 ? e.changedTouches :
+      e.touches;
+    if (list.length === 0 || this.doodle) {
       return;
     }
-    const t: TouchObject = e.touches[0];
+    const t: TouchObject = list[0];
     if (e.type === TouchType.Down) {
       this.downX = t.x;
       this.downY = t.y;
@@ -647,7 +804,9 @@ export struct RichNoteView {
 
   private toggleTodoAt(x: number, y: number): void {
     try {
-      const pos = this.ctl.getLayoutManager().getGlyphPositionAtCoordinate(x, y);
+      // 真机核对（2026-11-06）：LayoutManager 的坐标是 px，原点是 RichEditor 左上角（含内边距）
+      const ui: UIContext = this.getUIContext();
+      const pos = this.ctl.getLayoutManager().getGlyphPositionAtCoordinate(ui.vp2px(x), ui.vp2px(y));
       const infos: ParaInfo[] = RichIO.infos(this.ctl, this.ctx, pos.position, pos.position);
       if (infos.length === 0) {
         return;
@@ -674,7 +833,7 @@ export struct RichNoteView {
     } else if (what === 'hr') {
       this.insertHr();
     } else if (what === 'formula') {
-      this.openFormula('', '');
+      this.openFormula('', '', true);
     } else if (what === 'hand') {
       this.openInk(MODE_TEXT);
     } else if (what === 'mathhand') {
@@ -741,9 +900,11 @@ export struct RichNoteView {
 
   // ---------------- 公式 ----------------
 
-  private openFormula(tex: string, key: string): void {
+  /** block：新公式独占一行居中（插入菜单的“公式”、行首 $$）；手写面板的公式与点开重编的公式是行内 */
+  private openFormula(tex: string, key: string, block: boolean = false): void {
     this.formulaInit = tex;
     this.formulaKey = key;
+    this.formulaBlock = block;
     this.formulaSheet = true;
   }
 
@@ -757,7 +918,7 @@ export struct RichNoteView {
   /** 图片段 id 所在位置（同一公式插了多处时取第一处） */
   private imageOffset(id: string): number {
     try {
-      const spans: Array<RichEditorImageSpanResult | RichEditorTextSpanResult> = this.ctl.getSpans();
+      const spans: Array<RichEditorImageSpanResult | RichEditorTextSpanResult> = RichIO.spans(this.ctl);
       for (const sp of spans) {
         const im: RichEditorImageSpanResult = sp as RichEditorImageSpanResult;
         if (typeof (sp as RichEditorTextSpanResult).value === 'string') {
@@ -788,18 +949,45 @@ export struct RichNoteView {
     run.w = Math.round(img.w * FORMULA_SCALE * 10) / 10;
     run.h = Math.round(img.h * FORMULA_SCALE * 10) / 10;
     let off: number = this.ctl.getCaretOffset();
+    let block: boolean = this.formulaBlock;
     if (this.formulaKey.length > 0) {
       const at: number = this.imageOffset(`f:${this.formulaKey}`);
       if (at >= 0) {
         this.ctl.deleteSpans({ start: at, end: at + 1 });
         off = at;
+        block = false;  // 原地替换，保持原来的行内 / 独占一行
       }
     }
     this.ctx.contentW = this.contentW;
+    const body: RichEditorTextStyle = RichIO.textStyleOf(ParaKind.P, undefined, DEFAULT_COLOR);
+    if (block) {
+      // 块级公式：独占一段、居中（华为笔记 / Notion 的公式块）；光标所在段有字就在段末另起一段
+      const infos: ParaInfo[] = RichIO.infos(this.ctl, this.ctx, off, off);
+      if (infos.length > 0 && this.paraText(infos[0]).length > 0) {
+        off = this.paraEnd(infos[0]);
+        this.ctl.addTextSpan('\n', { offset: off, style: body });
+        off += 1;
+      }
+    }
     if (RichIO.addImage(this.ctl, run, this.ctx, off)) {
-      this.ctl.setCaretOffset(off + 1);
+      if (block) {
+        this.ctl.updateParagraphStyle({ start: off, end: off + 1, style: { textAlign: TextAlign.Center } });
+        this.ctl.addTextSpan('\n', { offset: off + 1, style: body });
+        this.ctl.setCaretOffset(off + 2);
+        // 公式后面的新段落回到左对齐：文末空段落用“将要输入的段落样式”（真机：给文末之外的范围
+        // updateParagraphStyle 会落到公式那一段上，把居中冲掉）
+        const after: ParaInfo[] = RichIO.infos(this.ctl, this.ctx, off + 2, off + 2);
+        if (after.length > 0 && after[0].e > after[0].s) {
+          this.ctl.updateParagraphStyle({ start: after[0].s, end: after[0].e, style: { textAlign: TextAlign.Start } });
+        } else {
+          this.typingPara({ textAlign: TextAlign.Start });
+        }
+      } else {
+        this.ctl.setCaretOffset(off + 1);
+      }
     }
     this.formulaKey = '';
+    this.formulaBlock = false;
     this.markDirty();
   }
 
@@ -928,12 +1116,51 @@ export struct RichNoteView {
       this.inkOpen = false;
       this.ctl.stopEditing();
       this.doodleMounted = true;
+      // 手写层的笔迹对应正文第一屏（套件不能设滚动位置，没法跟正文同步滚）：进手写先回到顶部
+      this.scroller.scrollTo({ xOffset: 0, yOffset: 0 });
     } else if (this.doodleLoaded && this.doodlePath.length > 0) {
       this.hw.save(this.doodlePath).catch((e: BusinessError) => {
         Log.e(`手写层保存失败 ${e.code} ${e.message}`);
       });
+      this.snapDoodle();
     }
     this.doodle = on;
+  }
+
+  /**
+   * 文字模式下手写层不显示（套件自带的底部工具条会一直挡着），改为在同一位置放一张手写内容的快照：
+   * HandwriteController.getContentRange() 取有笔迹的范围，getThumbnail(范围) 出图。
+   */
+  private async snapDoodle(): Promise<void> {
+    if (!this.doodleLoaded) {
+      return;
+    }
+    try {
+      const r = this.hw.getContentRange();  // 套件里的 Rect 没导出，与 ArkUI 的 Rect 组件同名，这里不写类型
+      Log.i(`手写层内容范围 ${JSON.stringify(r)}`);
+      if (r === undefined || r.right - r.left < 1 || r.bottom - r.top < 1) {
+        this.setDoodleSnap(undefined, []);
+        return;
+      }
+      const ui: UIContext = this.getUIContext();
+      // 真机核对（2026-11-06）：范围是组件内 px；getThumbnail 返回的图与组件同大（2800×1401 px），
+      // 横向是整宽、纵向从范围的 top 开始截，所以快照放在 (0, top)
+      const pm: image.PixelMap = await this.hw.getThumbnail(r);
+      const info: image.ImageInfo = pm.getImageInfoSync();
+      Log.i(`手写层快照 ${info.size.width}x${info.size.height} px`);
+      this.setDoodleSnap(pm, [0, ui.px2vp(r.top), ui.px2vp(info.size.width), ui.px2vp(info.size.height)]);
+    } catch (e) {
+      Log.w(`手写层快照失败 ${JSON.stringify(e)}`);
+    }
+  }
+
+  private setDoodleSnap(pm: image.PixelMap | undefined, rect: number[]): void {
+    const old: image.PixelMap | undefined = this.doodleSnap;
+    this.doodleSnap = pm;
+    this.doodleRect = rect;
+    if (old !== undefined && old !== pm) {
+      old.release();
+    }
   }
 
   @Builder
@@ -946,6 +1173,9 @@ export struct RichNoteView {
             this.hw.onLoad((err: BusinessError, path: string) => {
               this.doodleLoaded = !(err !== undefined && err !== null && err.message === 'load failed');
               Log.i(`手写层加载 ${path} ${this.doodleLoaded}`);
+              if (!this.doodle) {
+                this.snapDoodle();
+              }
             });
             this.hw.load(this.doodlePath);
           } catch (e) {
@@ -983,7 +1213,7 @@ export struct RichNoteView {
             RichEditor({ controller: this.ctl })
               .width('100%')
               .constraintSize({ minHeight: Math.max(200, this.viewH - 8) })
-              .padding({ left: PAD_X, right: PAD_X, top: 24, bottom: this.inkOpen ? this.inkPanelH() + 60 : 160 })
+              .padding({ left: PAD_X, right: PAD_X, top: PAD_TOP, bottom: this.inkOpen ? this.inkPanelH() + 60 : 160 })
               .placeholder('从这里开始写…', { font: { size: 16 }, fontColor: Colors.textTertiary })
               .caretColor(Colors.accent)
               .selectedBackgroundColor('#332F80ED')
@@ -1003,6 +1233,20 @@ export struct RichNoteView {
         .scrollBar(BarState.Auto)
         .edgeEffect(EdgeEffect.Spring)
         .align(Alignment.Top)
+        // 手写层画在正文第一屏的位置上：手写时正文不滚，文字模式下笔迹快照跟着正文滚
+        .enableScrollInteraction(!this.doodle)
+        .onDidScroll(() => {
+          this.scrollY = this.scroller.currentOffset().yOffset;
+        })
+
+        if (!this.doodle && this.doodleSnap !== undefined && this.doodleRect.length === 4) {
+          Image(this.doodleSnap)
+            .position({ x: this.doodleRect[0], y: this.doodleRect[1] - this.scrollY })
+            .width(this.doodleRect[2])
+            .height(this.doodleRect[3])
+            .objectFit(ImageFit.Fill)
+            .hitTestBehavior(HitTestMode.None)
+        }
 
         if (this.doodleMounted) {
           this.doodleLayer()
@@ -1015,6 +1259,7 @@ export struct RichNoteView {
       .width('100%')
       .layoutWeight(1)
       .backgroundColor(Colors.bgContent)
+      .clip(true)  // 笔迹快照随正文上移时不盖到功能区上
       .onAreaChange((o: Area, n: Area) => {
         this.viewH = n.height as number;
         this.contentW = Math.min(MAX_W, n.width as number) - 2 * PAD_X;

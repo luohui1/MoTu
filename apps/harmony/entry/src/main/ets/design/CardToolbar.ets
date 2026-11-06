@@ -219,6 +219,35 @@ struct TabItem {
   }
 }
 
+/** 分段开关里的一段 */
+@Component
+struct SegItem {
+  @Prop icon: Resource;
+  @Prop label: string = '';
+  @Prop on: boolean = false;
+  onTap: () => void = () => {
+  };
+
+  build() {
+    Row({ space: 4 }) {
+      SymbolGlyph(this.icon)
+        .fontSize(16)
+        .fontColor([this.on ? Colors.accent : Colors.textSecondary])
+      Text(this.label)
+        .fontSize(13)
+        .fontWeight(this.on ? FontWeight.Medium : FontWeight.Normal)
+        .fontColor(this.on ? Colors.textPrimary : Colors.textSecondary)
+    }
+    .height(28)
+    .padding({ left: 12, right: 12 })
+    .borderRadius(Radius.pill)
+    .backgroundColor(this.on ? Colors.bgContent : Color.Transparent)
+    .shadow(this.on ? SEG_SHADOW_ON : SEG_SHADOW_OFF)
+    .accessibilityText(this.label)
+    .onClick(() => this.onTap())
+  }
+}
+
 /** 选择 / 笔（富文本页：文字 / 手写）：分段开关（灰底胶囊，选中的一段白底 + 浅阴影） */
 @Component
 struct ModeSwitch {
@@ -232,30 +261,11 @@ struct ModeSwitch {
   onPen: () => void = () => {
   };
 
-  @Builder
-  seg(icon: Resource, label: string, on: boolean, onTap: () => void) {
-    Row({ space: 4 }) {
-      SymbolGlyph(icon)
-        .fontSize(16)
-        .fontColor([on ? Colors.accent : Colors.textSecondary])
-      Text(label)
-        .fontSize(13)
-        .fontWeight(on ? FontWeight.Medium : FontWeight.Normal)
-        .fontColor(on ? Colors.textPrimary : Colors.textSecondary)
-    }
-    .height(28)
-    .padding({ left: 12, right: 12 })
-    .borderRadius(Radius.pill)
-    .backgroundColor(on ? Colors.bgContent : Color.Transparent)
-    .shadow(on ? SEG_SHADOW_ON : SEG_SHADOW_OFF)
-    .accessibilityText(label)
-    .onClick(onTap)
-  }
-
+  // 一段做成子组件（SegItem）：原来是 @Builder 按值传“选中”，切换后不刷新（2026-11-06 真机：切到手写，开关仍亮“文字”）
   build() {
     Row({ space: 2 }) {
-      this.seg(this.leftIcon, this.leftLabel, !this.penActive, () => this.onSelect())
-      this.seg(this.rightIcon, this.rightLabel, this.penActive, () => this.onPen())
+      SegItem({ icon: this.leftIcon, label: this.leftLabel, on: !this.penActive, onTap: () => this.onSelect() })
+      SegItem({ icon: this.rightIcon, label: this.rightLabel, on: this.penActive, onTap: () => this.onPen() })
     }
     .padding(2)
     .borderRadius(Radius.pill)

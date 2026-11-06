@@ -479,20 +479,70 @@ function headingOfSize(size: number): string {
 }
 
 export class RichIO {
+  /**
+   * getSpans 的安全版：真机上编辑器状态切换时（如刚改完样式、选区在末尾）会返回 undefined 而不是空数组，
+   * 直接 for..of 会抛 TypeError 闪退（2026-11-06 真机 jscrash）。一律返回数组。
+   */
+  static spans(ctl: RichEditorController, range?: RichEditorRange): Array<RichEditorImageSpanResult | RichEditorTextSpanResult> {
+    try {
+      const r: Array<RichEditorImageSpanResult | RichEditorTextSpanResult> | undefined =
+        range === undefined ? ctl.getSpans() : ctl.getSpans(range);
+      return Array.isArray(r) ? r : [];
+    } catch (e) {
+      Log.w(`取文字段失败 ${JSON.stringify(e)}`);
+      return [];
+    }
+  }
+
+  /**
+   * 全部段落。真机核对（2026-11-06，API 21）：getParagraphs() 不传参、或传空范围 {c, c} 都返回 undefined；
+   * {start: 0, end: -1} 返回全部段落；段落范围是 [起, 止)，段末的换行符算在本段里（"ab\ncd" → [0,3] [3,5]）。
+   * 所以一律取全部段落，再自己挑与范围相交的那几段。
+   */
+  static paras(ctl: RichEditorController): RichEditorParagraphResult[] {
+    try {
+      const r: RichEditorParagraphResult[] | undefined = ctl.getParagraphs({ start: 0, end: -1 });
+      return Array.isArray(r) ? r : [];
+    } catch (e) {
+      Log.w(`取段落失败 ${JSON.stringify(e)}`);
+      return [];
+    }
+  }
+
+  /** 与 [start, end) 相交的段落；start === end（光标）时取光标所在段 */
+  static parasAt(ctl: RichEditorController, start: number, end: number): RichEditorParagraphResult[] {
+    const all: RichEditorParagraphResult[] = RichIO.paras(ctl);
+    const out: RichEditorParagraphResult[] = [];
+    for (let i = 0; i < all.length; i++) {
+      const pr: RichEditorParagraphResult = all[i];
+      if (pr === undefined || pr.range === undefined) {
+        continue;
+      }
+      const s: number = pr.range[0];
+      const e: number = pr.range[1];
+      const last: boolean = i === all.length - 1;
+      if (end > start) {
+        if (s < end && (e > start || (last && e === start))) {
+          out.push(pr);
+        }
+      } else if ((start >= s && start < e) || (last && start === e)) {
+        out.push(pr);
+        break;
+      }
+    }
+    return out;
+  }
+
   /** 把编辑器内容读成文档 JSON */
   static read(ctl: RichEditorController, ctx: RichCtx): DocJ {
     const doc: DocJ = new DocJ();
-    let spans: Array<RichEditorImageSpanResult | RichEditorTextSpanResult> = [];
-    let paras: RichEditorParagraphResult[] = [];
-    try {
-      spans = ctl.getSpans();
-      paras = ctl.getParagraphs();
-    } catch (e) {
-      Log.w(`读富文本失败 ${JSON.stringify(e)}`);
-      return doc;
-    }
+    const spans: Array<RichEditorImageSpanResult | RichEditorTextSpanResult> = RichIO.spans(ctl);
+    const paras: RichEditorParagraphResult[] = RichIO.paras(ctl);
     const pieces: Piece[] = [];
     for (const sp of spans) {
+      if (sp === undefined || sp.spanPosition === undefined || sp.spanPosition.spanRange === undefined) {
+        continue;
+      }
       const ts: RichEditorTextSpanResult = sp as RichEditorTextSpanResult;
       const p: Piece = new Piece();
       p.s = sp.spanPosition.spanRange[0];
@@ -512,6 +562,9 @@ export class RichIO {
       pieces.push(p);
     }
     for (const pr of paras) {
+      if (pr === undefined || pr.range === undefined) {
+        continue;
+      }
       const ps: number = pr.range[0];
       const pe: number = pr.range[1];
       const pj: ParaJ = new ParaJ();
@@ -530,7 +583,7 @@ export class RichIO {
           continue;
         }
         if (p.img !== undefined) {
-          if (p.s < ps || p.s > pe) {
+          if (p.s < ps || p.s >= pe) {  // 段落范围是 [起, 止)，止处的图片属于下一段
             continue;
           }
           if (p.img === 'hr') {
@@ -788,17 +841,61 @@ export class RichIO {
     }
   }
 
-  /** 范围内各段落：起止、类型、缩进、对齐（工具栏显示选中态、改段落类型用） */
-  static infos(ctl: RichEditorController, ctx: RichCtx, start: number, end: number): ParaInfo[] {
-    const out: ParaInfo[] = [];
-    let paras: RichEditorParagraphResult[] = [];
-    try {
-      paras = ctl.getParagraphs({ start: start, end: Math.max(start, end) });
-    } catch (e) {
-      Log.w(`取段落失败 ${JSON.stringify(e)}`);
-      return out;
+  /** 位置 pos 前一个字是不是换行符 */
+  private static newlineBefore(ctl: RichEditorController, pos: number): boolean {
+    if (pos <= 0) {
+      return false;
     }
+    for (const sp of RichIO.spans(ctl, { start: pos - 1, end: pos })) {
+      const ts: RichEditorTextSpanResult = sp as RichEditorTextSpanResult;
+      if (typeof ts.value === 'string' && sp.spanPosition !== undefined) {
+        const i: number = pos - 1 - sp.spanPosition.spanRange[0];
+        if (i >= 0 && i < ts.value.length) {
+          return ts.value.charAt(i) === '\n';
+        }
+      }
+    }
+    return false;
+  }
+
+  /**
+   * 范围内各段落：起止、类型、缩进、对齐（工具栏显示选中态、改段落类型用）。
+   * 真机核对：文末空段落（最后按了回车、还没打字）getParagraphs 不返回。光标在那里时补一个空段落 [c, c]，
+   * 类型沿用上一段的列表 / 待办 / 引用 / 代码（RichEditor 回车时段落样式会带到新段落），否则是正文。
+   */
+  static infos(ctl: RichEditorController, ctx: RichCtx, start: number, end: number): ParaInfo[] {
+    const all: RichEditorParagraphResult[] = RichIO.paras(ctl);
+    if (end <= start) {
+      const lastPr: RichEditorParagraphResult | undefined = all.length > 0 ? all[all.length - 1] : undefined;
+      const tailEnd: number = lastPr !== undefined && lastPr.range !== undefined ? lastPr.range[1] : 0;
+      if (lastPr === undefined || (start >= tailEnd && RichIO.newlineBefore(ctl, start))) {
+        const ph: ParaInfo = new ParaInfo();
+        ph.s = start;
+        ph.e = start;
+        if (lastPr !== undefined) {
+          const prev: ParaInfo = RichIO.infoOf(ctl, ctx, lastPr);
+          if (isListLike(prev.kind) || prev.kind === ParaKind.CODE) {
+            ph.kind = prev.kind === ParaKind.DONE ? ParaKind.TODO : prev.kind;
+          }
+          ph.ind = prev.ind;
+          ph.align = prev.align;
+        }
+        return [ph];
+      }
+    }
+    const out: ParaInfo[] = [];
+    const paras: RichEditorParagraphResult[] = RichIO.parasAt(ctl, start, Math.max(start, end));
     for (const pr of paras) {
+      if (pr === undefined || pr.range === undefined) {
+        continue;
+      }
+      out.push(RichIO.infoOf(ctl, ctx, pr));
+    }
+    return out;
+  }
+
+  private static infoOf(ctl: RichEditorController, ctx: RichCtx, pr: RichEditorParagraphResult): ParaInfo {
+    {
       const pi: ParaInfo = new ParaInfo();
       pi.s = pr.range[0];
       pi.e = pr.range[1];
@@ -806,20 +903,16 @@ export class RichIO {
       pi.align = alignOf(pr.style);
       let kind: string = markerKind(pr.style, ctx.px2vp);
       if (kind === ParaKind.P) {
-        let spans: Array<RichEditorImageSpanResult | RichEditorTextSpanResult> = [];
-        try {
-          spans = ctl.getSpans({ start: pi.s, end: Math.max(pi.s + 1, pi.e) });
-        } catch (e) {
-          spans = [];
-        }
+        const spans: Array<RichEditorImageSpanResult | RichEditorTextSpanResult> =
+          RichIO.spans(ctl, { start: pi.s, end: Math.max(pi.s + 1, pi.e) });
         for (const sp of spans) {
           const ts: RichEditorTextSpanResult = sp as RichEditorTextSpanResult;
           if (typeof ts.value === 'string' && ts.symbolSpanStyle === undefined) {
             if (ts.value.replace(new RegExp('\n', 'g'), '').length === 0 && spans.length > 1) {
               continue;
             }
-            kind = headingOfSize(ts.textStyle.fontSize);
-            if (kind === ParaKind.P && (ts.textStyle.fontFamily ?? '').indexOf(MONO) >= 0) {
+            kind = ts.textStyle !== undefined ? headingOfSize(ts.textStyle.fontSize) : ParaKind.P;
+            if (kind === ParaKind.P && ts.textStyle !== undefined && (ts.textStyle.fontFamily ?? '').indexOf(MONO) >= 0) {
               kind = ParaKind.CODE;
             }
             break;
@@ -834,9 +927,8 @@ export class RichIO {
         }
       }
       pi.kind = kind;
-      out.push(pi);
+      return pi;
     }
-    return out;
   }
 
   /**
