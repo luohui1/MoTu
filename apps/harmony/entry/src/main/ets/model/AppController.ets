@@ -1219,9 +1219,9 @@ export class AppController implements AppActions {
     this.closeFloatingSidebar();
   }
 
-  /** 笔记模板：先走现有新建流程建富文本笔记（标题取模板名）；模板内容填充等 B7 富文本编辑器接入后由它完成 */
+  /** 笔记模板：走现有新建流程建手写笔记（标题取模板名）；模板内容以后作为纸张底图接入（富文本已取消） */
   useNoteTemplate(templateId: string, name: string): void {
-    this.model.newKind = NoteKind.Rich;
+    this.model.newKind = NoteKind.Ink;
     this.model.newTitle = name;
     this.model.newDocName = '';
     this.model.newTemplateId = '';
