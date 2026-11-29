@@ -1,0 +1,16 @@
+{
+  "name": "墨图 MoTu",
+  "short_name": "墨图",
+  "description": "手写笔记与无边界思维导图创作工具",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F6F5F1",
+  "theme_color": "#245BDB",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

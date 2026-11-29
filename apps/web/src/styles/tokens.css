@@ -1,0 +1,120 @@
+/*
+ * 墨图（MoTu）产品级 2.0 设计令牌：
+ *   light = 「素宣」暖纸质感（告别冰冷纯灰后台）
+ *   dark  = 「松烟」深灰护眼质感（零硬编码刺眼白底）
+ */
+
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+  --bg-canvas: #f6f5f1;
+  --bg-sidebar: #efece6;
+  --bg-content: #ffffff;
+  --bg-elevated: rgba(255, 255, 255, 0.9);
+  --bg-glass: rgba(255, 255, 255, 0.86);
+  --bg-pill: #eae6dd;
+  --bg-map: #f7f6f2;
+  --map-dot: #d9d5c9;
+  --bg-paper: #faf7f0;
+  --paper-rule: #e6dfd0;
+  --line-subtle: #e6e3dc;
+  --line-strong: #d3cec2;
+
+  --text-primary: #17191e;
+  --text-secondary: #5a606d;
+  --text-tertiary: #8b909a;
+
+  --accent: #245bdb;
+  --accent-hover: #1d4dc0;
+  --accent-soft: #e8effd;
+  --on-accent: #ffffff;
+  --danger: #e04457;
+  --danger-soft: #fde8eb;
+  --star-gold: #e59917;
+
+  --shadow-card: 0 4px 14px rgba(15, 23, 42, 0.04);
+  --shadow-float: 0 12px 32px rgba(15, 23, 42, 0.11), 0 2px 6px rgba(15, 23, 42, 0.05);
+  --shadow-book: 0 12px 24px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.08);
+  --badge-frosted: rgba(255, 255, 255, 0.86);
+  --badge-frosted-border: rgba(23, 25, 30, 0.08);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg-canvas: #111317;
+  --bg-sidebar: #161920;
+  --bg-content: #1e232d;
+  --bg-elevated: rgba(30, 35, 45, 0.94);
+  --bg-glass: rgba(26, 31, 40, 0.88);
+  --bg-pill: #232834;
+  --bg-map: #151820;
+  --map-dot: #262c3a;
+  --bg-paper: #21242b;
+  --paper-rule: #2d323e;
+  --line-subtle: #2a303d;
+  --line-strong: #394152;
+
+  --text-primary: #edf0f5;
+  --text-secondary: #a3adc2;
+  --text-tertiary: #6b7488;
+
+  --accent: #60a5fa;
+  --accent-hover: #3b82f6;
+  --accent-soft: rgba(96, 165, 250, 0.18);
+  --on-accent: #0f172a;
+  --danger: #ec7784;
+  --danger-soft: rgba(236, 119, 132, 0.18);
+  --star-gold: #eba329;
+
+  --shadow-card: 0 4px 16px rgba(0, 0, 0, 0.28);
+  --shadow-float: 0 16px 38px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --shadow-book: 0 14px 28px rgba(0, 0, 0, 0.45);
+  --badge-frosted: rgba(30, 35, 45, 0.86);
+  --badge-frosted-border: rgba(255, 255, 255, 0.12);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: 'HarmonyOS Sans SC', 'MiSans', 'PingFang SC', 'Microsoft YaHei UI', 'Segoe UI', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+button {
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 999px;
+}

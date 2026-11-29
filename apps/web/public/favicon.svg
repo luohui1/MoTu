@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="motuBg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#316CF4" />
+      <stop offset="100%" stop-color="#1B46B8" />
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#motuBg)" />
+  <circle cx="19" cy="32" r="5" fill="#FFFFFF" />
+  <path d="M24 32 C33 32 33 20 43 20" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round" />
+  <path d="M24 32 C33 32 33 44 43 44" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round" />
+  <circle cx="45" cy="20" r="4.5" fill="#93C5FD" />
+  <circle cx="45" cy="44" r="4.5" fill="#86EFAC" />
+</svg>

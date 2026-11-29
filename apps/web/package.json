@@ -1,0 +1,25 @@
+{
+  "name": "motu-web",
+  "version": "2.0.0",
+  "private": true,
+  "description": "墨图 (MoTu) · 产品级 2.0 Web 端（无边界思维导图 + 压感手写笔记）",
+  "type": "module",
+  "scripts": {
+    "sync-assets": "node ./scripts/sync-assets.mjs",
+    "dev": "node ./scripts/sync-assets.mjs && vite",
+    "build": "node ./scripts/sync-assets.mjs && tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.0",
+    "vite": "^6.1.0"
+  }
+}

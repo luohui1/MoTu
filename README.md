@@ -18,6 +18,25 @@
 | `文档/07-打磨清单.md` | 真机截图逐张盘点的乱与不统一（顶栏两套、新建入口四个、工具栏跳动、笔栏两套、按钮四种、开发项外露…）、十条统一规则 R1–R10、逐页改法、验收与分派 | v0.1 |
 | `设计/style-guide.html` | 可在浏览器打开的样式指南与三端界面样稿，支持深浅色 | v0.1 |
 
+## Web 端构建与在线预览（`apps/web/`）
+
+Web 端完整复用根目录 `素材/` 的全部导图主题、模板、手写纸张与封面插画，采用 IndexedDB 本地持久化，并支持导出 2x 高清 PNG 与 JSON 备份：
+
+```powershell
+cd apps/web
+npm install
+npm run dev     # 自动同步素材并启动本地开发服务器 http://127.0.0.1:5173
+```
+
+构建生产静态包：
+
+```powershell
+cd apps/web
+npm run build   # 产出 apps/web/dist/
+```
+
+推送 `master` 分支时，GitHub Actions（[.github/workflows/deploy-web.yml](.github/workflows/deploy-web.yml)）会自动构建并发布到 GitHub Pages。
+
 ## 鸿蒙外壳构建与运行
 
 工程在 `apps/harmony/`（HarmonyOS NEXT，API 12+，Stage 模型，ArkTS + C++ NAPI），说明见 [apps/harmony/README.md](apps/harmony/README.md)。
