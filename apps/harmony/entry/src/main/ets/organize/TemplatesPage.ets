@@ -1,25 +1,19 @@
 /*
- * 模板中心（文档/04 2.9；06 计划 C6；2026-11-06 砍掉富文本后只剩手写 + 导图）：Tabs 两页。
- *   - 手写纸张：沙盒 motu-assets/纸张/ 的 SVG（model.papers，AssetCatalog.listPapers），"使用" = 新建手写笔记并把纸张 id
- *     存进 NoteMeta.paper（与 pen-strokes 约定）。手写页画纸张底纹要等 DevEco 6.1（API 23）的 Pen Kit 滚动接口（A2），
- *     页签上写明"纸张背景即将支持"。
- *   - 导图模板：引擎 motu_engine_list_templates()（model.templates，已按分类分组），"使用"走现有新建流程（chooseTemplate → 标题对话框）。
- * 预览：纸张直接显示 SVG；导图模板素材库还没有 preview.png，用分类色块 + 图标占位。
- * 依据：Tabs https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-container-tabs
+ * 模板中心（2026-11 全面重设计）：
+ *   - 首屏默认展示立即可用的【导图模板】，其次为【手写纸张】；
+ *   - 切换器采用系统胶囊 SegmentButton，模板卡用微缩导图分支示意装饰，点击一步直达创建画布。
  */
 import { fileUri } from '@kit.CoreFileKit';
-import { SubHeader } from '@kit.ArkUI';
+import { SegmentButton, SegmentButtonOptions, SubHeader } from '@kit.ArkUI';
 import { AppActions } from '../model/AppActions';
 import { AppModel } from '../model/AppModel';
 import { namedColor } from '../design/Palette';
 import { Colors, Radius } from '../design/Tokens';
 import { PaperInfo, TemplateGroup, TemplateInfo } from '../engine/AssetCatalog';
 
-/** 卡片最小宽 / 间距：每排几张按内容区宽度算 */
-const CARD_MIN_W: number = 180;
+const CARD_MIN_W: number = 192;
 const CARD_GAP: number = 16;
 
-/** 分类 → 语义色（导图模板占位色块） */
 function categoryColor(category: string): string {
   switch (category) {
     case '学习方法':
@@ -56,7 +50,6 @@ function uriOf(path: string): string {
   }
 }
 
-/** 一张导图模板卡：占位色块（分类色 + 图标）+ 名称 + 说明 + "使用" */
 @Component
 struct TemplateCard {
   @Prop name: string = '';
@@ -66,29 +59,65 @@ struct TemplateCard {
   onUse: () => void = () => {
   };
 
+  private accentHex(): string {
+    return namedColor(categoryColor(this.category)).hex;
+  }
+
   build() {
     Column({ space: 0 }) {
-      Stack({ alignContent: Alignment.Center }) {
+      Stack({ alignContent: Alignment.TopStart }) {
         Column()
           .width('100%')
           .height('100%')
-          .linearGradient({
-            angle: 160,
-            colors: [[namedColor(categoryColor(this.category)).soft, 0], ['#FFFFFF', 1]]
-          })
-        SymbolGlyph($r('sys.symbol.point_bottomleft_forward_to_point_topright_scurvepath'))
-          .fontSize(40)
-          .fontColor([namedColor(categoryColor(this.category)).hex])
+          .backgroundColor(`#14${this.accentHex().substring(1)}`)
+
+        // 微缩导图分支示意图
+        Row({ space: 10 }) {
+          Row() {
+            Row().width(3).height(14).borderRadius(1.5).backgroundColor(this.accentHex())
+            Row().width(22).height(4).borderRadius(2).backgroundColor(`#66${this.accentHex().substring(1)}`).margin({ left: 6 })
+          }
+          .padding({ left: 6, right: 8, top: 6, bottom: 6 })
+          .borderRadius(6)
+          .backgroundColor(Colors.bgContent)
+          .border({ width: 0.8, color: `#44${this.accentHex().substring(1)}`, radius: 6 })
+
+          Column({ space: 7 }) {
+            Row() {
+              Row().width(30).height(4).borderRadius(2).backgroundColor(`#77${this.accentHex().substring(1)}`)
+            }
+            .padding({ left: 8, right: 8, top: 5, bottom: 5 })
+            .borderRadius(6)
+            .backgroundColor(Colors.bgContent)
+            .border({ width: 0.8, color: `#33${this.accentHex().substring(1)}`, radius: 6 })
+
+            Row() {
+              Row().width(24).height(4).borderRadius(2).backgroundColor(`#55${this.accentHex().substring(1)}`)
+            }
+            .padding({ left: 8, right: 8, top: 5, bottom: 5 })
+            .borderRadius(6)
+            .backgroundColor(Colors.bgContent)
+            .border({ width: 0.8, color: `#33${this.accentHex().substring(1)}`, radius: 6 })
+          }
+          .alignItems(HorizontalAlign.Start)
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .alignItems(VerticalAlign.Center)
+
         Text(this.category)
           .fontSize(10)
-          .fontColor(namedColor(categoryColor(this.category)).hex)
-          .padding({ left: 8, right: 8, top: 2, bottom: 2 })
-          .backgroundColor('#CCFFFFFF')
-          .borderRadius(8)
-          .position({ x: 8, y: 8 })
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.accentHex())
+          .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+          .backgroundColor('#D9FFFFFF')
+          .borderRadius(Radius.pill)
+          .margin({ left: 8, top: 8 })
       }
       .width('100%')
-      .height(Math.round(this.cardW * 0.62))
+      .height(Math.round(this.cardW * 0.56))
+
       Column({ space: 4 }) {
         Text(this.name)
           .fontSize(14)
@@ -103,13 +132,17 @@ struct TemplateCard {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .lineHeight(15)
           .height(30)
-        Button('使用', { type: ButtonType.Capsule, stateEffect: true })
-          .height(28)
-          .fontSize(12)
-          .fontColor(Colors.accent)
-          .backgroundColor(Colors.accentSoft)
-          .margin({ top: 4 })
-          .onClick(() => this.onUse())
+        Row() {
+          Blank()
+          Button('使用模板', { type: ButtonType.Capsule, stateEffect: true })
+            .height(28)
+            .fontSize(12)
+            .fontColor(Colors.accent)
+            .backgroundColor(Colors.accentSoft)
+            .onClick(() => this.onUse())
+        }
+        .width('100%')
+        .margin({ top: 4 })
       }
       .alignItems(HorizontalAlign.Start)
       .width('100%')
@@ -121,11 +154,11 @@ struct TemplateCard {
     .clip(true)
     .backgroundColor(Colors.bgContent)
     .border({ width: 1, color: Colors.lineSubtle, radius: Radius.md })
+    .shadow({ radius: 6, color: '#0C0F172A', offsetX: 0, offsetY: 2 })
     .onClick(() => this.onUse())
   }
 }
 
-/** 一张纸张卡：SVG 预览 + 名称 + "使用" */
 @Component
 struct PaperCard {
   @Prop paper: PaperInfo = new PaperInfo();
@@ -147,8 +180,9 @@ struct PaperCard {
           .draggable(false)
       }
       .width('100%')
-      .height(Math.round(this.cardW * 0.62))
+      .height(Math.round(this.cardW * 0.56))
       .clip(true)
+
       Row({ space: 8 }) {
         Text(this.paper.name)
           .fontSize(14)
@@ -157,7 +191,7 @@ struct PaperCard {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
-        Button('使用', { type: ButtonType.Capsule, stateEffect: true })
+        Button('新建笔记', { type: ButtonType.Capsule, stateEffect: true })
           .height(28)
           .fontSize(12)
           .fontColor(Colors.accent)
@@ -173,6 +207,7 @@ struct PaperCard {
     .clip(true)
     .backgroundColor(Colors.bgContent)
     .border({ width: 1, color: Colors.lineSubtle, radius: Radius.md })
+    .shadow({ radius: 6, color: '#0C0F172A', offsetX: 0, offsetY: 2 })
     .onClick(() => this.onUse())
   }
 }
@@ -182,10 +217,24 @@ export struct TemplatesPage {
   @Consume('app') model: AppModel;
   actions?: AppActions;
   @State private areaW: number = 0;
-  @State private tab: number = 0;
+  @State private segIdx: number[] = [0];
+  @State private segOptions: SegmentButtonOptions = SegmentButtonOptions.capsule({
+    buttons: [{ text: '导图模板' }, { text: '手写纸张' }],
+    multiply: false,
+    fontSize: 13,
+    selectedFontSize: 13,
+    selectedFontWeight: FontWeight.Medium,
+    selectedFontColor: Colors.textPrimary,
+    selectedBackgroundColor: Colors.bgContent,
+    backgroundColor: Colors.lineSubtle
+  });
+
+  private isPaperTab(): boolean {
+    return this.segIdx.length > 0 && this.segIdx[0] === 1;
+  }
 
   private cardW(): number {
-    const w: number = (this.areaW > 0 ? this.areaW : 800) - 16;
+    const w: number = (this.areaW > 0 ? this.areaW : 800) - 24;
     const cols: number = Math.max(2, Math.floor(w / (CARD_MIN_W + CARD_GAP)));
     return Math.floor(w / cols) - CARD_GAP;
   }
@@ -196,23 +245,6 @@ export struct TemplatesPage {
       n += g.items.length;
     }
     return n;
-  }
-
-  @Builder
-  barItem(label: string, index: number) {
-    Column({ space: 4 }) {
-      Text(label)
-        .fontSize(15)
-        .fontWeight(this.tab === index ? FontWeight.Medium : FontWeight.Normal)
-        .fontColor(this.tab === index ? Colors.accent : Colors.textSecondary)
-      Row()
-        .width(24)
-        .height(3)
-        .borderRadius(2)
-        .backgroundColor(this.tab === index ? Colors.accent : Color.Transparent)
-    }
-    .height(44)
-    .justifyContent(FlexAlign.Center)
   }
 
   @Builder
@@ -230,22 +262,57 @@ export struct TemplatesPage {
   }
 
   @Builder
+  mapTab() {
+    Scroll() {
+      Column() {
+        SubHeader({ primaryTitle: '导图模板', secondaryTitle: `${this.mapCount()} 套` })
+        if (this.model.templates.length === 0) {
+          this.empty('引擎没有列出导图模板')
+        }
+        ForEach(this.model.templates, (g: TemplateGroup) => {
+          SubHeader({ primaryTitle: g.category, secondaryTitle: `${g.items.length}` })
+          Flex({ wrap: FlexWrap.Wrap }) {
+            ForEach(g.items, (t: TemplateInfo) => {
+              TemplateCard({
+                name: t.name,
+                description: t.description,
+                category: g.category,
+                cardW: this.cardW(),
+                onUse: () => this.actions?.chooseTemplate(t.id)
+              })
+            }, (t: TemplateInfo) => t.id)
+          }
+          .width('100%')
+          .padding({ left: 20, right: 4 })
+        }, (g: TemplateGroup) => `${g.category}:${g.items.length}`)
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
+      .padding({ top: 4, bottom: 48 })
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .align(Alignment.Top)
+    .scrollBar(BarState.Auto)
+    .edgeEffect(EdgeEffect.Spring)
+  }
+
+  @Builder
   paperTab() {
     Scroll() {
       Column() {
         SubHeader({ primaryTitle: '手写纸张', secondaryTitle: `${this.model.papers.length} 种` })
-        // A2 受限：Pen Kit 长画布跟随滚动的底纹要 API 23 的接口，本机 SDK 是 API 21（见 06 计划 A2）
         Row({ space: 8 }) {
           SymbolGlyph($r('sys.symbol.info_circle'))
             .fontSize(16)
             .fontColor([Colors.textTertiary])
-          Text('纸张背景即将支持：现在“使用”会新建手写笔记并记住所选纸张，手写页底纹等 DevEco 6.1（API 23）接入后显示')
+          Text('选择纸张后会直接创建手写笔记并保存纸张属性（手写页实时底纹待系统 API 23 支持）')
             .fontSize(12)
             .fontColor(Colors.textTertiary)
             .layoutWeight(1)
         }
         .width('100%')
-        .padding({ left: 24, right: 24, bottom: 12 })
+        .padding({ left: 20, right: 20, bottom: 12 })
         if (this.model.papers.length === 0) {
           this.empty('沙盒里没有纸张（素材未同步？）')
         }
@@ -255,71 +322,36 @@ export struct TemplatesPage {
           }, (p: PaperInfo) => p.id)
         }
         .width('100%')
-        .padding({ left: 16 })
+        .padding({ left: 20, right: 4 })
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
       .padding({ top: 4, bottom: 48 })
     }
     .width('100%')
-    .height('100%')
-    .align(Alignment.Top)
-    .scrollBar(BarState.Auto)
-    .edgeEffect(EdgeEffect.Spring)
-  }
-
-  @Builder
-  mapTab() {
-    Scroll() {
-      Column() {
-        if (this.model.templates.length === 0) {
-          this.empty('引擎没有列出导图模板')
-        }
-        ForEach(this.model.templates, (g: TemplateGroup) => {
-          SubHeader({ primaryTitle: g.category, secondaryTitle: `${g.items.length}` })
-          Flex({ wrap: FlexWrap.Wrap }) {
-            ForEach(g.items, (t: TemplateInfo) => {
-              TemplateCard({
-                name: t.name, description: t.description, category: g.category, cardW: this.cardW(),
-                onUse: () => this.actions?.chooseTemplate(t.id)
-              })
-            }, (t: TemplateInfo) => t.id)
-          }
-          .width('100%')
-          .padding({ left: 16 })
-        }, (g: TemplateGroup) => `${g.category}:${g.items.length}`)
-      }
-      .width('100%')
-      .alignItems(HorizontalAlign.Start)
-      .padding({ top: 4, bottom: 48 })
-    }
-    .width('100%')
-    .height('100%')
+    .layoutWeight(1)
     .align(Alignment.Top)
     .scrollBar(BarState.Auto)
     .edgeEffect(EdgeEffect.Spring)
   }
 
   build() {
-    Column() {
-      Tabs({ barPosition: BarPosition.Start, index: this.tab }) {
-        TabContent() {
-          this.paperTab()
+    Column({ space: 6 }) {
+      Row() {
+        Column() {
+          SegmentButton({ options: this.segOptions, selectedIndexes: $segIdx })
         }
-        .tabBar(this.barItem(`手写纸张 ${this.model.papers.length}`, 0))
-        TabContent() {
-          this.mapTab()
-        }
-        .tabBar(this.barItem(`导图模板 ${this.mapCount()}`, 1))
+        .width(240)
       }
-      .barMode(BarMode.Fixed)
-      .barWidth(320)
-      .barHeight(44)
-      .onChange((i: number) => {
-        this.tab = i;
-      })
       .width('100%')
-      .layoutWeight(1)
+      .justifyContent(FlexAlign.Center)
+      .padding({ top: 6, bottom: 2 })
+
+      if (this.isPaperTab()) {
+        this.paperTab()
+      } else {
+        this.mapTab()
+      }
     }
     .width('100%')
     .height('100%')

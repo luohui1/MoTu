@@ -119,6 +119,7 @@ public:
     int selRev = 0;                  // 用户点选（外壳据此弹出气泡）
     std::string editCard;            // 请求外壳编辑这张卡片
     std::string editPart = "title";  // 编辑哪一块：title（标题框）/ body（正文面板）/ formula（公式面板）
+    bool editFresh = false;          // 本次 edit_req 是否来自新建空白卡片（外壳只选中不强弹重面板）
     int editRev = 0;
     int editIndex = -1;              // 点中的字位（UTF-16，公式算 1；-1 = 不知道）
     int editMath = -1;               // 点中的是正文里的公式：它的位置（-1 = 没点中公式）
@@ -181,6 +182,9 @@ public:
     /** 加下一级的“＋”钮：只选中一张卡片时在它右侧（视图半径 11 vp），点一下 = 工具栏“下游” */
     bool addChildBtn(float zoom, float &bx, float &by) const;
     bool hitAddChild(float cx, float cy, float zoom) const;
+    /** 加同级的“＋”钮：只选中一张有上游的卡片时在它底部（视图半径 11 vp），点一下 = 工具栏“同级” */
+    bool addSiblingBtn(float zoom, float &bx, float &by) const;
+    bool hitAddSibling(float cx, float cy, float zoom) const;
     /** 卡片左侧折叠钮 ⊖ 的圆心（内容坐标；与渲染同一位置：左边缘外 11、垂直居中）；没有下游的卡片没有 */
     bool collapseBtn(const std::string &id, float &bx, float &by) const;
     /** (cx, cy) 点中哪张卡片的折叠钮（命中半径 18 视图 vp，即 36 vp 宽；离得最近的那个），没有为空 */
@@ -266,11 +270,13 @@ public:
 
 private:
     enum class Drag { None, CardPress, CardMove, CardResize, LinkPress, LinkFromPort, FramePress, FrameMove, FrameResize, Box, TextSel,
-                      AddPress, CollapsePress };
+                      AddPress, AddSiblingPress, CollapsePress };
     Drag drag_ = Drag::None;
     std::string dragId_;
     /** 在卡片 p 右侧新建一张下一级并连上层级线（排在已有下一级下面），返回新卡片 id；不存撤销点、不改选中 */
     std::string addChildCard(const std::string &p);
+    /** 在卡片 p 下方新建一张同级（与 p 连到同一个上游）并置于紧邻下方，返回新卡片 id；不存撤销点、不改选中 */
+    std::string addSiblingCard(const std::string &p);
     int dragSide_ = 0;
     bool resizeLeft_ = false;
     float downX_ = 0, downY_ = 0, lastX_ = 0, lastY_ = 0, curX_ = 0, curY_ = 0;

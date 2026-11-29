@@ -6,7 +6,7 @@
 import { AppActions } from '../model/AppActions';
 import { AppModel, PickerKind } from '../model/AppModel';
 
-/** 编辑页顶栏 ⋯（07 R1）：主题 / 纸张、加标签、移动到；开发用的东西不放这里（R7） */
+/** 编辑页顶栏 ⋯（07 R1）：主题 / 纸张、加标签、移动到、删除；开发用的东西不放这里（R7） */
 @Builder
 export function noteMenu(model: AppModel, actions: AppActions | undefined, isInk: boolean) {
   Menu() {
@@ -21,6 +21,8 @@ export function noteMenu(model: AppModel, actions: AppActions | undefined, isInk
       .onClick(() => actions?.startTagging([model.openedId]))
     MenuItem({ content: '移动到…' })
       .onClick(() => actions?.startMove(model.openedId))
+    MenuItem({ content: '删除笔记' })
+      .onClick(() => actions?.deleteNote(model.openedId))
   }
 }
 

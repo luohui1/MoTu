@@ -1,25 +1,22 @@
 /*
- * 平板布局（对照华为笔记 / Goodnotes：左侧可收起的笔记列表 + 顶部一条工具栏 + 干净的内容区）：
- *   - SideBarContainer（AUTO：宽屏嵌入、窄屏覆盖）承载笔记列表，工具栏左端按钮收起 / 展开；
- *   - 顶栏两种（07 打磨清单 R1，2026-11-06 去掉标签页条）：首页“侧栏开关 · 当前位置 · 搜索 · ＋”；
- *     编辑页“‹ 返回 · 可改的标题 · ↶ ↷ · 分享 · ⋯”；
- *     图标全部用系统 SymbolGlyph（sys.symbol.*，名称取自 SDK ets-loader/sysResource.js）；
- *   - 手写笔记用 Pen Kit 自带工具栏；导图页底部是同样形式的一条浮动工具（见 EngineView.mapDock）。
- * 依据：
- *   SideBarContainer https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-container-sidebarcontainer
- *   SymbolGlyph https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-basic-components-symbolglyph
+ * 平板布局（2026-11 全面重设计）：
+ *   - 首页 / 列表顶栏（56vp）：仅在侧栏收起或浮层时显示展开侧栏钮 + 大字号当前位置标题 + 搜索轻胶囊 +
+ *     [+ 导图] [+ 手写] 一步直达胶囊 + 从模板新建按钮；
+ *   - 编辑页顶栏（52vp）：‹ 返回 · 笔记类型徽标 · 可编辑标题 · ↶ ↷（导图）· 分享 · ⋯。
  */
 import { AppActions } from '../model/AppActions';
 import { AppModel, HomeSection, SIDEBAR_EMBED_MIN } from '../model/AppModel';
-import { Colors, Dims, Motion } from '../design/Tokens';
+import { Colors, Dims, Motion, Radius } from '../design/Tokens';
 import { ContentArea } from './ContentArea';
 import { HomeSidebar } from './HomeSidebar';
 import { noteMenu } from './MoreMenu';
 import { NoteKind, NoteMeta } from '../workspace/NoteMeta';
 
-const TOOLBAR_HEIGHT: number = 52;
+const HOME_TOP_H: number = 56;
+const EDIT_TOP_H: number = 52;
+const SIDEBAR_WIDTH: number = 276;
+const MIN_SIDEBAR_WIDTH: number = 252;
 
-/** 编辑页顶栏的标题：直接改（回车 / 失焦提交，空 = “未命名”）；换笔记时跟着换 */
 @Component
 struct TitleField {
   @Prop @Watch('onTitle') title: string = '';
@@ -51,7 +48,7 @@ struct TitleField {
       .placeholderColor(Colors.textTertiary)
       .backgroundColor(Color.Transparent)
       .height(40)
-      .padding({ left: 8, right: 8 })
+      .padding({ left: 6, right: 8 })
       .constraintSize({ maxWidth: 420 })
       .enterKeyType(EnterKeyType.Done)
       .accessibilityText('笔记标题')
@@ -62,10 +59,6 @@ struct TitleField {
       .onBlur(() => this.commit())
   }
 }
-
-const SIDEBAR_WIDTH: number = 300;
-/** 侧栏最小宽度；加上内容区最小宽度 = SIDEBAR_EMBED_MIN（AUTO 嵌入 / 浮层分界） */
-const MIN_SIDEBAR_WIDTH: number = 260;
 
 @Component
 export struct TabletLayout {
@@ -79,15 +72,15 @@ export struct TabletLayout {
     }
     switch (this.model.section) {
       case HomeSection.Recent:
-        return '最近';
+        return '最近使用';
       case HomeSection.Starred:
-        return '收藏';
+        return '星标收藏';
       case HomeSection.Trash:
         return '回收站';
       case HomeSection.Search:
-        return '搜索';
+        return '搜索笔记';
       case HomeSection.Tags:
-        return '标签';
+        return '标签管理';
       case HomeSection.Settings:
         return '设置';
       case HomeSection.Templates:
@@ -95,7 +88,7 @@ export struct TabletLayout {
       case HomeSection.Notebook:
         return this.model.notebook(this.model.notebookId)?.name ?? '墨图';
       default:
-        return '墨图';
+        return '书架首页';
     }
   }
 
@@ -108,16 +101,21 @@ export struct TabletLayout {
     return n !== undefined && n.kind === NoteKind.Ink;
   }
 
+  private showOpenSidebarBtn(): boolean {
+    return !this.model.sidebarOpen || this.model.sidebarFloats();
+  }
+
   @Builder
-  toolButton(icon: Resource, onTap: () => void) {
+  toolButton(icon: Resource, label: string, onTap: () => void) {
     Button({ type: ButtonType.Circle, stateEffect: true }) {
       SymbolGlyph(icon)
-        .fontSize(22)
+        .fontSize(21)
         .fontColor([Colors.textPrimary])
     }
     .width(Dims.hitTouch)
     .height(Dims.hitTouch)
     .backgroundColor(Color.Transparent)
+    .accessibilityText(label)
     .onClick(onTap)
   }
 
@@ -125,7 +123,7 @@ export struct TabletLayout {
   iconButton(icon: Resource, label: string, on: boolean, onTap: () => void) {
     Button({ type: ButtonType.Circle, stateEffect: true }) {
       SymbolGlyph(icon)
-        .fontSize(22)
+        .fontSize(21)
         .fontColor([on ? Colors.textPrimary : Colors.textTertiary])
     }
     .width(Dims.hitTouch)
@@ -136,16 +134,17 @@ export struct TabletLayout {
     .onClick(onTap)
   }
 
-  /**
-   * 顶栏只有两种（07 R1，去掉打开笔记的标签页条：同一时间只开一篇，返回就回列表，和华为笔记一样）：
-   *   首页：侧栏开关 · 当前位置 · 搜索 · ＋；
-   *   编辑页：‹ 返回 · 可改的标题 · ↶ ↷（导图；手写页用 Pen Kit 自带的）· 分享 · ⋯。不放搜索 / 新建 / 布局。
-   */
   @Builder
   topToolbar() {
     if (this.model.openedId.length > 0) {
       Row({ space: 4 }) {
-        this.toolButton($r('sys.symbol.chevron_left'), () => this.actions?.closeNote())
+        this.toolButton($r('sys.symbol.chevron_left'), '返回', () => this.actions?.closeNote())
+        SymbolGlyph(this.isInk()
+          ? $r('sys.symbol.stylus_and_scribble')
+          : $r('sys.symbol.point_bottomleft_forward_to_point_topright_scurvepath'))
+          .fontSize(17)
+          .fontColor([Colors.accent])
+          .margin({ left: 2 })
         TitleField({ title: this.model.openedNote()?.title ?? '', noteId: this.model.openedId, actions: this.actions })
           .layoutWeight(1)
         if (!this.isInk()) {
@@ -155,7 +154,7 @@ export struct TabletLayout {
         this.iconButton($r('sys.symbol.share'), '分享', true, () => this.actions?.exportNote(this.model.openedId))
         Button({ type: ButtonType.Circle, stateEffect: true }) {
           SymbolGlyph($r('sys.symbol.more'))
-            .fontSize(22)
+            .fontSize(21)
             .fontColor([Colors.textPrimary])
         }
         .width(Dims.hitTouch)
@@ -165,37 +164,86 @@ export struct TabletLayout {
         .bindMenu(noteMenu(this.model, this.actions, this.isInk()))
       }
       .width('100%')
-      .height(TOOLBAR_HEIGHT)
+      .height(EDIT_TOP_H)
       .padding({ left: 4, right: 12 })
       .alignItems(VerticalAlign.Center)
     } else {
-      Row({ space: 4 }) {
-        this.toolButton(this.model.sidebarOpen ? $r('sys.symbol.close_sidebar') : $r('sys.symbol.open_sidebar'), () => {
-          this.model.sidebarOpen = !this.model.sidebarOpen;
-        })
+      Row({ space: 8 }) {
+        if (this.showOpenSidebarBtn()) {
+          this.toolButton($r('sys.symbol.open_sidebar'), '展开侧栏', () => {
+            this.model.sidebarOpen = true;
+          })
+        }
         Text(this.title())
-          .fontSize(17)
-          .fontWeight(FontWeight.Medium)
+          .fontSize(20)
+          .fontWeight(FontWeight.Bold)
           .fontColor(Colors.textPrimary)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .constraintSize({ maxWidth: this.portrait() ? 200 : 360 })
-          .margin({ left: 8 })
+          .constraintSize({ maxWidth: this.portrait() ? 180 : 320 })
+          .margin({ left: this.showOpenSidebarBtn() ? 0 : 8 })
+
         Blank()
-        this.toolButton($r('sys.symbol.magnifyingglass'), () => this.actions?.openSearch())
-        this.toolButton($r('sys.symbol.plus'), () => this.actions?.startNew())
+
+        // 统一搜索入口轻胶囊（非搜索页时显示）
+        if (this.model.section !== HomeSection.Search) {
+          Row({ space: 6 }) {
+            SymbolGlyph($r('sys.symbol.magnifyingglass'))
+              .fontSize(16)
+              .fontColor([Colors.textTertiary])
+            Text('搜索笔记…')
+              .fontSize(13)
+              .fontColor(Colors.textTertiary)
+          }
+          .width(this.portrait() ? 120 : 184)
+          .height(36)
+          .padding({ left: 12, right: 12 })
+          .borderRadius(Radius.pill)
+          .backgroundColor(Colors.bgContent)
+          .border({ width: 0.5, color: Colors.lineSubtle, radius: Radius.pill })
+          .onClick(() => this.actions?.openSearch())
+        }
+
+        // 一步直建：+ 导图 / + 手写 / 从模板
+        Row({ space: 5 }) {
+          SymbolGlyph($r('sys.symbol.point_bottomleft_forward_to_point_topright_scurvepath'))
+            .fontSize(15)
+            .fontColor([Colors.accent])
+          Text('+ 导图')
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(Colors.accent)
+        }
+        .height(36)
+        .padding({ left: 12, right: 12 })
+        .borderRadius(Radius.pill)
+        .backgroundColor(Colors.accentSoft)
+        .onClick(() => this.actions?.chooseKind(NoteKind.Map))
+
+        Row({ space: 5 }) {
+          SymbolGlyph($r('sys.symbol.stylus_and_scribble'))
+            .fontSize(15)
+            .fontColor([Colors.onAccent])
+          Text('+ 手写')
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(Colors.onAccent)
+        }
+        .height(36)
+        .padding({ left: 12, right: 14 })
+        .borderRadius(Radius.pill)
+        .backgroundColor(Colors.accent)
+        .onClick(() => this.actions?.chooseKind(NoteKind.Ink))
+
+        this.toolButton($r('sys.symbol.doc_plaintext_and_pencil'), '从模板创建', () => this.actions?.chooseTemplate(''))
       }
       .width('100%')
-      .height(TOOLBAR_HEIGHT)
-      .padding({ left: 12, right: 12 })
+      .height(HOME_TOP_H)
+      .padding({ left: 12, right: 16 })
       .alignItems(VerticalAlign.Center)
     }
   }
 
-  /**
-   * 竖屏侧栏浮在内容上时，内容区盖一层灰色蒙层（颜色同系统 SideBarContainerType.DISPLACE 的 #33000000），
-   * 点蒙层收起侧栏；宽屏嵌入时没有蒙层。
-   */
   @Builder
   scrim() {
     if (this.model.sidebarOpen && this.model.sidebarFloats()) {
@@ -221,8 +269,10 @@ export struct TabletLayout {
           }
           .width('100%')
           .padding({ top: this.model.safeTop })
-          .backgroundColor(Colors.bgContent)
-          .border({ width: { bottom: 0.5 }, color: Colors.lineSubtle })
+          .backgroundColor(this.model.openedId.length > 0 ? Colors.bgContent : Colors.bgCanvas)
+          .border(this.model.openedId.length > 0
+            ? { width: { bottom: 0.5 }, color: Colors.lineSubtle }
+            : { width: 0 })
 
           Stack({ alignContent: Alignment.Bottom }) {
             ContentArea({ actions: this.actions, portrait: this.portrait(), topInset: 0 })
@@ -232,7 +282,7 @@ export struct TabletLayout {
         }
         .width('100%')
         .height('100%')
-        .backgroundColor(Colors.bgContent)
+        .backgroundColor(this.model.openedId.length > 0 ? Colors.bgContent : Colors.bgCanvas)
 
         this.scrim()
       }
@@ -243,7 +293,7 @@ export struct TabletLayout {
     .showControlButton(false)
     .sideBarWidth(SIDEBAR_WIDTH)
     .minSideBarWidth(MIN_SIDEBAR_WIDTH)
-    .maxSideBarWidth(360)
+    .maxSideBarWidth(340)
     .minContentWidth(SIDEBAR_EMBED_MIN - MIN_SIDEBAR_WIDTH)
     .divider({ strokeWidth: 0.5, color: Colors.lineSubtle })
     .onChange((open: boolean) => {

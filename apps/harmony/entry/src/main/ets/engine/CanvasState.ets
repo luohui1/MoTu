@@ -50,6 +50,7 @@ export class SelInfo {
   density: string = 'card';
   collapsed: boolean = false;
   has_children: boolean = false;
+  has_parent?: boolean;
   body: string = '';
   link_kind: string = '';
   arrow: string = '';
@@ -96,6 +97,8 @@ export class RevItem {
   math?: number;
   text: string = '';
   rev: number = 0;
+  /** 本次编辑请求是否由新建空白卡片触发（仅选中，不强弹手写板） */
+  fresh?: boolean;
 }
 
 /** text_sel：手写编辑时在卡片文字上拖出来的选区（rev 变了才处理；start == end = 只挪了光标） */

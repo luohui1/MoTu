@@ -602,13 +602,15 @@ export struct HandwritePanel {
       .width('100%')
       .layoutWeight(1)
       .margin({ left: 12, right: 12, bottom: 12 })
-      .borderRadius(14)
-      .backgroundColor(Colors.bgContent)
+      .borderRadius(16)
+      .backgroundColor(Colors.bgCanvas)
     }
     .width('100%')
+    .constraintSize({ maxWidth: 780 })
     .height(this.panelH)
-    .backgroundColor(Colors.bgMap)
-    .borderRadius({ topLeft: 18, topRight: 18 })
-    .shadow(ShadowStyle.OUTER_FLOATING_SM)
+    .backgroundColor(Colors.bgContent)
+    .borderRadius(22)
+    .border({ width: 0.5, color: Colors.lineSubtle, radius: 22 })
+    .shadow(ShadowStyle.OUTER_FLOATING_MD)
   }
 }

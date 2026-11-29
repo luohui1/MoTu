@@ -1,32 +1,26 @@
 /*
- * 搜索页（文档/04 2.8；06 计划 C1）：系统 Search 组件 + 结果 List，按来源分组（笔记标题 / 摘要 / 导图卡片 / 手写文字）
+ * 搜索页（文档/04 2.8；06 计划 C1）：系统 Search 组件 + 分组白底卡片列表，按来源分组（笔记标题 / 摘要 / 导图卡片 / 手写文字）
  * 用高级组件 SubHeader 做组头；命中片段用 Text + Span 着色；输入 300 ms 防抖；搜索历史 10 条用高级组件 Chip 列出。
- * 查询由 AppActions.search 交给 NoteStore（FTS4 + ICU 分词，没有就 LIKE）。
- * 依据：Search https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-basic-components-search
- *       Chip（高级组件）https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ohos-arkui-advanced-chip
- *       SubHeader https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ohos-arkui-advanced-subheader
  */
-import { Chip, ChipSize, OperationType, SubHeader, SymbolGlyphModifier } from '@kit.ArkUI';
+import { Chip, ChipSize, OperationType, SubHeader, SymbolGlyphModifier } from '@kit.ArkUI';
 import { hideLatex } from '../common/TextUtil';
 import { AppActions } from '../model/AppActions';
 import { AppModel } from '../model/AppModel';
 import { Colors, Radius } from '../design/Tokens';
 import { HitSource, SearchHit, searchTerms } from '../workspace/NoteStore';
 import { formatTime, NoteKind, NotebookInfo } from '../workspace/NoteMeta';
+import { Log } from '../common/Log';
 
-/** 输入防抖（文档/04 2.8） */
 const DEBOUNCE_MS: number = 300;
-/** 片段最多显示多少字（命中词前后各留一段） */
 const SNIPPET_MAX: number = 80;
+const SEARCH_INPUT_ID: string = 'motuSearchInput';
 
-/** 结果分组：一个来源一组 */
 class HitGroup {
   source: HitSource = HitSource.Title;
   label: string = '';
   hits: SearchHit[] = [];
 }
 
-/** 片段切成“普通 / 高亮”交替的小段 */
 class Piece {
   text: string = '';
   hit: boolean = false;
@@ -65,7 +59,6 @@ function kindSymbol(kind: NoteKind): Resource {
   }
 }
 
-/** 取命中词附近的一段并切成高亮片（公式先换成“〔公式〕”，07 R8） */
 export function snippetPieces(raw: string, terms: string[]): Piece[] {
   const text: string = hideLatex(raw);
   const low: string = text.toLowerCase();
@@ -108,7 +101,6 @@ export function snippetPieces(raw: string, terms: string[]): Piece[] {
   return out;
 }
 
-/** 一条结果行（子组件：命中片段 / 查询词变了要刷新） */
 @Component
 struct HitRow {
   @Prop hit: SearchHit = new SearchHit();
@@ -148,8 +140,7 @@ struct HitRow {
         .fontColor([Colors.textTertiary])
     }
     .width('100%')
-    .padding({ left: 16, right: 16, top: 10, bottom: 10 })
-    .borderRadius(Radius.sm)
+    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
     .onClick(() => this.onOpen())
   }
 }
@@ -164,6 +155,16 @@ export struct SearchPage {
 
   aboutToAppear(): void {
     this.text = this.model.searchQuery;
+  }
+
+  onDidBuild(): void {
+    setTimeout(() => {
+      try {
+        this.getUIContext().getFocusController().requestFocus(SEARCH_INPUT_ID);
+      } catch (e) {
+        Log.w('搜索框自动聚焦失败');
+      }
+    }, 60);
   }
 
   aboutToDisappear(): void {
@@ -274,6 +275,7 @@ export struct SearchPage {
     Column({ space: 4 }) {
       Row() {
         Search({ value: this.text, placeholder: '搜索标题、摘要、导图卡片', controller: this.controller })
+          .id(SEARCH_INPUT_ID)
           .height(44)
           .defaultFocus(true)
           .onChange((v: string) => this.onInput(v))
@@ -281,7 +283,8 @@ export struct SearchPage {
           .layoutWeight(1)
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 8 })
+      .padding({ left: 20, right: 20, top: 8 })
+
       if (this.text.trim().length === 0) {
         if (this.model.searchHistory.length > 0) {
           this.history()
@@ -291,27 +294,44 @@ export struct SearchPage {
       } else if (this.model.searchHits.length === 0) {
         this.empty($r('sys.symbol.doc_text_magnifyingglass_fill'), '没有找到', '试试更短的词，或者换个说法')
       } else {
-        List({ space: 2 }) {
-          ForEach(this.groups(), (g: HitGroup) => {
-            ListItemGroup({ header: this.groupHeader(g) }) {
-              ForEach(g.hits, (h: SearchHit, i: number) => {
-                ListItem() {
-                  HitRow({
-                    hit: h,
-                    query: this.text,
-                    place: this.place(h.notebookId),
-                    onOpen: () => this.actions?.openSearchHit(h.noteId, this.text)
-                  })
+        Scroll() {
+          Column({ space: 10 }) {
+            ForEach(this.groups(), (g: HitGroup) => {
+              Column() {
+                this.groupHeader(g)
+                Column() {
+                  ForEach(g.hits, (h: SearchHit, i: number) => {
+                    Column() {
+                      HitRow({
+                        hit: h,
+                        query: this.text,
+                        place: this.place(h.notebookId),
+                        onOpen: () => this.actions?.openSearchHit(h.noteId, this.text)
+                      })
+                      if (i < g.hits.length - 1) {
+                        Divider().color(Colors.lineSubtle).margin({ left: 48, right: 16 })
+                      }
+                    }
+                  }, (h: SearchHit, i: number) => `${h.noteId}:${h.source}:${i}:${h.text}`)
                 }
-              }, (h: SearchHit, i: number) => `${h.noteId}:${h.source}:${i}:${h.text}`)
-            }
-          }, (g: HitGroup) => `${g.source}:${g.hits.length}`)
+                .width('100%')
+                .backgroundColor(Colors.bgContent)
+                .borderRadius(Radius.md)
+                .border({ width: 0.5, color: Colors.lineSubtle, radius: Radius.md })
+                .clip(true)
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Start)
+            }, (g: HitGroup) => `${g.source}:${g.hits.length}`)
+          }
+          .width('100%')
+          .padding({ left: 20, right: 20, bottom: 24 })
         }
         .width('100%')
         .layoutWeight(1)
+        .align(Alignment.Top)
         .edgeEffect(EdgeEffect.Spring)
         .scrollBar(BarState.Auto)
-        .padding({ left: 8, right: 8 })
       }
     }
     .width('100%')

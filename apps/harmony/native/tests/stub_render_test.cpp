@@ -1623,6 +1623,74 @@ cd"}]})");
             std::printf("  导出 PNG：%ld 字节（%s）\n", size, png.c_str());
             motu_engine_free(ex);
         }
+        // 新建空白导图（无默认“中心主题”/“新卡片”字样）+ 底部“＋ 同级”圆钮 + edit_req.fresh
+        {
+            MotuEngine *eb = motu_engine_new(assets.empty() ? nullptr : assets.c_str());
+            expect(motu_engine_new_map_note(eb, "") == 0, "空白标题新建导图");
+            ::apply(eb, R"({"cmd":"set_anim","on":false})");
+            motu_engine_render_rgba(eb, W, H, scale, frame.data(), frame.size());
+            motu::Json s0;
+            expect(motu::parseJson(state(eb), s0), "解析初始状态");
+            std::string rootTitle = "non-empty";
+            bool hasParentRoot = true;
+            if (const motu::Json *nodes = s0.get("nodes")) {
+                if (!nodes->arr.empty()) {
+                    rootTitle = nodes->arr[0].str("title");
+                }
+            }
+            if (const motu::Json *sl = s0.get("sel")) {
+                hasParentRoot = sl->boolean("has_parent", true);
+            }
+            expect(rootTitle.empty() && !s0.str("selection").empty() && !hasParentRoot,
+                   "空白导图首张根卡片为空白、默认选中且无上游");
+            const NodeInfo rootNode = nodeByTitle(eb, "");
+            // 点右侧“＋”建空白子卡片
+            pointer(eb, "down", "finger", rootNode.x + rootNode.w + 24, rootNode.y + rootNode.h / 2);
+            pointer(eb, "up", "finger", rootNode.x + rootNode.w + 24, rootNode.y + rootNode.h / 2);
+            motu_engine_render_rgba(eb, W, H, scale, frame.data(), frame.size());
+            motu::Json s1;
+            expect(motu::parseJson(state(eb), s1), "解析子卡状态");
+            const motu::Json *er1 = s1.get("edit_req");
+            const motu::Json *sl1 = s1.get("sel");
+            expect(stateNum(eb, "card_count") == 2 && sl1 != nullptr && sl1->boolean("has_parent") &&
+                       er1 != nullptr && er1->boolean("fresh"),
+                   "右侧＋建子卡后选中、有上游且标 fresh=true");
+            // 找到新子卡，点底部“＋”建空白同级卡片
+            const std::string cid = sl1->str("id");
+            NodeInfo kidNode;
+            if (const motu::Json *nodes = s1.get("nodes")) {
+                for (const auto &n : nodes->arr) {
+                    if (n.str("id") == cid) {
+                        const motu::Json *rc = n.get("rect");
+                        if (rc != nullptr && rc->arr.size() >= 4) {
+                            kidNode.x = static_cast<float>(rc->arr[0].n);
+                            kidNode.y = static_cast<float>(rc->arr[1].n);
+                            kidNode.w = static_cast<float>(rc->arr[2].n);
+                            kidNode.h = static_cast<float>(rc->arr[3].n);
+                        }
+                    }
+                }
+            }
+            pointer(eb, "down", "finger", kidNode.x + kidNode.w / 2, kidNode.y + kidNode.h + 24);
+            pointer(eb, "up", "finger", kidNode.x + kidNode.w / 2, kidNode.y + kidNode.h + 24);
+            motu_engine_render_rgba(eb, W, H, scale, frame.data(), frame.size());
+            motu::Json s2;
+            expect(motu::parseJson(state(eb), s2), "解析同级卡状态");
+            const motu::Json *er2 = s2.get("edit_req");
+            const motu::Json *sl2 = s2.get("sel");
+            bool allBlank = true;
+            if (const motu::Json *nodes = s2.get("nodes")) {
+                for (const auto &n : nodes->arr) {
+                    if (!n.str("title").empty()) {
+                        allBlank = false;
+                    }
+                }
+            }
+            expect(stateNum(eb, "card_count") == 3 && stateNum(eb, "link_count") == 2 && allBlank &&
+                       sl2 != nullptr && er2 != nullptr && er2->boolean("fresh"),
+                   "底部＋新建同级空白卡片，全图无默认文字");
+            motu_engine_free(eb);
+        }
     }
     {
         const char *papers[] = {"tianzige-light", "mizige-light", "english-4line-light", "staff-light", "cornell-light",

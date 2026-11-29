@@ -13,7 +13,7 @@ namespace motu {
 namespace {
 
 constexpr float kFont = 15, kLineH = 22, kPadY = 10, kBar = 3, kPadL = 12, kPadR = 12;
-constexpr float kMinW = 120, kMinH = 44, kMaxW = 360, kMaxResizeW = 480, kMaxResizeH = 1200;
+constexpr float kMinW = 120, kMinH = 42, kMaxW = 360, kMaxResizeW = 480, kMaxResizeH = 1200;
 constexpr float kBodyFont = 13, kBodyGap = 4;  // 正文默认字号、与标题的间距
 constexpr float kGrid = 8, kColGap = 72, kRowGap = 16;
 /** 07 M2：zoom 低于它进入简化画法（LOD） */
@@ -740,7 +740,9 @@ void CardCanvas::relayout()
         // 自动宽度上限随字号放大（大字号的标题不至于一字一行），最宽 kMaxResizeW
         const float maxW = std::min(kMaxResizeW, kMaxW * std::max(1.0f, font / kFont));
         float w = c.w > 0 ? std::max(kMinW, std::min(kMaxResizeW, c.w))
-                          : std::max(kMinW, std::min(maxW, textW(c.title.empty() ? "新卡片" : c.title, font) + kBar + kPadL + kPadR + 2));
+                          : (c.title.empty()
+                                 ? kMinW
+                                 : std::max(kMinW, std::min(maxW, textW(c.title, font) + kBar + kPadL + kPadR + 2)));
         const float pads = kBar + kPadL + kPadR;
         const bool hasBody = c.density == 1 && (!c.rich.empty() || !c.body.empty());
         if (hasBody && c.w <= 0) {
@@ -979,6 +981,25 @@ bool CardCanvas::addChildBtn(float zoom, float &bx, float &by) const
     return true;
 }
 
+bool CardCanvas::addSiblingBtn(float zoom, float &bx, float &by) const
+{
+    // 只选中一张有上游父卡片的卡片时在底部显示“＋ 同级”；拖动、改大小、框选、选字时收起
+    if (selCards.size() != 1 || !selLink.empty() || !selFrame.empty() || drag_ == Drag::CardMove ||
+        drag_ == Drag::CardResize || drag_ == Drag::Box || drag_ == Drag::TextSel) {
+        return false;
+    }
+    if (treeParent(selCards[0]).empty()) {
+        return false;
+    }
+    auto r = rects.find(selCards[0]);
+    if (r == rects.end()) {
+        return false;
+    }
+    bx = r->second.cx();
+    by = r->second.b() + kAddGap / std::max(zoom, 0.01f);
+    return true;
+}
+
 bool CardCanvas::collapseBtn(const std::string &id, float &bx, float &by) const
 {
     auto it = rects.find(id);
@@ -1014,6 +1035,12 @@ bool CardCanvas::hitAddChild(float cx, float cy, float zoom) const
 {
     float bx = 0, by = 0;
     return addChildBtn(zoom, bx, by) && std::hypot(cx - bx, cy - by) <= kAddHit / std::max(zoom, 0.01f);
+}
+
+bool CardCanvas::hitAddSibling(float cx, float cy, float zoom) const
+{
+    float bx = 0, by = 0;
+    return addSiblingBtn(zoom, bx, by) && std::hypot(cx - bx, cy - by) <= kAddHit / std::max(zoom, 0.01f);
 }
 
 float CardCanvas::cornerThr(const CRect &r, float zoom)
@@ -1480,9 +1507,14 @@ bool CardCanvas::down(float cx, float cy, const std::string &device, const std::
     guideY_.clear();
     dragOrig_.clear();
     relayout();
-    // 卡片右侧“＋”：松手时还在钮上才加下一级（按下后滑走 = 取消）
+    // 卡片右侧“＋”（下游）与底部“＋”（同级）：松手时还在钮上才新建（按下后滑走 = 取消）
     if (hitAddChild(cx, cy, zoom)) {
         drag_ = Drag::AddPress;
+        dragId_ = primary();
+        return true;
+    }
+    if (hitAddSibling(cx, cy, zoom)) {
+        drag_ = Drag::AddSiblingPress;
         dragId_ = primary();
         return true;
     }
@@ -1778,7 +1810,7 @@ bool CardCanvas::up(float cx, float cy, bool cancel, double tMs)
             break;
         }
         case Drag::AddPress: {
-            // 卡片右侧“＋”：与工具栏“下游”、Tab 同一做法；新卡片选中并请外壳打开手写面板写标题（同双击空白建卡）
+            // 卡片右侧“＋”：新建空白下一级，选中并标 fresh=true（不强弹重面板）
             float bx = 0, by = 0;
             if (cancel || card(dragId_) == nullptr || !addChildBtn(zoom_, bx, by) ||
                 std::hypot(cx - bx, cy - by) > kAddHit / std::max(zoom_, 0.01f)) {
@@ -1800,6 +1832,31 @@ bool CardCanvas::up(float cx, float cy, bool cancel, double tMs)
             editPart = "title";
             editIndex = 0;
             editMath = -1;
+            editFresh = true;
+            ++editRev;
+            changed = true;
+            break;
+        }
+        case Drag::AddSiblingPress: {
+            // 卡片底部“＋”：新建空白同级卡片，选中并标 fresh=true
+            float bx = 0, by = 0;
+            if (cancel || card(dragId_) == nullptr || !addSiblingBtn(zoom_, bx, by) ||
+                std::hypot(cx - bx, cy - by) > kAddHit / std::max(zoom_, 0.01f)) {
+                break;
+            }
+            touch();
+            const std::string id = addSiblingCard(dragId_);
+            autoTidy(id);
+            selCards = {id};
+            selLink.clear();
+            selFrame.clear();
+            ++selRev;
+            relayout();
+            editCard = id;
+            editPart = "title";
+            editIndex = 0;
+            editMath = -1;
+            editFresh = true;
             ++editRev;
             changed = true;
             break;
@@ -1906,6 +1963,7 @@ void CardCanvas::tapCard(const std::string &id, float cx, float cy)
         editPart = partAt(id, cx, cy);
         editIndex = caretAt(id, editPart, cx, cy);
         editMath = editPart == "body" ? mathAt(id, cx, cy) : -1;
+        editFresh = false;
         ++editRev;
         return;
     }
@@ -1930,6 +1988,7 @@ bool CardCanvas::tapEmpty(float cx, float cy, double tMs)
         editPart = "title";
         editIndex = 0;
         editMath = -1;
+        editFresh = false;  // 双击空白明确意图就是立即输入标题
         ++editRev;
         return true;
     }
@@ -1960,6 +2019,22 @@ std::string CardCanvas::addChildCard(const std::string &p)
     return id;
 }
 
+std::string CardCanvas::addSiblingCard(const std::string &p)
+{
+    // 同级 = 与当前卡片连到同一个上游卡片；没有上游就放在下方、不连线
+    const CRect r = rects[p];
+    const std::string up = treeParent(p);
+    const std::string id = addCard(r.x, r.b() + kRowGap, "", colorFor(p));
+    if (!up.empty()) {
+        addLink(up, id, "tree");
+        // 兄弟按纵向位置排序：放在当前卡片和下一个兄弟之间（不吸附网格，免得和下一个兄弟同高排错位）
+        if (Card *nc = card(id)) {
+            nc->y = r.b() + kRowGap * 0.5f;
+        }
+    }
+    return id;
+}
+
 bool CardCanvas::key(const std::string &k, std::string &result)
 {
     result = "{\"ok\":true}";
@@ -1985,22 +2060,7 @@ bool CardCanvas::key(const std::string &k, std::string &result)
     }
     if (k == "Tab" || k == "Enter") {
         touch();
-        const CRect r = rects[p];
-        std::string id;
-        if (k == "Tab") {
-            id = addChildCard(p);
-        } else {
-            // 同级 = 与当前卡片连到同一个上游卡片；没有上游就放在下方、不连线
-            const std::string up = treeParent(p);
-            id = addCard(r.x, r.b() + kRowGap, "", colorFor(p));
-            if (!up.empty()) {
-                addLink(up, id, "tree");
-                // 兄弟按纵向位置排序：放在当前卡片和下一个兄弟之间（不吸附网格，免得和下一个兄弟同高排错位）
-                if (Card *nc = card(id)) {
-                    nc->y = r.b() + kRowGap * 0.5f;
-                }
-            }
-        }
+        const std::string id = k == "Tab" ? addChildCard(p) : addSiblingCard(p);
         autoTidy(id);  // 07 M4：加完就排好这一棵树（XMind / MindNode 都是加节点即排好）
         selCards = {id};
         ++selRev;
@@ -2994,7 +3054,7 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
         if (lod) {
             // 色块（按填充样式）+ 一条标题占位；选中描边照画
             const bool solidL = c.fill == "solid" && c.shape != "underline";
-            const float radL = c.shape == "rect" ? S(2) : (c.shape == "pill" || c.shape == "ellipse" ? h / 2 : S(10));
+            const float radL = c.shape == "rect" ? S(2) : (c.shape == "pill" || c.shape == "ellipse" ? h / 2 : S(12));
             if (c.shape == "underline" || c.fill == "none") {
                 r.fillRoundRect(x, y + h - S(3), w, S(3), S(1.5f), cc);
             } else {
@@ -3012,7 +3072,7 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
         }
         // 07 M5 样式：形状 / 填充 / 边框（卡片颜色原来只画成 3px 左色条，看着像没生效：默认底色混一点卡片色、边线取卡片色）
         const bool ellipse = c.shape == "ellipse", underline = c.shape == "underline", bare = c.shape == "none";
-        const float rad = c.shape == "rect" ? S(2) : (c.shape == "pill" ? h / 2 : S(10));
+        const float rad = c.shape == "rect" ? S(2) : (c.shape == "pill" ? h / 2 : S(12));
         const int fillMode = c.fill == "none" ? 0 : (c.fill == "solid" ? 2 : 1);
         const bool solid = fillMode == 2 && !underline;
         const float bw = c.border < 0 ? 1.0f : static_cast<float>(c.border);
@@ -3033,7 +3093,7 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
             }
         };
         if (!underline && fillMode != 0) {
-            fillShape(x, y + S(2), w, h, rad, Rgba{0.06f, 0.09f, 0.16f, 0.06f});
+            fillShape(x, y + S(2), w, h, rad, Rgba{0.06f, 0.09f, 0.16f, 0.05f});
         }
         if (sel) {
             strokeShape(x - S(3), y - S(3), w + S(6), h + S(6), rad + S(3), S(6), withAlpha(t.accent, 0.22f));
@@ -3244,31 +3304,24 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
         }
     }
 
-    // 4b. 移动把手（四向箭头圆钮，视图上固定大小）
+    // 4b. 移动把手（极简圆角胶囊抓手 + 3 个微圆点，视图上固定大小；保持中心点与命中区域不变）
     float hx = 0, hy = 0;
     if (want(moving(primary())) && drag_ != Drag::Box && moveHandle(z, hx, hy)) {
-        const float cx = X(hx), cy = Y(hy), R = kHandleR * s;
+        const float cx = X(hx), cy = Y(hy);
         const bool active = drag_ == Drag::CardMove;
-        r.fillCircle(cx, cy + 1.5f * s, R, Rgba{0.06f, 0.09f, 0.16f, 0.10f});
-        r.fillCircle(cx, cy, R, active ? t.accent : t.cardFill);
+        const float pw = 26 * s, ph = 8 * s, pr = 4 * s;
+        r.fillRoundRect(cx - pw / 2, cy - ph / 2 + 1.0f * s, pw, ph, pr, Rgba{0.06f, 0.09f, 0.16f, 0.08f});
+        r.fillRoundRect(cx - pw / 2, cy - ph / 2, pw, ph, pr, active ? t.accent : t.cardFill);
         if (!active) {
-            r.strokeRoundRect(cx - R, cy - R, 2 * R, 2 * R, R, 1.5f * s, t.accent);
+            r.strokeRoundRect(cx - pw / 2, cy - ph / 2, pw, ph, pr, 1.0f * s, withAlpha(t.accent, 0.45f));
         }
-        const Rgba ic = active ? t.cardFill : t.accent;
-        const float a = 8 * s, hw = 1.6f * s, head = 3.2f * s;
-        r.segment(cx - a, cy, cx + a, cy, hw, hw, ic);
-        r.segment(cx, cy - a, cx, cy + a, hw, hw, ic);
-        const float dirs[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-        for (const auto &dv : dirs) {
-            const float tx = cx + dv[0] * a, ty = cy + dv[1] * a;
-            // 箭头两翼：沿反方向退 head，再向两侧张开 head
-            const float bx = tx - dv[0] * head, by = ty - dv[1] * head;
-            r.segment(tx, ty, bx - dv[1] * head, by + dv[0] * head, hw, hw, ic);
-            r.segment(tx, ty, bx + dv[1] * head, by - dv[0] * head, hw, hw, ic);
+        const Rgba dotC = active ? t.cardFill : withAlpha(t.accent, 0.85f);
+        for (int k = -1; k <= 1; ++k) {
+            r.fillCircle(cx + k * 5.0f * s, cy, 1.3f * s, dotC);
         }
     }
 
-    // 4c. 加下一级的“＋”钮（选中一张卡片时在右侧，视图上固定大小）：一小段引线 + 强调色圆 + 白色加号
+    // 4c. 加下一级的“＋”钮（选中一张卡片时在右侧，视图上固定大小）：一小段引线 + 强调色实心圆 + 白色加号
     float ax = 0, ay = 0;
     if (want(false) && addChildBtn(z, ax, ay)) {
         const float cx = X(ax), cy = Y(ay), R = kAddR * s;
@@ -3281,6 +3334,22 @@ void CardCanvas::render(Raster &r, const CView &v, const CardTheme &t, const Tex
         const Rgba white{1, 1, 1, 1};
         r.segment(cx - a, cy, cx + a, cy, hw, hw, white);
         r.segment(cx, cy - a, cx, cy + a, hw, hw, white);
+    }
+
+    // 4d. 加同级的“＋”钮（选中一张有上游的卡片时在底部，视图上固定大小）：一小段引线 + 白底强调色描边圆 + 强调色加号
+    float sxp = 0, syp = 0;
+    if (want(false) && addSiblingBtn(z, sxp, syp)) {
+        const float cx = X(sxp), cy = Y(syp), R = kAddR * s;
+        const bool pressed = drag_ == Drag::AddSiblingPress;
+        const float edge = cy - kAddGap * s;  // 卡片下边缘（视图）
+        r.segment(cx, edge, cx, cy - R, 0.9f * s, 0.9f * s, withAlpha(t.accent, 0.45f));
+        r.fillCircle(cx, cy + 1.5f * s, R, Rgba{0.06f, 0.09f, 0.16f, 0.10f});
+        const float rr = pressed ? R * 0.9f : R;
+        r.fillCircle(cx, cy, rr, pressed ? withAlpha(t.accent, 0.14f) : t.cardFill);
+        r.strokeRoundRect(cx - rr, cy - rr, rr * 2, rr * 2, rr, 1.4f * s, t.accent);
+        const float a = 4.8f * s, hw = 1.3f * s;
+        r.segment(cx - a, cy, cx + a, cy, hw, hw, t.accent);
+        r.segment(cx, cy - a, cx, cy + a, hw, hw, t.accent);
     }
 
     // 5. 拉线目标高亮
@@ -3550,7 +3619,8 @@ std::string CardCanvas::stateJson(const CView &v) const
         if (const Card *c = card(primary())) {
             extra = ",\"id\":" + quote(c->id) + ",\"color\":" + quote(c->color) + ",\"density\":" +
                     quote(c->density == 0 ? "capsule" : "card") + ",\"collapsed\":" + (c->collapsed ? "true" : "false") +
-                    ",\"has_children\":" + (treeChildren(c->id).empty() ? "false" : "true") + ",\"body\":" + quote(c->body) +
+                    ",\"has_children\":" + (treeChildren(c->id).empty() ? "false" : "true") +
+                    ",\"has_parent\":" + (treeParent(c->id).empty() ? "false" : "true") + ",\"body\":" + quote(c->body) +
                     ",\"formula\":" + quote(c->formula) + ",\"image\":" + quote(c->image) +
                     ",\"font_size\":" + std::to_string(static_cast<int>(fontOf(*c))) +
                     ",\"rich\":" + runsJson(bodyRuns(*c)) + ",\"title_color\":" + quote(c->tcolor) +
@@ -3625,6 +3695,13 @@ std::string CardCanvas::stateJson(const CView &v) const
         o += buf;
         fp = false;
     }
+    // 加同级的“＋”钮（放加子级前面，保证数组末尾是 16.0 的加子级钮）
+    float sbx = 0, sby = 0;
+    if (addSiblingBtn(v.zoom, sbx, sby)) {
+        std::snprintf(buf, sizeof(buf), "%s[%.1f,%.1f,%.1f]", fp ? "" : ",", vx(sbx), vy(sby), kAddHit);
+        o += buf;
+        fp = false;
+    }
     // 加下一级的“＋”钮也列进来：外壳 C 层把笔落在这些点上交给引擎（不出墨），手指按上去也转发引擎
     float abx = 0, aby = 0;
     if (addChildBtn(v.zoom, abx, aby)) {
@@ -3666,7 +3743,8 @@ std::string CardCanvas::stateJson(const CView &v) const
     }
     o += "]";
     o += ",\"edit_req\":{\"id\":" + quote(editCard) + ",\"part\":" + quote(editPart) + ",\"index\":" +
-         std::to_string(editIndex) + ",\"math\":" + std::to_string(editMath) + ",\"rev\":" + std::to_string(editRev) + "}";
+         std::to_string(editIndex) + ",\"math\":" + std::to_string(editMath) + ",\"rev\":" + std::to_string(editRev) +
+         ",\"fresh\":" + (editFresh ? "true" : "false") + "}";
     if (!caretCard.empty() && caretIdx >= 0) {
         o += ",\"caret\":{\"id\":" + quote(caretCard) + ",\"part\":" + quote(caretPart) + ",\"index\":" +
              std::to_string(caretIdx) + "}";

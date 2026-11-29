@@ -21,7 +21,7 @@ import { ExportResult, ExportService } from '../organize/ExportService';
 import { PdfImport } from '../workspace/PdfImport';
 import { EngineSink } from '../engine/EngineSink';
 import { EngineCommands } from '../engine/EngineCommands';
-import { AssetCatalog } from '../engine/AssetCatalog';
+import { AssetCatalog, PaperInfo } from '../engine/AssetCatalog';
 import { AssetsInstaller } from '../engine/AssetsInstaller';
 import {
   BrushKind, cloneSlot, PenSlot, TOOL_ERASER, TOOL_HAND, TOOL_LASER, TOOL_LASSO, TOOL_SELECT
@@ -189,7 +189,8 @@ export class AppController implements AppActions {
         nativeEngine.newMapNote(handle, spec.title);
         nativeEngine.applyCommand(handle, EngineCommands.debugFill(1000, 1500));
       } else if (spec.kind === NoteKind.Map || spec.kind === NoteKind.StudySet) {
-        nativeEngine.newMapNote(handle, spec.title);
+        const initTitle: string = (spec.title === '未命名' || spec.title === '未命名导图') ? '' : spec.title;
+        nativeEngine.newMapNote(handle, initTitle);
       } else {
         // 富文本 / 手写 / 画布：命令协议提议的 new_note（引擎不支持时返回 unknown cmd，内容先空着）
         nativeEngine.applyCommand(handle, EngineCommands.newNote(spec.kind, spec.title));
@@ -427,9 +428,9 @@ export class AppController implements AppActions {
     this.model.newTitle = '';
     this.model.newDocName = '';
     this.model.newTemplateId = '';
-    if (kind === NoteKind.Ink) {
-      // 07 R2：手写直接建，不弹标题框；标题“未命名”，进去后在顶栏改
-      this.confirmTitle('未命名');
+    if (kind === NoteKind.Ink || kind === NoteKind.Map) {
+      // 一步直建，免弹标题确认框；进入后在顶栏或根卡片原地改名
+      this.confirmTitle(kind === NoteKind.Map ? '未命名导图' : '未命名');
       return;
     }
     this.model.newFlow = NewFlowStage.Title;
@@ -442,7 +443,6 @@ export class AppController implements AppActions {
       this.model.newFlow = NewFlowStage.Template;
       return;
     }
-    this.model.newTemplateId = templateId;
     let name: string = '';
     for (const g of this.model.templates) {
       for (const t of g.items) {
@@ -451,9 +451,10 @@ export class AppController implements AppActions {
         }
       }
     }
-    this.model.newTitle = name;
-    this.model.newDocName = '';
-    this.model.newFlow = NewFlowStage.Title;
+    this.model.newFlow = NewFlowStage.Closed;
+    this.pendingPdfUri = '';
+    this.model.newTemplateId = '';
+    this.createNote(NoteKind.Map, name.length > 0 ? name : '思维导图', '', templateId);
   }
 
   private async pickPdfForNew(): Promise<void> {
@@ -1318,17 +1319,13 @@ export class AppController implements AppActions {
   }
 
   /** 笔记模板：走现有新建流程建手写笔记（标题取模板名）；模板内容以后作为纸张底图接入（富文本已取消） */
-  /** 模板中心“手写纸张 → 使用”：走现有标题对话框建手写笔记，纸张 id 在 createNote 里写进 NoteMeta.paper */
+  /** 模板中心“手写纸张 → 使用”：一步直建手写笔记，纸张 id 写进 NoteMeta.paper */
   newInkWithPaper(paperId: string): void {
-    this.model.newKind = NoteKind.Ink;
-    this.model.newTitle = '';
-    this.model.newDocName = '';
-    this.model.newTemplateId = '';
+    const p: PaperInfo | undefined = this.model.papers.find((x: PaperInfo) => x.id === paperId);
+    const title: string = p !== undefined && p.name.length > 0 ? p.name : '手写笔记';
     this.pendingPdfUri = '';
     this.pendingPaper = paperId;
-    this.uiContext.animateTo({ duration: Motion.baseMs, curve: Motion.base() }, () => {
-      this.model.newFlow = NewFlowStage.Title;
-    });
+    this.createNote(NoteKind.Ink, title, '', '');
   }
 
   setNotePaper(noteId: string, paperId: string): void {

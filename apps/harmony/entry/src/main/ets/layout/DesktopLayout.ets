@@ -16,24 +16,24 @@
  */
 import { SegmentButton, SegmentButtonOptions } from '@kit.ArkUI';
 import { AppActions } from '../model/AppActions';
-import { AppModel, ViewMode, viewModeOf } from '../model/AppModel';
-import { IconButton } from '../design/Buttons';
-import { Colors, Dims, Motion } from '../design/Tokens';
+import { AppModel, HomeSection, ViewMode } from '../model/AppModel';
+import { RoundIconBtn } from '../design/Buttons';
+import { Colors, Dims, Motion, Radius, Space } from '../design/Tokens';
 import { ContentArea } from './ContentArea';
 import { NoteList } from './NoteList';
 import { moreMenu } from './MoreMenu';
-import { NoteMeta } from '../workspace/NoteMeta';
+import { NoteKind, NoteMeta } from '../workspace/NoteMeta';
 
-const TOOLBAR_HEIGHT: number = 44;
+const TOOLBAR_HEIGHT: number = 46;
 
 @Component
 export struct DesktopLayout {
   @Consume('app') @Watch('syncView') model: AppModel;
   actions?: AppActions;
-  /** 视图切换（文档 / 导图 / 大纲 / 卡片墙 / 复习）：SegmentButton 最多 5 项，正好 */
-  @State @Watch('onViewIdx') private viewIdx: number[] = [ViewMode.Map];
+  /** 导图 / 大纲双视图切换（已精简掉已废弃的文档 / 卡片墙 / 复习模式） */
+  @State @Watch('onViewIdx') private viewIdx: number[] = [0];
   @State private viewOptions: SegmentButtonOptions = SegmentButtonOptions.capsule({
-    buttons: [{ text: '文档' }, { text: '导图' }, { text: '大纲' }, { text: '卡片墙' }, { text: '复习' }],
+    buttons: [{ text: '导图' }, { text: '大纲' }],
     multiply: false,
     fontSize: 12,
     selectedFontSize: 12,
@@ -43,26 +43,49 @@ export struct DesktopLayout {
     backgroundColor: Colors.bgCanvas
   });
 
-  aboutToAppear(): void {
-    this.viewIdx = [this.model.viewMode];
+  private segmentOfView(mode: ViewMode): number {
+    return mode === ViewMode.Outline ? 1 : 0;
   }
 
-  /** 别处（侧栏"复习"、快捷键）改了视图时，分段控件跟着走 */
+  aboutToAppear(): void {
+    this.viewIdx = [this.segmentOfView(this.model.viewMode)];
+  }
+
+  /** 外部（快捷键等）改了视图时，分段控件跟着走 */
   syncView(): void {
-    if (this.viewIdx.length === 0 || this.viewIdx[0] !== this.model.viewMode) {
-      this.viewIdx = [this.model.viewMode];
+    const target: number = this.segmentOfView(this.model.viewMode);
+    if (this.viewIdx.length === 0 || this.viewIdx[0] !== target) {
+      this.viewIdx = [target];
     }
   }
 
   onViewIdx(): void {
-    if (this.viewIdx.length > 0 && this.viewIdx[0] !== this.model.viewMode) {
-      this.actions?.setView(viewModeOf(this.viewIdx[0]));
+    if (this.viewIdx.length > 0) {
+      const mode: ViewMode = this.viewIdx[0] === 1 ? ViewMode.Outline : ViewMode.Map;
+      if (mode !== this.model.viewMode) {
+        this.actions?.setView(mode);
+      }
     }
   }
 
   private title(): string {
     const n: NoteMeta | undefined = this.model.openedNote();
     return n === undefined ? '墨图' : (n.title.length > 0 ? n.title : '未命名');
+  }
+
+  private isOpenedInk(): boolean {
+    return this.model.openedNote()?.kind === NoteKind.Ink;
+  }
+
+  private inHomeSection(section: HomeSection): boolean {
+    return this.model.openedId.length === 0 && this.model.section === section;
+  }
+
+  private exportOpened(): void {
+    const id: string = this.model.openedNote()?.id ?? '';
+    if (id.length > 0) {
+      this.actions?.exportNote(id);
+    }
   }
 
   private listVisible(): boolean {
@@ -76,33 +99,86 @@ export struct DesktopLayout {
   }
 
   @Builder
+  newNoteMenu() {
+    Menu() {
+      MenuItem({ content: '新建思维导图' })
+        .onClick(() => this.actions?.chooseKind(NoteKind.Map))
+      MenuItem({ content: '新建手写笔记' })
+        .onClick(() => this.actions?.chooseKind(NoteKind.Ink))
+      MenuItem({ content: '从模板创建…' })
+        .onClick(() => this.actions?.openTemplates())
+    }
+  }
+
+  @Builder
   toolbarBuilder() {
-    Row({ space: 2 }) {
+    Row({ space: Space.s4 }) {
       Text(this.title())
-        .fontSize(14)
+        .fontSize(15)
         .fontWeight(FontWeight.Medium)
         .fontColor(Colors.textPrimary)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .constraintSize({ maxWidth: 260 })
-        .margin({ left: Dims.rail - 8, right: 8 })
-      IconButton({ icon: 'search', touch: false, visualSize: 28, iconSize: 18,
-        onTap: () => this.actions?.openSearch() })
-      IconButton({ icon: 'undo-2', touch: false, visualSize: 28, iconSize: 18,
-        isEnabled: this.model.openedId.length > 0, onTap: () => this.actions?.undo() })
-      IconButton({ icon: 'redo-2', touch: false, visualSize: 28, iconSize: 18,
-        isEnabled: this.model.openedId.length > 0, onTap: () => this.actions?.redo() })
-      Blank()
+        .constraintSize({ maxWidth: 240 })
+        .margin({ left: 16, right: Space.s8 })
       if (this.model.openedId.length > 0) {
+        if (!this.isOpenedInk()) {
+          RoundIconBtn({ icon: $r('sys.symbol.undo'), label: '撤销', onTap: () => this.actions?.undo() })
+          RoundIconBtn({ icon: $r('sys.symbol.redo'), label: '重做', onTap: () => this.actions?.redo() })
+        }
+        RoundIconBtn({ icon: $r('sys.symbol.share'), label: '导出与分享', onTap: () => this.exportOpened() })
+      }
+      Blank()
+      if (this.model.openedId.length > 0 && !this.isOpenedInk()) {
         Column() {
           SegmentButton({ options: this.viewOptions, selectedIndexes: $viewIdx })
         }
-        .width(360)
+        .width(156)
       }
       Blank()
-      IconButton({ icon: 'plus', touch: false, visualSize: 28, iconSize: 18, onTap: () => this.actions?.startNew() })
-      IconButton({ icon: 'ellipsis', touch: false, visualSize: 28, iconSize: 18 })
-        .bindMenu(moreMenu(this.model, this.actions))
+      Row({ space: Space.s4 }) {
+        SymbolGlyph($r('sys.symbol.plus'))
+          .fontSize(13)
+          .fontColor([Colors.accent])
+        Text('导图')
+          .fontSize(12)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(Colors.accent)
+      }
+      .height(30)
+      .padding({ left: 10, right: 12 })
+      .borderRadius(Radius.pill)
+      .backgroundColor(Colors.accentSoft)
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+      .onClick(() => this.actions?.chooseKind(NoteKind.Map))
+
+      Row({ space: Space.s4 }) {
+        SymbolGlyph($r('sys.symbol.plus'))
+          .fontSize(13)
+          .fontColor([Colors.textPrimary])
+        Text('手写')
+          .fontSize(12)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(Colors.textPrimary)
+      }
+      .height(30)
+      .padding({ left: 10, right: 12 })
+      .borderRadius(Radius.pill)
+      .backgroundColor(Colors.bgCanvas)
+      .border({ width: 1, color: Colors.lineSubtle })
+      .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
+      .onClick(() => this.actions?.chooseKind(NoteKind.Ink))
+
+      Button({ type: ButtonType.Circle, stateEffect: true }) {
+        SymbolGlyph($r('sys.symbol.more'))
+          .fontSize(18)
+          .fontColor([Colors.textSecondary])
+      }
+      .width(34)
+      .height(34)
+      .backgroundColor(Color.Transparent)
+      .accessibilityText('更多')
+      .bindMenu(moreMenu(this.model, this.actions))
     }
     .width('100%')
     .height(TOOLBAR_HEIGHT)
@@ -114,15 +190,54 @@ export struct DesktopLayout {
 
   @Builder
   rail() {
-    Column({ space: 6 }) {
-      IconButton({ icon: 'library', touch: false, selected: this.listVisible(), onTap: () => this.toggleList() })
-      IconButton({ icon: 'rotate-ccw', touch: false, selected: this.model.viewMode === ViewMode.Review,
-        onTap: () => this.actions?.setView(ViewMode.Review) })
-      IconButton({ icon: 'search', touch: false,
-        onTap: () => this.actions?.openSearch() })
-      IconButton({ icon: 'settings', touch: false, onTap: () => this.actions?.openSettings() })
+    Column({ space: 8 }) {
+      RoundIconBtn({
+        icon: $r('sys.symbol.open_sidebar'),
+        label: '笔记列表',
+        active: this.listVisible(),
+        onTap: () => this.toggleList()
+      })
+      RoundIconBtn({
+        icon: $r('sys.symbol.house'),
+        label: '首页',
+        active: this.inHomeSection(HomeSection.Home),
+        onTap: () => this.actions?.openSection(HomeSection.Home)
+      })
+      RoundIconBtn({
+        icon: $r('sys.symbol.doc_plaintext_and_pencil'),
+        label: '模板中心',
+        active: this.inHomeSection(HomeSection.Templates),
+        onTap: () => this.actions?.openTemplates()
+      })
+      RoundIconBtn({
+        icon: $r('sys.symbol.bookmark'),
+        label: '标签管理',
+        active: this.inHomeSection(HomeSection.Tags),
+        onTap: () => this.actions?.openTag('')
+      })
+      RoundIconBtn({
+        icon: $r('sys.symbol.magnifyingglass'),
+        label: '搜索',
+        active: this.inHomeSection(HomeSection.Search),
+        onTap: () => this.actions?.openSearch()
+      })
       Blank()
-      IconButton({ icon: 'plus', touch: false, glassy: true, onTap: () => this.actions?.startNew() })
+      RoundIconBtn({
+        icon: $r('sys.symbol.gearshape'),
+        label: '设置',
+        active: this.inHomeSection(HomeSection.Settings),
+        onTap: () => this.actions?.openSettings()
+      })
+      Button({ type: ButtonType.Circle, stateEffect: true }) {
+        SymbolGlyph($r('sys.symbol.plus'))
+          .fontSize(18)
+          .fontColor([Colors.onAccent])
+      }
+      .width(38)
+      .height(38)
+      .backgroundColor(Colors.accent)
+      .accessibilityText('新建笔记')
+      .bindMenu(this.newNoteMenu())
     }
     .width(Dims.rail)
     .height('100%')
@@ -152,7 +267,10 @@ export struct DesktopLayout {
         .width('100%')
         .height(36)
         .placeholderColor(Colors.textTertiary)
-        .onSubmit(() => this.actions?.showToast('搜索：下一版接入'))
+        .onSubmit((value: string) => {
+          this.actions?.openSearch();
+          this.actions?.search(value);
+        })
       NoteList({ actions: this.actions })
         .layoutWeight(1)
     }

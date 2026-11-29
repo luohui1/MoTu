@@ -1,17 +1,18 @@
 /*
- * 首页内容区（文档/04 2.1–2.2；没打开笔记时显示）：
- *   首页：笔记本书架 + 最近；笔记本内页：面包屑 + 文件夹 + 笔记卡片；最近 / 收藏；回收站（恢复 / 彻底删除）。
- * 新建走顶栏 ＋（落在当前笔记本 / 文件夹；07 R2 去掉了右下角浮动 ＋）。分组标题用高级组件 SubHeader，长按菜单用 bindContextMenu + Menu。
- * 卡片用 Flex 折行排列（放在 Scroll 里，比 Grid 不用算高度）。
- * 笔记本区是“书架”（参考同机华为笔记首页）：竖版实体本封面（左侧书脊、右侧圆角、封面图案来自 素材/图片/笔记本封面），
- * 每排下面一条白色搁板，书名 / 篇数写在搁板下；第一格是空白本“新建笔记本”。每排几本按区域宽度算。
+ * 首页内容区（2026-11 全面重设计）：
+ *   1. 现代笔记本陈列区：去掉旧式 12vp 白色搁板长条，改用清晰立体精装封面卡（硬壳书脊微光 + 封面右下角篇数胶囊），
+ *      第一格柔和虚线框“+ 新建笔记本”；
+ *   2. 拟真结构微缩预览笔记卡（NoteCard）：
+ *      - 思维导图卡：点阵感浅蓝底 + 微缩导图节点分支连线示意图形；
+ *      - 手写笔记卡：浅紫/纸感底 + 横线信纸纹 + 左下角钢笔徽章；
+ *      - 右上角增加常驻低调“⋯”菜单钮，点击直接打开重命名 / 移动 / 加标签 / 收藏 / 置顶 / 导出 / 删除，不再强迫长按；
+ *   3. 列表工具条明文化：带文字的轻胶囊按钮（排序：修改时间 ▾ / 批量管理 / + 新建文件夹）。
  */
 import { ItemState, OperationType, SelectTitleBar, SubHeader, ToolBar, ToolBarOption, ToolBarOptions } from '@kit.ArkUI';
 import { AppActions } from '../model/AppActions';
 import { AppModel, HomeSection, NameDialogKind, SortMode } from '../model/AppModel';
 import { namedColor } from '../design/Palette';
 import { Colors, Radius } from '../design/Tokens';
-import { RoundIconBtn } from '../design/Buttons';
 import { DEFAULT_NOTEBOOK, TagInfo } from '../workspace/NoteStore';
 import { FolderInfo, formatTime, NotebookInfo, NoteKind, NoteKinds, NoteMeta } from '../workspace/NoteMeta';
 import { coverArt } from '../design/Illustrations';
@@ -21,27 +22,9 @@ import { NoteTagRow, TagChips, TagPickerSheet } from '../organize/TagsPage';
 import { SettingsPage } from '../organize/SettingsPage';
 import { TemplatesPage } from '../organize/TemplatesPage';
 
-/** 排序菜单（文档/04 2.2；C4） */
 const SORT_LABELS: string[] = ['修改时间', '创建时间', '标题'];
 const SORT_MODES: SortMode[] = [SortMode.Updated, SortMode.Created, SortMode.Title];
 
-/** 笔记类型 → 系统 Symbol 图标（导图：两点曲线相连，与 MotuIcon 的 network 一致） */
-function kindSymbol(kind: NoteKind): Resource {
-  switch (kind) {
-    case NoteKind.Ink:
-      return $r('sys.symbol.stylus_and_scribble');
-    case NoteKind.Rich:
-      return $r('sys.symbol.doc_text');
-    case NoteKind.Canvas:
-      return $r('sys.symbol.paintbrush');
-    case NoteKind.StudySet:
-      return $r('sys.symbol.book_pages');
-    default:
-      return $r('sys.symbol.point_bottomleft_forward_to_point_topright_scurvepath');
-  }
-}
-
-/** 笔记卡片的类型底色 */
 function kindColor(kind: NoteKind): string {
   switch (kind) {
     case NoteKind.Ink:
@@ -57,29 +40,19 @@ function kindColor(kind: NoteKind): string {
   }
 }
 
-/** 书架：封面宽 / 高（3:4 竖版）、间距、两侧留白 */
-const COVER_W: number = 132;
-const COVER_H: number = 176;
-const SHELF_GAP: number = 36;
-const SHELF_PAD: number = 32;
-/** 书架外层左右内边距 */
-const SHELF_OUTER: number = 16;
-/** 书脊折痕位置（封面图书脊色带约占宽 6%） */
+const COVER_W: number = 128;
+const COVER_H: number = 168;
 const SPINE_X: number = 8;
-/** 书架第一格“新建笔记本”的占位 id */
 const NEW_SLOT: string = '__new__';
-/** 笔记 / 文件夹卡片的最小宽度与间距：每排张数按内容区宽度算，卡片均分整排 */
-/** 笔记小卡（07 打磨清单 2.1）：一排 4–5 张，高 ≤ 180vp */
-const CARD_MIN_W: number = 168;
+const CARD_MIN_W: number = 176;
 const CARD_COLS_MIN: number = 4;
 const CARD_COLS_MAX: number = 5;
-/** 缩略区最高（vp）：卡片总高 = 缩略区 + 两行字 ≈ 150–170 */
-const CARD_THUMB_MAX_H: number = 104;
+const CARD_THUMB_H: number = 96;
 const CARD_GAP: number = 16;
 
-/** 书架上的一本：竖版实体本封面（封面图案 + 左侧书脊阴影 + 右侧圆角），第一格是空白“新建笔记本” */
+/** 书架上的一本笔记本（无搁板，独立精致硬壳立体封面 + 右下角篇数角标） */
 @Component
-struct NotebookCover {
+struct NotebookCoverCard {
   @Prop nb: NotebookInfo = new NotebookInfo();
   actions?: AppActions;
 
@@ -101,81 +74,82 @@ struct NotebookCover {
     }
   }
 
-  @Builder
-  newCover() {
-    Column() {
-      SymbolGlyph($r('sys.symbol.plus'))
-        .fontSize(36)
-        .fontColor([Colors.textTertiary])
-    }
-    .width(COVER_W)
-    .height(COVER_H)
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor(Colors.bgContent)
-    .borderRadius({ topLeft: 4, bottomLeft: 4, topRight: 12, bottomRight: 12 })
-    .border({ width: 1, color: Colors.lineSubtle, radius: { topLeft: 4, bottomLeft: 4, topRight: 12, bottomRight: 12 } })
-    .shadow(ShadowStyle.OUTER_DEFAULT_XS)
-    .onClick(() => this.actions?.askName(NameDialogKind.NewNotebook, ''))
-  }
-
-  @Builder
-  bookCover() {
-    Stack({ alignContent: Alignment.TopStart }) {
-      // 封面图案（按封面色）；加载前显示该色柔和底
-      Image(coverArt(this.nb.cover))
-        .width('100%')
-        .height('100%')
-        .objectFit(ImageFit.Cover)
-        .draggable(false)
-      // 封面图左侧已画书脊色带（约 6% 宽），这里只在书脊与封面交界加一道细高光，像硬壳本的装订折痕
-      Row()
-        .width(1)
-        .height('100%')
-        .backgroundColor('#4DFFFFFF')
-        .position({ x: SPINE_X, y: 0 })
-    }
-    .width(COVER_W)
-    .height(COVER_H)
-    .backgroundColor(namedColor(this.nb.cover).soft)
-    .borderRadius({ topLeft: 4, bottomLeft: 4, topRight: 12, bottomRight: 12 })
-    .clip(true)
-    .shadow({ radius: 10, color: '#26000000', offsetX: 2, offsetY: 4 })
-    .onClick(() => this.actions?.openNotebook(this.nb.id, ''))
-    .bindContextMenu(this.menu(), ResponseType.LongPress)
-  }
-
   build() {
-    if (this.isNew()) {
-      this.newCover()
-    } else {
-      this.bookCover()
-    }
-  }
-}
+    Column({ space: 8 }) {
+      if (this.isNew()) {
+        Column({ space: 8 }) {
+          Stack() {
+            SymbolGlyph($r('sys.symbol.plus'))
+              .fontSize(24)
+              .fontColor([Colors.accent])
+          }
+          .width(44)
+          .height(44)
+          .borderRadius(22)
+          .backgroundColor(Colors.accentSoft)
+          Text('新建笔记本')
+            .fontSize(13)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(Colors.textSecondary)
+        }
+        .width(COVER_W)
+        .height(COVER_H)
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor(Colors.bgContent)
+        .borderRadius({ topLeft: 6, bottomLeft: 6, topRight: 14, bottomRight: 14 })
+        .border({
+          width: 1.5,
+          color: Colors.lineSubtle,
+          style: BorderStyle.Dashed,
+          radius: { topLeft: 6, bottomLeft: 6, topRight: 14, bottomRight: 14 }
+        })
+        .onClick(() => this.actions?.askName(NameDialogKind.NewNotebook, ''))
+      } else {
+        Stack({ alignContent: Alignment.BottomEnd }) {
+          Stack({ alignContent: Alignment.TopStart }) {
+            Image(coverArt(this.nb.cover))
+              .width('100%')
+              .height('100%')
+              .objectFit(ImageFit.Cover)
+              .draggable(false)
+            Row()
+              .width(1)
+              .height('100%')
+              .backgroundColor('#55FFFFFF')
+              .position({ x: SPINE_X, y: 0 })
+          }
+          .width('100%')
+          .height('100%')
 
-/** 搁板下的书名 + 篇数（与上面的封面同宽对齐） */
-@Component
-struct NotebookLabel {
-  @Prop nb: NotebookInfo = new NotebookInfo();
+          Text(`${this.nb.count} 篇`)
+            .fontSize(11)
+            .fontWeight(FontWeight.Medium)
+            .fontColor('#FFFFFF')
+            .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+            .borderRadius(Radius.pill)
+            .backgroundColor('#660F172A')
+            .margin({ right: 8, bottom: 8 })
+        }
+        .width(COVER_W)
+        .height(COVER_H)
+        .backgroundColor(namedColor(this.nb.cover).soft)
+        .borderRadius({ topLeft: 5, bottomLeft: 5, topRight: 14, bottomRight: 14 })
+        .clip(true)
+        .shadow({ radius: 10, color: '#200F172A', offsetX: 1, offsetY: 4 })
+        .onClick(() => this.actions?.openNotebook(this.nb.id, ''))
+        .bindContextMenu(this.menu(), ResponseType.LongPress)
 
-  build() {
-    Column({ space: 2 }) {
-      Text(this.nb.id === NEW_SLOT ? '新建笔记本' : this.nb.name)
-        .fontSize(14)
-        .fontWeight(this.nb.id === NEW_SLOT ? FontWeight.Normal : FontWeight.Medium)
-        .fontColor(this.nb.id === NEW_SLOT ? Colors.textSecondary : Colors.textPrimary)
-        .maxLines(2)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .textAlign(this.nb.id === NEW_SLOT ? TextAlign.Center : TextAlign.Start)
-        .width('100%')
-      if (this.nb.id !== NEW_SLOT) {
-        Text(`${this.nb.count} 篇`)
-          .fontSize(12)
-          .fontColor(Colors.textTertiary)
+        Text(this.nb.name)
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(Colors.textPrimary)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width(COVER_W)
       }
     }
-    .width(COVER_W)
     .alignItems(HorizontalAlign.Start)
+    .margin({ right: 20, bottom: 12 })
   }
 }
 
@@ -199,9 +173,16 @@ struct FolderCard {
 
   build() {
     Row({ space: 10 }) {
-      SymbolGlyph($r('sys.symbol.folder_fill'))
-        .fontSize(24)
-        .fontColor([Colors.accent])
+      Stack() {
+        SymbolGlyph($r('sys.symbol.folder_fill'))
+          .fontSize(22)
+          .fontColor([Colors.accent])
+      }
+      .width(38)
+      .height(38)
+      .borderRadius(Radius.sm)
+      .backgroundColor(Colors.accentSoft)
+
       Column({ space: 2 }) {
         Text(this.folder.name)
           .fontSize(14)
@@ -217,8 +198,8 @@ struct FolderCard {
       .layoutWeight(1)
     }
     .width(this.cardW)
-    .height(60)
-    .padding({ left: 14, right: 14 })
+    .height(62)
+    .padding({ left: 12, right: 12 })
     .margin({ right: CARD_GAP, bottom: CARD_GAP })
     .borderRadius(Radius.md)
     .backgroundColor(Colors.bgContent)
@@ -228,18 +209,14 @@ struct FolderCard {
   }
 }
 
-/** 笔记卡片（类型色块 + 标题 + 类型 · 时间；收藏 / 置顶角标） */
+/** 拟真微缩结构预览卡片（导图微缩树 / 手写信纸纹 + 常驻快捷 ⋯ 按钮） */
 @Component
 struct NoteCard {
   @Prop note: NoteMeta = new NoteMeta();
-  /** 回收站里：菜单换成恢复 / 彻底删除 */
   @Prop inTrash: boolean = false;
-  /** 在首页 / 最近 / 收藏里显示所在笔记本名 */
   @Prop place: string = '';
   @Prop cardW: number = CARD_MIN_W;
-  /** 这篇的标签（卡片下方小标签） */
   @Prop tags: TagInfo[] = [];
-  /** 多选模式：点卡片 = 勾选 / 取消 */
   @Prop selecting: boolean = false;
   @Prop selected: boolean = false;
   onToggle: () => void = () => {
@@ -275,63 +252,161 @@ struct NoteCard {
     }
   }
 
+  @Builder
+  mapThumb() {
+    Row({ space: 10 }) {
+      // 左侧中心主题微缩框
+      Row() {
+        Row()
+          .width(3)
+          .height(14)
+          .borderRadius(1.5)
+          .backgroundColor('#3B82F6')
+        Row()
+          .width(24)
+          .height(4)
+          .borderRadius(2)
+          .backgroundColor('#93C5FD')
+          .margin({ left: 6 })
+      }
+      .padding({ left: 6, right: 8, top: 6, bottom: 6 })
+      .borderRadius(6)
+      .backgroundColor(Colors.bgContent)
+      .border({ width: 0.8, color: '#403B82F6', radius: 6 })
+
+      // 右侧两枚微缩分支卡片
+      Column({ space: 8 }) {
+        Row() {
+          Row().width(32).height(4).borderRadius(2).backgroundColor('#60A5FA')
+        }
+        .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+        .borderRadius(6)
+        .backgroundColor(Colors.bgContent)
+        .border({ width: 0.8, color: '#333B82F6', radius: 6 })
+
+        Row() {
+          Row().width(24).height(4).borderRadius(2).backgroundColor('#34D399')
+        }
+        .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+        .borderRadius(6)
+        .backgroundColor(Colors.bgContent)
+        .border({ width: 0.8, color: '#332DB47C', radius: 6 })
+      }
+      .alignItems(HorizontalAlign.Start)
+    }
+    .justifyContent(FlexAlign.Center)
+    .alignItems(VerticalAlign.Center)
+    .width('100%')
+    .height('100%')
+  }
+
+  @Builder
+  inkThumb() {
+    Stack({ alignContent: Alignment.BottomStart }) {
+      Column({ space: 11 }) {
+        Row().width('84%').height(1).backgroundColor('#288B5CF6')
+        Row().width('72%').height(1).backgroundColor('#288B5CF6')
+        Row().width('60%').height(1).backgroundColor('#288B5CF6')
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+      .alignItems(HorizontalAlign.Start)
+      .padding({ left: 16, right: 16 })
+
+      SymbolGlyph($r('sys.symbol.stylus_and_scribble'))
+        .fontSize(20)
+        .fontColor(['#8B5CF6'])
+        .margin({ left: 12, bottom: 10 })
+    }
+    .width('100%')
+    .height('100%')
+  }
+
   build() {
     Column({ space: 0 }) {
       Stack({ alignContent: Alignment.TopEnd }) {
-        // 还没有内容缩略图：类型图标 + 类型色 12% 底（半透明底在深色下不发亮，07 打磨清单 0.10）
         Column() {
-          SymbolGlyph(kindSymbol(this.note.kind))
-            .fontSize(28)
-            .fontColor([namedColor(kindColor(this.note.kind)).hex])
+          if (this.note.kind === NoteKind.Ink) {
+            this.inkThumb()
+          } else {
+            this.mapThumb()
+          }
         }
         .width('100%')
         .height('100%')
-        .justifyContent(FlexAlign.Center)
-        .backgroundColor(`#1F${namedColor(kindColor(this.note.kind)).hex.substring(1)}`)
+        .backgroundColor(`#16${namedColor(kindColor(this.note.kind)).hex.substring(1)}`)
+
+        // 左上角：多选框 / 置顶与收藏角标
         Row({ space: 4 }) {
-          if (this.note.pinned) {
-            SymbolGlyph($r('sys.symbol.pin_fill'))
-              .fontSize(14)
-              .fontColor([Colors.textSecondary])
-          }
-          if (this.note.starred) {
-            SymbolGlyph($r('sys.symbol.star_fill'))
-              .fontSize(14)
-              .fontColor(['#F59E0B'])
+          if (this.selecting) {
+            SymbolGlyph(this.selected ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.circle'))
+              .fontSize(22)
+              .fontColor([this.selected ? Colors.accent : Colors.textTertiary])
+          } else {
+            if (this.note.pinned) {
+              SymbolGlyph($r('sys.symbol.pin_fill'))
+                .fontSize(13)
+                .fontColor([Colors.textSecondary])
+            }
+            if (this.note.starred) {
+              SymbolGlyph($r('sys.symbol.star_fill'))
+                .fontSize(13)
+                .fontColor(['#F59E0B'])
+            }
           }
         }
-        .padding(8)
-        if (this.selecting) {
-          // 多选勾：左上角
-          SymbolGlyph(this.selected ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.circle'))
-            .fontSize(22)
-            .fontColor([this.selected ? Colors.accent : Colors.textTertiary])
-            .position({ x: 8, y: 8 })
+        .position({ x: 8, y: 8 })
+
+        // 右上角：常驻低调 ⋯ 菜单圆钮（非多选态下点击直接弹出）
+        if (!this.selecting) {
+          Button({ type: ButtonType.Circle, stateEffect: true }) {
+            SymbolGlyph($r('sys.symbol.more'))
+              .fontSize(15)
+              .fontColor([Colors.textSecondary])
+          }
+          .width(28)
+          .height(28)
+          .margin(6)
+          .backgroundColor('#B8FFFFFF')
+          .accessibilityText('笔记更多操作')
+          .bindMenu(this.menu())
         }
       }
       .width('100%')
-      .height(Math.min(CARD_THUMB_MAX_H, Math.round(this.cardW * 0.5)))
-      Column({ space: 3 }) {
+      .height(Math.min(CARD_THUMB_H, Math.round(this.cardW * 0.52)))
+
+      Column({ space: 4 }) {
         Text(this.note.title.length > 0 ? this.note.title : '未命名')
-          .fontSize(14)
+          .fontSize(15)
           .fontWeight(FontWeight.Medium)
           .fontColor(Colors.textPrimary)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(this.place.length > 0 ? `${this.place} · ${formatTime(this.note.updated)}` :
-          `${NoteKinds.label(this.note.kind)} · ${formatTime(this.note.updated)}`)
-          .fontSize(11)
-          .fontColor(Colors.textTertiary)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Row({ space: 4 }) {
+          SymbolGlyph(this.note.kind === NoteKind.Ink
+            ? $r('sys.symbol.stylus_and_scribble')
+            : $r('sys.symbol.point_bottomleft_forward_to_point_topright_scurvepath'))
+            .fontSize(12)
+            .fontColor([Colors.textTertiary])
+          Text(this.place.length > 0 ? `${this.place} · ${formatTime(this.note.updated)}` :
+            `${NoteKinds.label(this.note.kind)} · ${formatTime(this.note.updated)}`)
+            .fontSize(11)
+            .fontColor(Colors.textTertiary)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+        }
+        .width('100%')
+
         if (this.tags.length > 0) {
           NoteTagRow({ tags: this.tags })
-            .margin({ top: 3 })
+            .margin({ top: 2 })
         }
       }
       .alignItems(HorizontalAlign.Start)
       .width('100%')
-      .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+      .padding({ left: 12, right: 12, top: 10, bottom: 11 })
     }
     .width(this.cardW)
     .margin({ right: CARD_GAP, bottom: CARD_GAP })
@@ -339,6 +414,7 @@ struct NoteCard {
     .clip(true)
     .backgroundColor(Colors.bgContent)
     .border({ width: this.selected ? 2 : 1, color: this.selected ? Colors.accent : Colors.lineSubtle, radius: Radius.md })
+    .shadow({ radius: 6, color: '#0C0F172A', offsetX: 0, offsetY: 2 })
     .onClick(() => {
       if (this.selecting) {
         this.onToggle();
@@ -354,15 +430,11 @@ struct NoteCard {
 export struct HomeContent {
   @Consume('app') model: AppModel;
   actions?: AppActions;
-  /** 内容区宽度（vp），书架每排本数、卡片宽按它算 */
   @State private areaW: number = 0;
-  // —— 多选（文档/04 2.2；C4）：笔记本内页 / 最近 / 收藏 / 回收站 / 标签页都能进 ——
   @State private selecting: boolean = false;
   @State private selectedIds: string[] = [];
-  /** 底部 ToolBar 的按钮（进多选时按所在分区生成） */
   @State private tools: ToolBarOptions = new ToolBarOptions();
   private toolTabs: TabsController = new TabsController();
-  /** 进多选时所在的分区键；分区 / 筛选换了（键不同）多选自动失效 */
   @State private selectKey: string = '';
 
   private notebookName(id: string): string {
@@ -370,7 +442,6 @@ export struct HomeContent {
     return nb === undefined ? '' : nb.name;
   }
 
-  /** 首页"最近"只取前 12 篇；"最近"页按修改时间全部列出 */
   private recent(limit: number): NoteMeta[] {
     const all: NoteMeta[] = this.model.notes.slice();
     all.sort((a: NoteMeta, b: NoteMeta) => b.updated - a.updated);
@@ -395,10 +466,6 @@ export struct HomeContent {
     return this.model.section === HomeSection.Notebook && this.model.notebook(this.model.notebookId) !== undefined;
   }
 
-  /**
-   * 当前分区要列的笔记卡片。卡片列表在 builder 里直接读状态（不经 @Builder 参数传入：
-   * 按值传的参数在状态变化后不刷新，收藏 / 移动后列表不会变）。
-   */
   private cards(): NoteMeta[] {
     if (this.inNotebook()) {
       return this.model.sorted(this.model.notesIn(this.model.notebookId, this.model.folderId));
@@ -420,8 +487,6 @@ export struct HomeContent {
   private trashMode(): boolean {
     return this.model.section === HomeSection.Trash;
   }
-
-  // ---------------- 多选（文档/04 2.2：SelectTitleBar + ToolBar；C4） ----------------
 
   private isSelected(id: string): boolean {
     return this.selectedIds.indexOf(id) >= 0;
@@ -452,12 +517,10 @@ export struct HomeContent {
     this.tools = new ToolBarOptions();
   }
 
-  /** 多选是否在生效（进多选后换了分区就不算） */
   private selectingNow(): boolean {
     return this.selecting && this.selectKey === this.sectionKey();
   }
 
-  /** 批量操作后：列表变了，退出多选 */
   private afterBatch(fn: (ids: string[]) => void): void {
     const ids: string[] = this.selectedIds.slice();
     if (ids.length === 0) {
@@ -476,7 +539,6 @@ export struct HomeContent {
     return t;
   }
 
-  /** 底部工具条：回收站 = 恢复 / 彻底删除；其余 = 移动 / 加标签 / 收藏 / 删除 */
   private buildTools(): ToolBarOptions {
     const list: ToolBarOptions = new ToolBarOptions();
     if (this.trashMode()) {
@@ -491,10 +553,6 @@ export struct HomeContent {
     return list;
   }
 
-  /**
-   * 多选顶栏：下拉项“已选 n / 全选 / 全不选”，右侧 × 退出。
-   * SelectTitleBar 的 options 不是状态变量，改了不刷新：按已选数做 ForEach 键，数字一变整个标题栏重建。
-   */
   @Builder
   selectBar() {
     ForEach([this.selectedIds.length], (n: number) => {
@@ -527,25 +585,43 @@ export struct HomeContent {
     }
   }
 
-  /** 列表页分组标题右侧：排序 + 多选（07 R3：图标圆钮，不用胶囊） */
+  /** 带文字的清晰操作胶囊：排序 + 批量管理 */
   @Builder
   listTools() {
-    Row({ space: 4 }) {
-      RoundIconBtn({
-        icon: $r('sys.symbol.sort'), label: `排序：${SORT_LABELS[Math.max(0, SORT_MODES.indexOf(this.model.sortMode))]}`,
-        hasMenu: true,
-        menu: (): void => {
-          this.sortMenu()
-        }
-      })
-      RoundIconBtn({ icon: $r('sys.symbol.checkmark_circle'), label: '多选', onTap: () => this.enterSelect('') })
-    }
-  }
+    Row({ space: 8 }) {
+      Row({ space: 5 }) {
+        SymbolGlyph($r('sys.symbol.sort'))
+          .fontSize(14)
+          .fontColor([Colors.textSecondary])
+        Text(SORT_LABELS[Math.max(0, SORT_MODES.indexOf(this.model.sortMode))])
+          .fontSize(12)
+          .fontColor(Colors.textPrimary)
+        SymbolGlyph($r('sys.symbol.chevron_down'))
+          .fontSize(11)
+          .fontColor([Colors.textSecondary])
+      }
+      .height(32)
+      .padding({ left: 10, right: 10 })
+      .borderRadius(Radius.pill)
+      .backgroundColor(Colors.bgContent)
+      .border({ width: 0.5, color: Colors.lineSubtle, radius: Radius.pill })
+      .bindMenu(this.sortMenu())
 
-  /** 这些分区的卡片列表能排序 / 多选 */
-  private listPage(): boolean {
-    return this.inNotebook() || this.model.section === HomeSection.Recent || this.model.section === HomeSection.Starred ||
-      this.model.section === HomeSection.Trash || (this.model.section === HomeSection.Tags && this.model.tagFilter.length > 0);
+      Row({ space: 5 }) {
+        SymbolGlyph($r('sys.symbol.checkmark_circle'))
+          .fontSize(14)
+          .fontColor([Colors.textSecondary])
+        Text('批量')
+          .fontSize(12)
+          .fontColor(Colors.textPrimary)
+      }
+      .height(32)
+      .padding({ left: 10, right: 10 })
+      .borderRadius(Radius.pill)
+      .backgroundColor(Colors.bgContent)
+      .border({ width: 0.5, color: Colors.lineSubtle, radius: Radius.pill })
+      .onClick(() => this.enterSelect(''))
+    }
   }
 
   @Builder
@@ -561,17 +637,16 @@ export struct HomeContent {
     }
   }
 
-  /** 空状态插画 + 文案（design/EmptyState.ets；插画来自 素材/图片/空状态） */
   @Builder
   empty() {
     if (this.trashMode()) {
       EmptyState({ kind: 'trash', text: '回收站是空的', hint: '删除的笔记会在这里保留 30 天' })
     } else if (this.model.section === HomeSection.Starred) {
-      EmptyState({ kind: 'starred', text: '还没有收藏', hint: '长按笔记卡片，选“收藏”' })
+      EmptyState({ kind: 'starred', text: '还没有收藏', hint: '点击卡片右上角 ⋯ 可快速收藏笔记' })
     } else if (this.inNotebook()) {
-      EmptyState({ kind: 'folder', text: '这个文件夹还是空的', hint: '点顶栏 + 新建笔记' })
+      EmptyState({ kind: 'folder', text: '这个位置还是空的', hint: '点击右上角“+ 导图”或“+ 手写”立即创作' })
     } else {
-      EmptyState({ kind: 'notes', text: '这里还没有笔记', hint: '点顶栏 + 新建' })
+      EmptyState({ kind: 'notes', text: '还没有笔记', hint: '点击右上角“+ 导图”或“+ 手写”立即开始' })
     }
   }
 
@@ -597,11 +672,10 @@ export struct HomeContent {
           `${this.model.tagsOf(n.id).map((t: TagInfo) => t.id + t.name + t.color).join(',')}:${this.selectingNow()}:${this.isSelected(n.id)}`)
       }
       .width('100%')
-      .padding({ left: 16 })
+      .padding({ left: 20, right: 4 })
     }
   }
 
-  /** 列表标题 + 右侧排序 / 多选（SubHeader 是 @Builder 调用，不能直接挂属性，包一层 Column） */
   @Builder
   listHeader(title: string, action: string, onAction: () => void) {
     Row() {
@@ -613,7 +687,7 @@ export struct HomeContent {
       this.listTools()
     }
     .width('100%')
-    .padding({ right: 24 })
+    .padding({ right: 20 })
   }
 
   @Builder
@@ -626,128 +700,105 @@ export struct HomeContent {
     }
   }
 
-  /** 卡片宽：一排（左内边距 16，每张右边距 CARD_GAP）放 4–5 张（窄屏放不下 4 张时按最小宽放），再均分 */
   private cardW(): number {
-    const w: number = (this.areaW > 0 ? this.areaW : 800) - 16;
+    const w: number = (this.areaW > 0 ? this.areaW : 800) - 24;
     const fit: number = Math.floor(w / (CARD_MIN_W + CARD_GAP));
     const cols: number = fit >= CARD_COLS_MIN ? Math.min(CARD_COLS_MAX, fit) : Math.max(2, fit);
     return Math.floor(w / cols) - CARD_GAP;
   }
 
-  /** 书架每排几本（按内容区宽度） */
-  private shelfCols(): number {
-    const w: number = this.areaW > 0 ? this.areaW : 800;
-    return Math.max(2, Math.floor((w - SHELF_OUTER * 2 - SHELF_PAD * 2 + SHELF_GAP) / (COVER_W + SHELF_GAP)));
-  }
-
-  /** 第一格“新建笔记本” + 全部笔记本，按每排本数切成几排 */
-  private shelfRows(): NotebookInfo[][] {
+  private allNotebooksWithSlot(): NotebookInfo[] {
     const slot: NotebookInfo = new NotebookInfo();
     slot.id = NEW_SLOT;
     const all: NotebookInfo[] = [slot];
     for (const nb of this.model.notebooks) {
       all.push(nb);
     }
-    const cols: number = this.shelfCols();
-    const rows: NotebookInfo[][] = [];
-    for (let i = 0; i < all.length; i += cols) {
-      rows.push(all.slice(i, i + cols));
-    }
-    return rows;
+    return all;
   }
 
   @Builder
   shelf() {
-    Column({ space: 0 }) {
-      ForEach(this.shelfRows(), (row: NotebookInfo[], ri: number) => {
-        Column({ space: 0 }) {
-          // 一排封面，底边站在搁板上
-          Row({ space: SHELF_GAP }) {
-            ForEach(row, (nb: NotebookInfo) => {
-              NotebookCover({ nb: nb, actions: this.actions })
-            }, (nb: NotebookInfo) => `${nb.id}:${nb.name}:${nb.cover}:${nb.count}`)
-          }
-          .width('100%')
-          .alignItems(VerticalAlign.Bottom)
-          .padding({ left: SHELF_PAD, right: SHELF_PAD })
-          // 搁板：白色圆角长条 + 柔和投影
-          Row()
-            .width('100%')
-            .height(12)
-            .borderRadius(6)
-            .backgroundColor(Colors.bgContent)
-            .shadow({ radius: 12, color: '#1F0F172A', offsetY: 6 })
-          // 搁板下的书名
-          Row({ space: SHELF_GAP }) {
-            ForEach(row, (nb: NotebookInfo) => {
-              NotebookLabel({ nb: nb })
-            }, (nb: NotebookInfo) => `${nb.id}:${nb.name}:${nb.count}`)
-          }
-          .width('100%')
-          .alignItems(VerticalAlign.Top)
-          .padding({ left: SHELF_PAD, right: SHELF_PAD, top: 12, bottom: 28 })
-        }
-        .width('100%')
-      }, (row: NotebookInfo[], ri: number) => `${ri}:${row.map((n: NotebookInfo) => `${n.id}:${n.name}:${n.cover}:${n.count}`).join('|')}`)
+    Flex({ wrap: FlexWrap.Wrap }) {
+      ForEach(this.allNotebooksWithSlot(), (nb: NotebookInfo) => {
+        NotebookCoverCard({ nb: nb, actions: this.actions })
+      }, (nb: NotebookInfo) => `${nb.id}:${nb.name}:${nb.cover}:${nb.count}`)
     }
     .width('100%')
-    .padding({ left: SHELF_OUTER, right: SHELF_OUTER, top: 8 })
+    .padding({ left: 20, right: 16, top: 6, bottom: 10 })
   }
 
   @Builder
   homeSection() {
-    // 新建入口是书架第一格空白本，标题不再重复放按钮
     this.header('笔记本', '', () => {
     })
     this.shelf()
-    // “全部”文字链接改成图标圆钮（07 R3）
     Row() {
       Column() {
-        this.header('最近', '', () => {
+        this.header('最近笔记', '', () => {
         })
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
-      RoundIconBtn({
-        icon: $r('sys.symbol.chevron_right'), label: '全部最近笔记',
-        onTap: () => this.actions?.openSection(HomeSection.Recent)
-      })
+
+      Row({ space: 3 }) {
+        Text('查看全部')
+          .fontSize(12)
+          .fontColor(Colors.accent)
+        SymbolGlyph($r('sys.symbol.chevron_right'))
+          .fontSize(13)
+          .fontColor([Colors.accent])
+      }
+      .height(30)
+      .padding({ left: 10, right: 8 })
+      .borderRadius(Radius.pill)
+      .backgroundColor(Colors.accentSoft)
+      .onClick(() => this.actions?.openSection(HomeSection.Recent))
     }
     .width('100%')
-    .padding({ right: 24 })
+    .padding({ right: 20 })
     this.noteCards()
   }
 
   @Builder
   notebookSection() {
-    // 面包屑：笔记本 › 文件夹 › …（最后一级加粗）
     Row({ space: 6 }) {
       Text(this.notebookName(this.model.notebookId))
-        .fontSize(this.model.folderId.length === 0 ? 20 : 16)
+        .fontSize(this.model.folderId.length === 0 ? 18 : 15)
         .fontWeight(this.model.folderId.length === 0 ? FontWeight.Medium : FontWeight.Normal)
         .fontColor(this.model.folderId.length === 0 ? Colors.textPrimary : Colors.textSecondary)
         .maxLines(1)
         .onClick(() => this.actions?.openNotebook(this.model.notebookId, ''))
       ForEach(this.model.folderPath(), (f: FolderInfo) => {
         SymbolGlyph($r('sys.symbol.chevron_right'))
-          .fontSize(14)
+          .fontSize(13)
           .fontColor([Colors.textTertiary])
         Text(f.name)
-          .fontSize(f.id === this.model.folderId ? 20 : 16)
+          .fontSize(f.id === this.model.folderId ? 18 : 15)
           .fontWeight(f.id === this.model.folderId ? FontWeight.Medium : FontWeight.Normal)
           .fontColor(f.id === this.model.folderId ? Colors.textPrimary : Colors.textSecondary)
           .maxLines(1)
           .onClick(() => this.actions?.openNotebook(f.notebookId, f.id))
       }, (f: FolderInfo) => `${f.id}:${f.name}`)
       Blank()
-      RoundIconBtn({
-        icon: $r('sys.symbol.folder_badge_plus'), label: '新建文件夹',
-        onTap: () => this.actions?.askName(NameDialogKind.NewFolder, this.model.notebookId)
-      })
+      Row({ space: 5 }) {
+        SymbolGlyph($r('sys.symbol.folder_badge_plus'))
+          .fontSize(15)
+          .fontColor([Colors.accent])
+        Text('新建文件夹')
+          .fontSize(12)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(Colors.accent)
+      }
+      .height(32)
+      .padding({ left: 12, right: 12 })
+      .borderRadius(Radius.pill)
+      .backgroundColor(Colors.accentSoft)
+      .onClick(() => this.actions?.askName(NameDialogKind.NewFolder, this.model.notebookId))
     }
     .width('100%')
-    .height(56)
-    .padding({ left: 24, right: 24 })
+    .height(52)
+    .padding({ left: 20, right: 20 })
 
     if (this.model.childFolders(this.model.notebookId, this.model.folderId).length > 0) {
       this.header('文件夹', '', () => {
@@ -758,7 +809,7 @@ export struct HomeContent {
         }, (f: FolderInfo) => `${f.id}:${f.name}:${this.countIn(f)}`)
       }
       .width('100%')
-      .padding({ left: 16 })
+      .padding({ left: 20, right: 4 })
     }
     this.listHeader('笔记', '', () => {
     })
@@ -767,27 +818,40 @@ export struct HomeContent {
 
   @Builder
   trashSection() {
-    Row() {
+    Row({ space: 8 }) {
       Column() {
         this.header('回收站 · 30 天后自动清除', '', () => {
         })
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
-      // “清空”文字链接改成图标圆钮（07 R3；点了仍先弹确认）
-      RoundIconBtn({ icon: $r('sys.symbol.trash'), label: '清空回收站', onTap: () => this.actions?.emptyTrash() })
+
+      Row({ space: 4 }) {
+        SymbolGlyph($r('sys.symbol.trash'))
+          .fontSize(14)
+          .fontColor([$r('app.color.rose')])
+        Text('清空')
+          .fontSize(12)
+          .fontColor($r('app.color.rose'))
+      }
+      .height(32)
+      .padding({ left: 10, right: 10 })
+      .borderRadius(Radius.pill)
+      .backgroundColor($r('app.color.rose_soft'))
+      .onClick(() => this.actions?.emptyTrash())
+
       this.listTools()
     }
     .width('100%')
-    .padding({ right: 24 })
-    Text('长按卡片：恢复 / 彻底删除；多选可批量')
+    .padding({ right: 20 })
+
+    Text('点击卡片右上角 ⋯ 可恢复或彻底删除，也可以点“批量”多选处理')
       .fontSize(12)
       .fontColor(Colors.textTertiary)
-      .padding({ left: 24, bottom: 8 })
+      .padding({ left: 20, bottom: 8 })
     this.noteCards()
   }
 
-  /** 最近 / 收藏：标题 + 排序 / 多选 */
   @Builder
   plainListSection(title: string) {
     this.listHeader(title, '', () => {
@@ -800,7 +864,6 @@ export struct HomeContent {
     TagPickerSheet({ actions: this.actions })
   }
 
-  /** 分区 / 筛选换了就退出多选（选的那批已经不在屏幕上） */
   private sectionKey(): string {
     return `${this.model.section}:${this.model.notebookId}:${this.model.folderId}:${this.model.tagFilter}`;
   }
@@ -823,9 +886,9 @@ export struct HomeContent {
               if (this.inNotebook()) {
                 this.notebookSection()
               } else if (this.model.section === HomeSection.Recent) {
-                this.plainListSection('最近')
+                this.plainListSection('最近使用')
               } else if (this.model.section === HomeSection.Starred) {
-                this.plainListSection('收藏')
+                this.plainListSection('星标收藏')
               } else if (this.model.section === HomeSection.Trash) {
                 this.trashSection()
               } else if (this.model.section === HomeSection.Tags) {
@@ -836,26 +899,24 @@ export struct HomeContent {
             }
             .width('100%')
             .alignItems(HorizontalAlign.Start)
-            .padding({ top: 8, bottom: 96 })
+            .padding({ top: 4, bottom: 96 })
             .onAreaChange((o: Area, n: Area) => {
               this.areaW = Number(n.width);
             })
           }
           .width('100%')
           .layoutWeight(1)
-          .align(Alignment.Top)  // 内容不满一屏时靠上（Scroll 默认居中）
+          .align(Alignment.Top)
           .scrollBar(BarState.Auto)
           .edgeEffect(EdgeEffect.Spring)
         }
         if (this.selectingNow()) {
-          // 高级组件 ToolBar：移动 / 加标签 / 收藏 / 删除（回收站：恢复 / 彻底删除）
           ToolBar({ toolBarList: this.tools, controller: this.toolTabs })
             .padding({ bottom: this.model.safeBottom })
         }
       }
       .width('100%')
       .height('100%')
-      // 加标签面板：半模态 bindSheet，开合由 model.tagSheetNote 驱动（关掉时 closeTagging 清空它）
       .bindSheet(this.model.tagSheetNote.length > 0, this.tagSheet(), {
         height: SheetSize.FIT_CONTENT,
         detents: [SheetSize.FIT_CONTENT],
@@ -863,8 +924,6 @@ export struct HomeContent {
         title: { title: '加标签' },
         onDisappear: () => this.actions?.closeTagging()
       })
-
-      // 07 R2：新建入口只留顶栏 ＋ 和书架“新建笔记本”，右下角浮动 ＋ 去掉
     }
     .width('100%')
     .height('100%')

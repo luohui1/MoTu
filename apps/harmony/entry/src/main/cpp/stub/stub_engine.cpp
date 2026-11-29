@@ -213,7 +213,9 @@ void resetMap(MotuEngine *e, const std::string &title)
     e->canvas.selCards.clear();
     e->canvas.selLink.clear();
     e->canvas.selFrame.clear();
-    e->canvas.addCard(0, -24, title.empty() ? "中心主题" : title, "sky");
+    const bool blankTitle = title.empty() || title == "未命名" || title == "未命名导图";
+    const std::string rootId = e->canvas.addCard(0, -24, blankTitle ? "" : title, "sky");
+    e->canvas.selCards = {rootId};
     e->undo.clear();
     e->redo.clear();
     e->viewInit = false;

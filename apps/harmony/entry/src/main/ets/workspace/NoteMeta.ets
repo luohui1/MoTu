@@ -99,15 +99,15 @@ export class NoteKinds {
     }
   }
 
-  /** 一句话说明（新建菜单用，PRD 3.1） */
+  /** 一句话说明（新建菜单用） */
   static hint(kind: NoteKind): string {
     switch (kind) {
       case NoteKind.Map:
-        return '一张空白导图，根节点待命名';
+        return '卡片自由连接，支持手写公式与自动排版';
       case NoteKind.Rich:
         return '块式编辑器，可内嵌手写、画布、公式';
       case NoteKind.Ink:
-        return '一页纸，纵向无限延伸';
+        return '原生低延迟笔锋，纸面自由书写';
       case NoteKind.Canvas:
         return '自由画布：图形、连线、手绘、文本框';
       case NoteKind.StudySet:

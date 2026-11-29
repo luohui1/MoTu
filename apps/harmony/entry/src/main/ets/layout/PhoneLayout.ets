@@ -15,11 +15,11 @@ import { Colors, Dims, Radius, Space, TypeScale } from '../design/Tokens';
 import { ContentArea } from './ContentArea';
 import { HomeContent } from './HomeContent';
 import { moreMenu } from './MoreMenu';
-import { NoteMeta } from '../workspace/NoteMeta';
+import { NoteKind, NoteMeta } from '../workspace/NoteMeta';
 
 const TOP_BAR_HEIGHT: number = 52;
 
-/** 底栏四项 → 首页分区（"我的"没有分区，index 3） */
+/** 底栏前三项 → 首页分区（"我的"没有独立分区，index 3） */
 const TAB_SECTIONS: HomeSection[] = [HomeSection.Home, HomeSection.Recent, HomeSection.Starred];
 
 @Component
@@ -40,6 +40,14 @@ export struct PhoneLayout {
         return '收藏';
       case HomeSection.Trash:
         return '回收站';
+      case HomeSection.Search:
+        return '搜索';
+      case HomeSection.Tags:
+        return this.model.tagFilter.length > 0 ? `#${this.model.tagFilter}` : '标签管理';
+      case HomeSection.Templates:
+        return '模板中心';
+      case HomeSection.Settings:
+        return '设置';
       case HomeSection.Notebook:
         return this.model.notebook(this.model.notebookId)?.name ?? '墨图';
       default:
@@ -47,9 +55,31 @@ export struct PhoneLayout {
     }
   }
 
-  /** 在笔记本内页时顶栏左边多一个"返回书架" */
-  private inNotebook(): boolean {
-    return this.model.section === HomeSection.Notebook;
+  /** 是否处于非底栏主分区的二级页面（笔记本内页 / 搜索 / 标签 / 模板 / 回收站 / 设置） */
+  private inSubPage(): boolean {
+    const s: HomeSection = this.model.section;
+    return s === HomeSection.Notebook
+      || s === HomeSection.Search
+      || s === HomeSection.Tags
+      || s === HomeSection.Templates
+      || s === HomeSection.Trash
+      || s === HomeSection.Settings;
+  }
+
+  private isOpenedInk(): boolean {
+    return this.model.openedNote()?.kind === NoteKind.Ink;
+  }
+
+  private exportOpened(): void {
+    const id: string = this.model.openedNote()?.id ?? '';
+    if (id.length > 0) {
+      this.actions?.exportNote(id);
+    }
+  }
+
+  private backFromSubPage(): void {
+    const target: HomeSection = this.tab < TAB_SECTIONS.length ? TAB_SECTIONS[this.tab] : HomeSection.Home;
+    this.actions?.openSection(target);
   }
 
   private tabSymbol(normal: Resource, selected: Resource): TabBarSymbol {
@@ -74,13 +104,36 @@ export struct PhoneLayout {
     .onClick(onTap)
   }
 
+  @Builder
+  compactButton(icon: Resource, label: string, onTap: () => void) {
+    Button({ type: ButtonType.Circle, stateEffect: true }) {
+      SymbolGlyph(icon)
+        .fontSize(20)
+        .fontColor([Colors.textPrimary])
+    }
+    .width(38)
+    .height(38)
+    .backgroundColor(Color.Transparent)
+    .accessibilityText(label)
+    .onClick(onTap)
+  }
+
+  @Builder
+  newNoteMenu() {
+    Menu() {
+      MenuItem({ content: '新建思维导图' })
+        .onClick(() => this.actions?.chooseKind(NoteKind.Map))
+      MenuItem({ content: '新建手写笔记' })
+        .onClick(() => this.actions?.chooseKind(NoteKind.Ink))
+      MenuItem({ content: '从模板创建…' })
+        .onClick(() => this.actions?.openTemplates())
+    }
+  }
+
   // ---------- 顶栏 ----------
   @Builder
   homeBar() {
     Row({ space: Space.s4 }) {
-      if (this.inNotebook()) {
-        this.circleButton($r('sys.symbol.chevron_left'), '返回书架', () => this.actions?.openSection(HomeSection.Home))
-      }
       Text(this.title())
         .fontSize(TypeScale.uiTitle)
         .fontWeight(FontWeight.Medium)
@@ -88,9 +141,18 @@ export struct PhoneLayout {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
-        .margin({ left: this.inNotebook() ? 0 : Space.s12 })
+        .margin({ left: Space.s12 })
       this.circleButton($r('sys.symbol.magnifyingglass'), '搜索', () => this.actions?.openSearch())
-      this.circleButton($r('sys.symbol.plus'), '新建', () => this.actions?.startNew())
+      Button({ type: ButtonType.Circle, stateEffect: true }) {
+        SymbolGlyph($r('sys.symbol.plus'))
+          .fontSize(22)
+          .fontColor([Colors.textPrimary])
+      }
+      .width(Dims.hitTouch)
+      .height(Dims.hitTouch)
+      .backgroundColor(Color.Transparent)
+      .accessibilityText('新建')
+      .bindMenu(this.newNoteMenu())
       Button({ type: ButtonType.Circle, stateEffect: true }) {
         SymbolGlyph($r('sys.symbol.more'))
           .fontSize(22)
@@ -109,9 +171,49 @@ export struct PhoneLayout {
   }
 
   @Builder
-  editorBar() {
+  subPageBar() {
     Row({ space: Space.s4 }) {
-      this.circleButton($r('sys.symbol.chevron_left'), '返回', () => this.actions?.closeNote())
+      this.circleButton($r('sys.symbol.chevron_left'), '返回', () => this.backFromSubPage())
+      Text(this.title())
+        .fontSize(TypeScale.uiTitle)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(Colors.textPrimary)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1)
+      if (this.model.section === HomeSection.Notebook) {
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
+          SymbolGlyph($r('sys.symbol.plus'))
+            .fontSize(22)
+            .fontColor([Colors.textPrimary])
+        }
+        .width(Dims.hitTouch)
+        .height(Dims.hitTouch)
+        .backgroundColor(Color.Transparent)
+        .accessibilityText('新建')
+        .bindMenu(this.newNoteMenu())
+        Button({ type: ButtonType.Circle, stateEffect: true }) {
+          SymbolGlyph($r('sys.symbol.more'))
+            .fontSize(22)
+            .fontColor([Colors.textPrimary])
+        }
+        .width(Dims.hitTouch)
+        .height(Dims.hitTouch)
+        .backgroundColor(Color.Transparent)
+        .accessibilityText('更多')
+        .bindMenu(moreMenu(this.model, this.actions))
+      }
+    }
+    .width('100%')
+    .height(TOP_BAR_HEIGHT)
+    .padding({ left: Space.s8, right: Space.s8 })
+    .alignItems(VerticalAlign.Center)
+  }
+
+  @Builder
+  editorBar() {
+    Row({ space: 2 }) {
+      this.compactButton($r('sys.symbol.chevron_left'), '返回', () => this.actions?.closeNote())
       Text(this.title())
         .fontSize(TypeScale.uiBody)
         .fontWeight(FontWeight.Medium)
@@ -119,13 +221,18 @@ export struct PhoneLayout {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
+      if (!this.isOpenedInk()) {
+        this.compactButton($r('sys.symbol.undo'), '撤销', () => this.actions?.undo())
+        this.compactButton($r('sys.symbol.redo'), '重做', () => this.actions?.redo())
+      }
+      this.compactButton($r('sys.symbol.share'), '导出与分享', () => this.exportOpened())
       Button({ type: ButtonType.Circle, stateEffect: true }) {
         SymbolGlyph($r('sys.symbol.more'))
-          .fontSize(22)
+          .fontSize(20)
           .fontColor([Colors.textPrimary])
       }
-      .width(Dims.hitTouch)
-      .height(Dims.hitTouch)
+      .width(38)
+      .height(38)
       .backgroundColor(Color.Transparent)
       .accessibilityText('更多')
       .bindMenu(moreMenu(this.model, this.actions))
@@ -170,32 +277,47 @@ export struct PhoneLayout {
     Scroll() {
       Column({ space: Space.s12 }) {
         Column() {
+          this.meRow($r('sys.symbol.bookmark'), '标签管理', () => this.actions?.openTag(''))
+          Divider().color(Colors.lineSubtle).margin({ left: Space.s16 })
+          this.meRow($r('sys.symbol.doc_plaintext_and_pencil'), '模板中心', () => this.actions?.openTemplates())
+          Divider().color(Colors.lineSubtle).margin({ left: Space.s16 })
           this.meRow($r('sys.symbol.trash'), '回收站', () => {
             this.actions?.openSection(HomeSection.Trash);
           })
-          Divider().color(Colors.lineSubtle).margin({ left: Space.s16 })
+        }
+        .width('100%')
+        .borderRadius(Radius.md)
+        .backgroundColor(Colors.bgContent)
+        .border({ width: 1, color: Colors.lineSubtle, radius: Radius.md })
+        .clip(true)
+
+        Column() {
           this.meRow($r('sys.symbol.paintpalette'), '导图主题', () => this.actions?.openPicker(PickerKind.Theme))
           Divider().color(Colors.lineSubtle).margin({ left: Space.s16 })
           this.meRow($r('sys.symbol.doc_plaintext'), '手写纸张', () => this.actions?.openPicker(PickerKind.Paper))
-        }
-        .width('100%')
-        .borderRadius(Radius.md)
-        .backgroundColor(Colors.bgContent)
-        .border({ width: 1, color: Colors.lineSubtle, radius: Radius.md })
-        .clip(true)
-        Column() {
+          Divider().color(Colors.lineSubtle).margin({ left: Space.s16 })
           this.meRow($r('sys.symbol.gearshape'), '设置', () => this.actions?.openSettings())
-          Divider().color(Colors.lineSubtle).margin({ left: Space.s16 })
-          this.meRow($r('sys.symbol.square_grid_2x2'), '控件陈列（设计样稿）', () => this.actions?.openGallery())
-          Divider().color(Colors.lineSubtle).margin({ left: Space.s16 })
-          this.meRow($r('sys.symbol.arrow_clockwise'), '重新读取笔记', () => this.actions?.reloadNotes())
         }
         .width('100%')
         .borderRadius(Radius.md)
         .backgroundColor(Colors.bgContent)
         .border({ width: 1, color: Colors.lineSubtle, radius: Radius.md })
         .clip(true)
-        Text('墨图 · 手机布局（竖屏单栏，重编辑请用平板）')
+
+        if (this.model.devMode) {
+          Column() {
+            this.meRow($r('sys.symbol.square_grid_2x2'), '控件陈列（设计样稿）', () => this.actions?.openGallery())
+            Divider().color(Colors.lineSubtle).margin({ left: Space.s16 })
+            this.meRow($r('sys.symbol.arrow_clockwise'), '重新读取笔记', () => this.actions?.reloadNotes())
+          }
+          .width('100%')
+          .borderRadius(Radius.md)
+          .backgroundColor(Colors.bgContent)
+          .border({ width: 1, color: Colors.lineSubtle, radius: Radius.md })
+          .clip(true)
+        }
+
+        Text('墨图 · 随身便携视图')
           .fontSize(TypeScale.uiCaption)
           .fontColor(Colors.textTertiary)
           .width('100%')
@@ -211,7 +333,7 @@ export struct PhoneLayout {
     .scrollBar(BarState.Off)
   }
 
-  /** 回收站 / 笔记本内页不是底栏项，但仍在"首页"Tab 下显示（HomeContent 按 section 切） */
+  /** 首页 / 最近 / 收藏内容区（HomeContent 按 section 切换） */
   @Builder
   homeTab() {
     HomeContent({ actions: this.actions })
@@ -229,6 +351,10 @@ export struct PhoneLayout {
       if (this.model.openedNote() !== undefined) {
         this.editorBar()
         ContentArea({ actions: this.actions, portrait: true, topInset: 0 })
+          .layoutWeight(1)
+      } else if (this.inSubPage()) {
+        this.subPageBar()
+        HomeContent({ actions: this.actions })
           .layoutWeight(1)
       } else {
         if (this.tab < TAB_SECTIONS.length) {

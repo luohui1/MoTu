@@ -10,8 +10,7 @@ import { AppActions } from '../model/AppActions';
 import { AppModel, NewFlowStage } from '../model/AppModel';
 import { LayoutMode } from '../layout/Breakpoint';
 import { ButtonKind, MButton } from '../design/Buttons';
-import { MotuIcon } from '../design/MotuIcon';
-import { Colors, Dims, Radius, Space, TypeScale } from '../design/Tokens';
+import { Colors, Dims, Radius, Space } from '../design/Tokens';
 import { NoteKind, NoteKinds } from './NoteMeta';
 import { TemplateGroup, TemplateInfo } from '../engine/AssetCatalog';
 import { Log } from '../common/Log';
@@ -28,10 +27,14 @@ struct KindMenu {
   item(kind: NoteKind) {
     Row({ space: Space.s12 }) {
       Stack() {
-        MotuIcon({ name: NoteKinds.icon(kind), iconSize: 22, color: Colors.accent })
+        SymbolGlyph(kind === NoteKind.Ink
+          ? $r('sys.symbol.stylus_and_scribble')
+          : $r('sys.symbol.point_bottomleft_forward_to_point_topright_scurvepath'))
+          .fontSize(22)
+          .fontColor([Colors.accent])
       }
-      .width(40)
-      .height(40)
+      .width(42)
+      .height(42)
       .borderRadius(Radius.sm)
       .backgroundColor(Colors.accentSoft)
       Column({ space: 2 }) {
