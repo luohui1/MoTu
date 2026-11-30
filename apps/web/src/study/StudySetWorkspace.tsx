@@ -6,7 +6,6 @@ import {
   CaretRight,
   Crop,
   FilePlus,
-  GraduationCap,
   Graph,
   Highlighter,
   Image as ImageIcon,
@@ -46,10 +45,12 @@ interface StudySetWorkspaceProps {
   appearance: Appearance;
   brush?: BrushSettings;
   onChangeBrush?: (next: BrushSettings) => void;
+  hidePenDock?: boolean;
+  compact?: boolean;
   aiVision?: AiVisionPrefs;
   onUpdateNote: (patch: Partial<NoteItem>) => void;
   onBack: () => void;
-  onToggleAppearance: () => void;
+  onToggleAppearance?: () => void;
   onOpenFormulaStudio: (opts: {
     initialLatex: string;
     initialTab?: 'symbols' | 'handwrite';
@@ -58,7 +59,7 @@ interface StudySetWorkspaceProps {
     onConfirmFloating?: (latex: string) => void;
   }) => void;
   onOpenMediaModal?: (opts: { mode: MediaModalMode; title?: string; onApply: (res: MediaInsertResult) => void }) => void;
-  onStartReview: () => void;
+  onStartReview?: () => void;
 }
 
 interface TextSpanBox {
@@ -78,12 +79,13 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
   appearance,
   brush,
   onChangeBrush,
+  hidePenDock = false,
+  compact = false,
   aiVision,
   onUpdateNote,
   onBack,
   onOpenFormulaStudio,
-  onOpenMediaModal,
-  onStartReview
+  onOpenMediaModal
 }) => {
   const study = note.studyDoc ?? {
     pdfName: '微积分核心定理精讲讲义.pdf',
@@ -267,7 +269,6 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
         imageUrl: opts.imageUrl,
         pdfPage: activePage,
         pdfQuote: opts.quote ?? opts.title,
-        flashcard: true,
         color,
         x: (parentNode?.x ?? 80) + 270,
         y: (parentNode?.y ?? 220) + siblings * 72
@@ -447,16 +448,6 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
               if (f) void handleUploadPdf(f);
             }}
           />
-          <button
-            type="button"
-            className="btn-secondary"
-            style={{ height: 32, fontSize: 12, padding: '0 10px' }}
-            onClick={onStartReview}
-            title="针对当前学习集进行 FSRS 闪卡温习"
-          >
-            <GraduationCap size={14} />
-            <span>温习闪卡</span>
-          </button>
         </div>
       </div>
 
@@ -731,6 +722,8 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
             dark={appearance === 'dark'}
             brush={brush}
             onChangeBrush={onChangeBrush}
+            hidePenDock={hidePenDock}
+            compact={compact}
             aiVision={aiVision}
             embedded
             externalSyncTick={externalSyncTick}
@@ -741,7 +734,6 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
             onUpdateNote={onUpdateNote}
             onOpenFormulaStudio={onOpenFormulaStudio}
             onOpenMediaModal={onOpenMediaModal}
-            onStartReview={onStartReview}
           />
         </section>
       </div>

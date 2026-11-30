@@ -11,6 +11,7 @@ export type CardFill = 'soft' | 'solid' | 'none';
 export type MapLayout = 'logic-right' | 'mind-bi' | 'org-down' | 'timeline' | 'fishbone' | 'free';
 export type StrokeTool = 'fountain' | 'brush' | 'ballpoint' | 'pencil' | 'highlighter' | 'laser' | 'mask';
 export type ActiveCanvasTool = 'hand' | StrokeTool | 'eraser' | 'lasso';
+export type PenDockPlacement = 'bottom' | 'left' | 'right' | 'top';
 
 export interface BrushSettings {
   tool: ActiveCanvasTool;
@@ -20,6 +21,8 @@ export interface BrushSettings {
   thinning: number;
   streamline: number;
   opacity: number;
+  dockPlacement?: PenDockPlacement;
+  dockCollapsed?: boolean;
 }
 
 export interface SemanticColorSpec {
@@ -419,6 +422,9 @@ export interface AppPrefs {
   appearance: Appearance;
   sortMode: SortMode;
   sidebarOpen: boolean;
+  openTabIds?: string[];
+  activeTabId?: string | null;
+  splitTabId?: string | null;
   aiVision?: AiVisionPrefs;
 }
 

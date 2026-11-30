@@ -12,7 +12,6 @@ import {
   DownloadSimple,
   Eye,
   Function as FunctionIcon,
-  GraduationCap,
   GridFour,
   Image as ImageIcon,
   MagicWand,
@@ -23,7 +22,6 @@ import {
   Plus,
   Shapes,
   SlidersHorizontal,
-  Star,
   Trash,
   TreeStructure,
   VideoCamera,
@@ -87,6 +85,8 @@ interface MindMapEditorProps {
   onChangeBrush?: (next: BrushSettings) => void;
   aiVision?: AiVisionPrefs;
   initialPenPopoverOpen?: boolean;
+  hidePenDock?: boolean;
+  compact?: boolean;
   embedded?: boolean;
   externalSyncTick?: number;
   selectedIdOverride?: string | null;
@@ -118,13 +118,14 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   onChangeBrush,
   aiVision,
   initialPenPopoverOpen = false,
+  hidePenDock = false,
+  compact = false,
   embedded = false,
   externalSyncTick,
   selectedIdOverride,
   onSelectNodeId,
   onJumpToPdfPage,
   onOpenMediaModal,
-  onStartReview,
   onBack,
   onUpdateNote
 }) => {
@@ -392,7 +393,6 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       parentId: null,
       title: '',
       formula,
-      flashcard: Boolean(formula),
       x: Math.round(cx),
       y: Math.round(cy),
       color: SEMANTIC_COLORS[doc.nodes.length % SEMANTIC_COLORS.length].key
@@ -1027,7 +1027,6 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         parentId,
         title: '',
         formula: res.latex,
-        flashcard: true,
         x: Math.round(cx),
         y: Math.round(cy),
         color: 'sky'
@@ -1872,7 +1871,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   </div>
                 )}
 
-                {(n.priority || n.progress !== undefined || n.pdfPage || n.flashcard || (n.tags && n.tags.length > 0)) && (
+                {(n.priority || n.progress !== undefined || n.pdfPage || (n.tags && n.tags.length > 0)) && (
                   <div className="node-meta-chips">
                     {n.tags?.map((tg, tIdx) => (
                       <span
@@ -1925,18 +1924,6 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                       >
                         P.{n.pdfPage}
                       </button>
-                    )}
-                    {n.flashcard && (
-                      <span
-                        className="node-meta-pill"
-                        style={{
-                          background: solid ? 'rgba(255,255,255,0.22)' : 'rgba(217,136,22,0.14)',
-                          color: solid ? '#fff' : 'var(--star-gold)'
-                        }}
-                      >
-                        <Star size={10} weight="fill" />
-                        <span>闪卡</span>
-                      </span>
                     )}
                   </div>
                 )}
@@ -2152,7 +2139,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         {compMenuOpen && (
           <div
             className="popover-menu"
-            style={{ top: 62, left: '50%', transform: 'translateX(-10%)', position: 'fixed', width: 214, padding: 8 }}
+            style={{ top: 62, left: '50%', transform: 'translateX(-10%)', position: 'absolute', width: 214, padding: 8 }}
             onPointerDown={(e) => e.stopPropagation()}
           >
             <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-tertiary)', padding: '2px 8px 6px' }}>
@@ -2224,7 +2211,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
 
         {/* 右上角统一收敛菜单：视图与排版 / 更多设置与导出 */}
         {layoutOpen && (
-          <div className="popover-menu" style={{ top: 62, right: 52, position: 'fixed', width: 204 }} onPointerDown={(e) => e.stopPropagation()}>
+          <div className="popover-menu" style={{ top: 62, right: 52, position: 'absolute', width: 204 }} onPointerDown={(e) => e.stopPropagation()}>
             <button
               onClick={() => {
                 commitDoc({ ...doc, nodes: autoLayoutNodes(doc.nodes, doc.layout ?? 'logic-right') });
@@ -2272,7 +2259,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         )}
 
         {topMoreOpen && (
-          <div className="popover-menu" style={{ top: 62, right: 14, position: 'fixed', width: 204 }} onPointerDown={(e) => e.stopPropagation()}>
+          <div className="popover-menu" style={{ top: 62, right: 14, position: 'absolute', width: 204 }} onPointerDown={(e) => e.stopPropagation()}>
             <button onClick={() => { setDetailOpen((d) => !d); setShapesOpen(false); setTopMoreOpen(false); }}>
               <SlidersHorizontal size={14} />
               <span>卡片属性与待办详情</span>
@@ -2281,12 +2268,6 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
               <Palette size={14} />
               <span>画布纸纹配色</span>
             </button>
-            {onStartReview && (
-              <button onClick={() => { onStartReview(); setTopMoreOpen(false); }}>
-                <GraduationCap size={14} />
-                <span>闪卡间隔复习</span>
-              </button>
-            )}
             <button onClick={() => { setGridSnap((g) => !g); setTopMoreOpen(false); }}>
               <GridFour size={14} />
               <span>{gridSnap ? '✓ 网格吸附：开' : '网格吸附：关'}</span>
@@ -2924,15 +2905,6 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 </div>
               </div>
 
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={Boolean(selectedNode.flashcard)}
-                  onChange={(e) => patchNode(selectedNode.id, { flashcard: e.target.checked })}
-                />
-                <span>加入 FSRS 间隔复习队列</span>
-              </label>
-
               {selectedNode.pdfPage && (
                 <div style={{ padding: 10, borderRadius: 10, background: 'var(--accent-soft)', fontSize: 12 }}>
                   <div style={{ fontWeight: 700, color: 'var(--accent)', marginBottom: 4 }}>关联 PDF 第 {selectedNode.pdfPage} 页</div>
@@ -2961,7 +2933,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         )}
 
         {/* 底部右下角缩略图（双分屏时隐藏避免挤占笔盒） */}
-        {!embedded && (
+        {!embedded && !compact && (
           <div className="minimap-box" onPointerDown={(e) => e.stopPropagation()}>
             <div className="seg-capsule" style={{ padding: '2px 4px', fontSize: 11.5 }}>
               <button onClick={() => setZoom((z) => Math.max(0.35, Number((z - 0.15).toFixed(2))))}>−</button>
@@ -2981,20 +2953,22 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           </div>
         )}
 
-        {/* 底部常驻 Apple PencilKit 拟真立体笔盒（含选择手势与折叠按钮） */}
-        <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 36 }}>
-          <PenCaseDock
-            settings={activeBrush}
-            onChange={(next) => setBrush(next)}
-            canUndo={undoStack.length > 0}
-            canRedo={redoStack.length > 0}
-            onUndo={handleUndo}
-            onRedo={handleRedo}
-            dark={dark}
-            compact={embedded}
-            initialPopoverOpen={initialPenPopoverOpen}
-          />
-        </div>
+        {/* 底部常驻 Apple PencilKit 拟真立体笔盒（支持四边停靠、折叠，分屏非聚焦侧自动隐藏） */}
+        {!hidePenDock && (
+          <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 36 }}>
+            <PenCaseDock
+              settings={activeBrush}
+              onChange={(next) => setBrush(next)}
+              canUndo={undoStack.length > 0}
+              canRedo={redoStack.length > 0}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+              dark={dark}
+              compact={embedded || compact}
+              initialPopoverOpen={initialPenPopoverOpen}
+            />
+          </div>
+        )}
 
         <input
           ref={fileInputRef}

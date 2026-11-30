@@ -70,11 +70,13 @@ interface NoteBlockEditorProps {
   shapesCatalog: ShapeCatalogItem[];
   brush?: BrushSettings;
   onChangeBrush?: (next: BrushSettings) => void;
+  hidePenDock?: boolean;
+  compact?: boolean;
   initialPenPopoverOpen?: boolean;
   aiVision?: AiVisionPrefs;
   onUpdateNote: (updater: (prev: NoteItem) => NoteItem) => void;
   onBack: () => void;
-  onToggleAppearance: () => void;
+  onToggleAppearance?: () => void;
   onOpenFormulaStudio?: (opts: {
     initialLatex: string;
     initialTab?: 'symbols' | 'handwrite';
@@ -436,6 +438,8 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   shapesCatalog,
   brush,
   onChangeBrush,
+  hidePenDock = false,
+  compact = false,
   initialPenPopoverOpen = false,
   aiVision,
   onUpdateNote,
@@ -2569,18 +2573,21 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
       )}
 
       {/* 底部常驻 Apple PencilKit 拟真立体笔盒 */}
-      <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 36 }}>
-        <PenCaseDock
-          settings={activeBrush}
-          onChange={(next) => setBrush(next)}
-          canUndo={undoStack.length > 0}
-          canRedo={redoStack.length > 0}
-          onUndo={handleDocUndo}
-          onRedo={handleDocRedo}
-          dark={appearance === 'dark'}
-          initialPopoverOpen={initialPenPopoverOpen}
-        />
-      </div>
+      {!hidePenDock && (
+        <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 36 }}>
+          <PenCaseDock
+            settings={activeBrush}
+            onChange={(next) => setBrush(next)}
+            canUndo={undoStack.length > 0}
+            canRedo={redoStack.length > 0}
+            onUndo={handleDocUndo}
+            onRedo={handleDocRedo}
+            dark={appearance === 'dark'}
+            compact={compact}
+            initialPopoverOpen={initialPenPopoverOpen}
+          />
+        </div>
+      )}
 
       <InlineMathToolbar
         open={Boolean(inlineMath)}

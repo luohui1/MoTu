@@ -8,7 +8,6 @@ import {
   FolderPlus,
   FolderSimple,
   GearSix,
-  GraduationCap,
   House,
   PencilSimple,
   Plus,
@@ -37,7 +36,7 @@ interface SidebarProps {
   folders: Folder[];
   notes: NoteItem[];
   tags: Tag[];
-  dueReviewCount: number;
+  dueReviewCount?: number;
   dark: boolean;
   onToggleSidebar: () => void;
   onNavigate: (section: HomeSection, nbId?: string, fldId?: string) => void;
@@ -48,7 +47,7 @@ interface SidebarProps {
   onNewFolder?: (nbId: string, parentId?: string) => void;
   onRenameFolder?: (f: Folder) => void;
   onDeleteFolder?: (fId: string) => void;
-  onOpenReview: () => void;
+  onOpenReview?: () => void;
   onOpenSettings: () => void;
 }
 
@@ -62,7 +61,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   folders,
   notes,
   tags,
-  dueReviewCount,
   dark,
   onToggleSidebar,
   onNavigate,
@@ -73,7 +71,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onNewFolder,
   onRenameFolder,
   onDeleteFolder,
-  onOpenReview,
   onOpenSettings
 }) => {
   const [expandedNbs, setExpandedNbs] = useState<Record<string, boolean>>(() => {
@@ -236,11 +233,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <Star size={16} weight={section === 'starred' ? 'duotone' : 'regular'} />
           <span>星标收藏</span>
           {starredCount > 0 && <span className="count-pill">{starredCount}</span>}
-        </button>
-        <button type="button" className="nav-row" onClick={onOpenReview}>
-          <GraduationCap size={16} />
-          <span>闪卡温习</span>
-          {dueReviewCount > 0 && <span className="count-pill">{dueReviewCount}</span>}
         </button>
       </nav>
 

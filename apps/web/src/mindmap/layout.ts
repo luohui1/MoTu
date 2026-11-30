@@ -67,7 +67,7 @@ export function measureNodeBox(node: MindNode): NodeBox {
   if (node.todos && node.todos.length > 0) {
     h += node.todos.length * 22 + 6;
   }
-  if (node.priority || node.progress !== undefined || node.pdfPage || node.flashcard) {
+  if (node.priority || node.progress !== undefined || node.pdfPage) {
     h += 20;
   }
   if (node.imageUrl) {

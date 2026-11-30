@@ -50,6 +50,8 @@ interface InkNoteEditorProps {
   dark: boolean;
   brush?: BrushSettings;
   onChangeBrush?: (next: BrushSettings) => void;
+  hidePenDock?: boolean;
+  compact?: boolean;
   aiVision?: AiVisionPrefs;
   initialPenPopoverOpen?: boolean;
   onOpenFormulaStudio?: (opts: {
@@ -76,6 +78,8 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   dark,
   brush,
   onChangeBrush,
+  hidePenDock = false,
+  compact = false,
   aiVision,
   initialPenPopoverOpen,
   onOpenMediaModal,
@@ -555,7 +559,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   return (
     <div
       className="editor-shell"
-      style={{ position: 'relative', height: '100dvh', overflow: 'hidden', background: 'var(--bg-canvas)' }}
+      style={{ position: 'relative', height: '100%', flex: 1, minWidth: 0, overflow: 'hidden', background: 'var(--bg-canvas)' }}
     >
       {/* 统一三段式顶栏 */}
       <header className="unified-topbar">
@@ -1058,20 +1062,23 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
         onClose={() => setInlineMath(null)}
       />
 
-      {/* 底部常驻 Apple PencilKit 立体笔盒（支持套索识公式与折叠收起） */}
-      <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 36 }}>
-        <PenCaseDock
-          settings={activeBrush}
-          onChange={(next) => setBrush(next)}
-          canUndo={undoStack.length > 0}
-          canRedo={redoStack.length > 0}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
-          dark={dark}
-          allowMask
-          initialPopoverOpen={initialPenPopoverOpen}
-        />
-      </div>
+      {/* 底部常驻 Apple PencilKit 立体笔盒（支持套索识公式与四边停靠/折叠） */}
+      {!hidePenDock && (
+        <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 36 }}>
+          <PenCaseDock
+            settings={activeBrush}
+            onChange={(next) => setBrush(next)}
+            canUndo={undoStack.length > 0}
+            canRedo={redoStack.length > 0}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            dark={dark}
+            allowMask
+            compact={compact}
+            initialPopoverOpen={initialPenPopoverOpen}
+          />
+        </div>
+      )}
 
       {/* 手写纸张切换弹窗 */}
       {paperModal && (

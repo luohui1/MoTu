@@ -4,7 +4,6 @@ import {
   BookOpenText,
   CaretRight,
   GearSix,
-  GraduationCap,
   Graph,
   MagnifyingGlass,
   Notebook as NotebookIcon,
@@ -24,7 +23,6 @@ import {
   NoteItem,
   NoteKind,
   PaperCatalogItem,
-  ReviewCardState,
   SemanticColor,
   ShapeCatalogItem,
   SortMode,
@@ -44,12 +42,12 @@ import {
 import { createSeedWorkspace } from './store/seed';
 import { Sidebar } from './components/Sidebar';
 import { HomeView } from './components/HomeView';
+import { WorkspaceTabBar } from './components/WorkspaceTabBar';
 import { MindMapEditor } from './mindmap/MindMapEditor';
 import { InkNoteEditor } from './ink/InkNoteEditor';
 import { NoteBlockEditor } from './doc/NoteBlockEditor';
 import { StudySetWorkspace } from './study/StudySetWorkspace';
 import { FormulaStudioModal } from './formula/FormulaStudioModal';
-import { ReviewModal } from './review/ReviewModal';
 import { MediaInsertModal, MediaInsertResult, MediaModalMode } from './components/MediaInsertModal';
 import {
   MoveNotesModal,
@@ -60,7 +58,22 @@ import {
 } from './components/Modals';
 
 export const App: React.FC = () => {
-  const [ws, setWs] = useState<WorkspaceData>(() => loadWorkspaceSync());
+  const [ws, setWs] = useState<WorkspaceData>(() => {
+    const base = loadWorkspaceSync();
+    const qNote = new URLSearchParams(window.location.search).get('note');
+    if (qNote && base.notes.some((n) => n.id === qNote && !n.trashed)) {
+      const prevOpen = base.prefs.openTabIds ?? [];
+      return {
+        ...base,
+        prefs: {
+          ...base.prefs,
+          openTabIds: prevOpen.includes(qNote) ? prevOpen : [...prevOpen, qNote],
+          activeTabId: qNote
+        }
+      };
+    }
+    return base;
+  });
   const [themes, setThemes] = useState<ThemeCatalogItem[]>([]);
   const [papers, setPapers] = useState<PaperCatalogItem[]>([]);
   const [symbolGroups, setSymbolGroups] = useState<SymbolGroup[]>([]);
@@ -71,10 +84,8 @@ export const App: React.FC = () => {
   const [folderId, setFolderId] = useState('');
   const [tagFilter, setTagFilter] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [openedId, setOpenedId] = useState<string | null>(() => {
-    const qNote = new URLSearchParams(window.location.search).get('note');
-    return qNote || null;
-  });
+  const [splitRatio, setSplitRatio] = useState(0.5);
+  const [focusedSplitSide, setFocusedSplitSide] = useState<'left' | 'right'>('left');
   const [initialPenOpen] = useState<boolean>(
     () => new URLSearchParams(window.location.search).get('penopen') === '1'
   );
@@ -92,7 +103,9 @@ export const App: React.FC = () => {
       size: 3.5,
       thinning: 0.62,
       streamline: 0.52,
-      opacity: 1
+      opacity: 1,
+      dockPlacement: 'bottom',
+      dockCollapsed: false
     };
   });
 
@@ -110,7 +123,6 @@ export const App: React.FC = () => {
   const [tagTargetIds, setTagTargetIds] = useState<string[] | null>(null);
   const [newTagModal, setNewTagModal] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [reviewModal, setReviewModal] = useState<{ open: boolean; scopeNoteId?: string | null }>({ open: false });
   const [formulaModal, setFormulaModal] = useState<{
     open: boolean;
     initialLatex: string;
@@ -136,6 +148,7 @@ export const App: React.FC = () => {
   });
 
   const dirtyRef = useRef(false);
+  const splitHostRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', 'light');
@@ -150,11 +163,20 @@ export const App: React.FC = () => {
     }
     loadWorkspace().then((data) => {
       if (dirtyRef.current) return;
-      setWs(data);
       document.documentElement.setAttribute('data-theme', 'light');
       const qNote = params.get('note');
       if (qNote && data.notes.some((n) => n.id === qNote && !n.trashed)) {
-        setOpenedId(qNote);
+        const prevOpen = data.prefs.openTabIds ?? [];
+        setWs({
+          ...data,
+          prefs: {
+            ...data.prefs,
+            openTabIds: prevOpen.includes(qNote) ? prevOpen : [...prevOpen, qNote],
+            activeTabId: qNote
+          }
+        });
+      } else {
+        setWs(data);
       }
     });
     loadAssetCatalogs().then((cat) => {
@@ -180,27 +202,31 @@ export const App: React.FC = () => {
   };
 
   const dark = false;
-  const openedNote = openedId ? ws.notes.find((n) => n.id === openedId) : undefined;
+
+  const openTabIds = useMemo(() => {
+    const validSet = new Set(ws.notes.filter((n) => !n.trashed).map((n) => n.id));
+    return (ws.prefs.openTabIds ?? []).filter((id) => validSet.has(id));
+  }, [ws.notes, ws.prefs.openTabIds]);
+
+  const activeNote = useMemo(() => {
+    const id = ws.prefs.activeTabId;
+    return id ? ws.notes.find((n) => n.id === id && !n.trashed) : undefined;
+  }, [ws.notes, ws.prefs.activeTabId]);
+
+  const splitNote = useMemo(() => {
+    const id = ws.prefs.splitTabId;
+    if (!id || !activeNote || id === activeNote.id) return undefined;
+    return ws.notes.find((n) => n.id === id && !n.trashed);
+  }, [ws.notes, ws.prefs.splitTabId, activeNote]);
+
+  const isDualSplit = Boolean(activeNote && splitNote);
+  const focusedNote = isDualSplit ? (focusedSplitSide === 'right' ? splitNote : activeNote) : activeNote;
 
   useEffect(() => {
-    if (openedNote?.kind === 'ink') {
+    if (focusedNote?.kind === 'ink') {
       setBrushSettings((prev) => (prev.tool === 'hand' ? { ...prev, tool: prev.lastPen } : prev));
     }
-  }, [openedNote?.id, openedNote?.kind]);
-
-  const dueReviewCount = useMemo(() => {
-    const now = Date.now();
-    let count = 0;
-    for (const n of ws.notes) {
-      if (n.trashed || !n.mapDoc) continue;
-      for (const node of n.mapDoc.nodes) {
-        if ((node.flashcard || node.formula) && (!node.review || node.review.dueAt <= now)) {
-          count += 1;
-        }
-      }
-    }
-    return count;
-  }, [ws.notes]);
+  }, [focusedNote?.id, focusedNote?.kind]);
 
   const setAppearance = (_next: Appearance) => {
     document.documentElement.setAttribute('data-theme', 'light');
@@ -235,6 +261,114 @@ export const App: React.FC = () => {
       title: opts.title,
       onApply: opts.onApply
     });
+  };
+
+  const commitTabPrefs = (nextOpen: string[], nextActive: string | null, nextSplit: string | null) => {
+    commitWs((prev) => ({
+      ...prev,
+      prefs: {
+        ...prev.prefs,
+        openTabIds: nextOpen,
+        activeTabId: nextActive,
+        splitTabId: nextSplit
+      }
+    }));
+  };
+
+  const openNoteInTab = (id: string) => {
+    if (!ws.notes.some((n) => n.id === id && !n.trashed)) return;
+    const nextOpen = openTabIds.includes(id) ? openTabIds : [...openTabIds, id];
+    let nextSplit = ws.prefs.splitTabId ?? null;
+    if (nextSplit === id) {
+      nextSplit = ws.prefs.activeTabId && ws.prefs.activeTabId !== id ? ws.prefs.activeTabId : null;
+    }
+    setFocusedSplitSide('left');
+    commitTabPrefs(nextOpen, id, nextSplit);
+  };
+
+  const closeTab = (id: string) => {
+    const idx = openTabIds.indexOf(id);
+    const nextOpen = openTabIds.filter((x) => x !== id);
+    let nextActive = ws.prefs.activeTabId ?? null;
+    let nextSplit = ws.prefs.splitTabId ?? null;
+    if (nextSplit === id) {
+      nextSplit = null;
+    }
+    if (nextActive === id) {
+      if (nextSplit && nextOpen.includes(nextSplit)) {
+        nextActive = nextSplit;
+        nextSplit = null;
+      } else if (nextOpen.length > 0) {
+        nextActive = nextOpen[Math.min(Math.max(0, idx), nextOpen.length - 1)];
+      } else {
+        nextActive = null;
+      }
+    }
+    setFocusedSplitSide('left');
+    commitTabPrefs(nextOpen, nextActive, nextSplit);
+  };
+
+  const toggleSplitForNote = (id: string) => {
+    if (!ws.notes.some((n) => n.id === id && !n.trashed)) return;
+    const nextOpen = openTabIds.includes(id) ? openTabIds : [...openTabIds, id];
+    const curActive = ws.prefs.activeTabId ?? null;
+    const curSplit = ws.prefs.splitTabId ?? null;
+    if (curActive === null) {
+      const firstOther = nextOpen.find((x) => x !== id) ?? ws.notes.find((n) => !n.trashed && n.id !== id)?.id;
+      if (!firstOther) {
+        commitTabPrefs(nextOpen, id, null);
+        return;
+      }
+      const ensured = nextOpen.includes(firstOther) ? nextOpen : [firstOther, ...nextOpen];
+      setFocusedSplitSide('right');
+      commitTabPrefs(ensured, firstOther, id);
+      return;
+    }
+    if (curSplit === id) {
+      setFocusedSplitSide('left');
+      commitTabPrefs(nextOpen, curActive, null);
+      return;
+    }
+    if (curActive === id) return;
+    setFocusedSplitSide('right');
+    commitTabPrefs(nextOpen, curActive, id);
+  };
+
+  const quickToggleSplit = () => {
+    const curActive = ws.prefs.activeTabId ?? null;
+    if (curActive === null) return;
+    if (ws.prefs.splitTabId) {
+      setFocusedSplitSide('left');
+      commitTabPrefs(openTabIds, curActive, null);
+      return;
+    }
+    const candidate =
+      openTabIds.find((id) => id !== curActive && ws.notes.some((n) => n.id === id && !n.trashed)) ??
+      ws.notes.find((n) => !n.trashed && n.id !== curActive)?.id;
+    if (!candidate) {
+      showToast('至少需要两篇笔记才能开启分屏同看');
+      return;
+    }
+    const nextOpen = openTabIds.includes(candidate) ? openTabIds : [...openTabIds, candidate];
+    setFocusedSplitSide('right');
+    commitTabPrefs(nextOpen, curActive, candidate);
+  };
+
+  const startDualSplitDrag = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const host = splitHostRef.current;
+    if (!host) return;
+    const onMove = (ev: MouseEvent) => {
+      const r = host.getBoundingClientRect();
+      const ratio = Math.min(0.72, Math.max(0.28, (ev.clientX - r.left) / Math.max(1, r.width)));
+      setSplitRatio(ratio);
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
   };
 
   // 一步直建四类笔记：导图继续坚持新建零默认字样空白卡片
@@ -298,8 +432,19 @@ export const App: React.FC = () => {
             }
           : undefined
     };
-    commitWs((prev) => ({ ...prev, notes: [note, ...prev.notes] }));
-    setOpenedId(id);
+    setFocusedSplitSide('left');
+    commitWs((prev) => {
+      const prevOpen = prev.prefs.openTabIds ?? [];
+      return {
+        ...prev,
+        notes: [note, ...prev.notes],
+        prefs: {
+          ...prev.prefs,
+          openTabIds: [...prevOpen, id],
+          activeTabId: id
+        }
+      };
+    });
   };
 
   const openOrCreateWikiNote = (targetTitle: string) => {
@@ -308,7 +453,7 @@ export const App: React.FC = () => {
       (n) => !n.trashed && (n.title.trim().toLowerCase() === clean || n.title.toLowerCase().includes(clean))
     );
     if (found) {
-      setOpenedId(found.id);
+      openNoteInTab(found.id);
       return;
     }
     const now = Date.now();
@@ -334,26 +479,20 @@ export const App: React.FC = () => {
         ]
       }
     };
-    commitWs((prev) => ({ ...prev, notes: [note, ...prev.notes] }));
-    setOpenedId(id);
+    setFocusedSplitSide('left');
+    commitWs((prev) => {
+      const prevOpen = prev.prefs.openTabIds ?? [];
+      return {
+        ...prev,
+        notes: [note, ...prev.notes],
+        prefs: {
+          ...prev.prefs,
+          openTabIds: [...prevOpen, id],
+          activeTabId: id
+        }
+      };
+    });
     showToast(`已新建双链笔记「${targetTitle.trim()}」`);
-  };
-
-  const handleUpdateReview = (noteId: string, nodeId: string, nextReview: ReviewCardState) => {
-    commitWs((prev) => ({
-      ...prev,
-      notes: prev.notes.map((n) =>
-        n.id === noteId && n.mapDoc
-          ? {
-              ...n,
-              mapDoc: {
-                ...n.mapDoc,
-                nodes: n.mapDoc.nodes.map((nd) => (nd.id === nodeId ? { ...nd, review: nextReview } : nd))
-              }
-            }
-          : n
-      )
-    }));
   };
 
   const currentScopeLabel = (() => {
@@ -384,111 +523,159 @@ export const App: React.FC = () => {
     [ws.folders, folderId]
   );
 
-  const renderWorkspaceContent = () => {
-    if (openedNote) {
-      if (openedNote.kind === 'doc') {
-        return (
-          <NoteBlockEditor
-            note={openedNote}
-            allNotes={ws.notes}
-            appearance={ws.prefs.appearance}
-            papers={papers}
-            shapesCatalog={shapesCatalog}
-            brush={brushSettings}
-            onChangeBrush={setBrushSettings}
-            initialPenPopoverOpen={initialPenOpen}
-            aiVision={ws.prefs.aiVision}
-            onUpdateNote={(updater) =>
-              commitWs((prev) => ({
-                ...prev,
-                notes: prev.notes.map((n) => (n.id === openedNote.id ? updater(n) : n))
-              }))
-            }
-            onBack={() => setOpenedId(null)}
-            onToggleAppearance={() => setAppearance(dark ? 'light' : 'dark')}
-            onOpenFormulaStudio={openFormulaStudio}
-            onOpenMediaModal={openMediaModal}
-            onOpenOrCreateWikiNote={openOrCreateWikiNote}
-            onExportMarkdown={(fn, txt) => {
-              downloadText(fn, txt, 'text/markdown;charset=utf-8');
-              showToast(`已导出 ${fn}`);
-            }}
-          />
-        );
-      }
+  const renderNoteEditor = (targetNote: NoteItem, opts?: { hidePenDock?: boolean; compact?: boolean }) => {
+    const goBackToDesk = () => {
+      setFocusedSplitSide('left');
+      commitTabPrefs(openTabIds, null, null);
+    };
 
-      if (openedNote.kind === 'study') {
-        return (
-          <StudySetWorkspace
-            note={openedNote}
-            themes={themes}
-            shapesCatalog={shapesCatalog}
-            symbolGroups={symbolGroups}
-            appearance={ws.prefs.appearance}
-            brush={brushSettings}
-            onChangeBrush={setBrushSettings}
-            aiVision={ws.prefs.aiVision}
-            onUpdateNote={(patch) =>
-              commitWs((prev) => ({
-                ...prev,
-                notes: prev.notes.map((n) => (n.id === openedNote.id ? { ...n, ...patch } : n))
-              }))
-            }
-            onBack={() => setOpenedId(null)}
-            onToggleAppearance={() => setAppearance(dark ? 'light' : 'dark')}
-            onOpenFormulaStudio={openFormulaStudio}
-            onOpenMediaModal={openMediaModal}
-            onStartReview={() => setReviewModal({ open: true, scopeNoteId: openedNote.id })}
-          />
-        );
-      }
-
-      if (openedNote.kind === 'ink') {
-        return (
-          <InkNoteEditor
-            note={openedNote}
-            papers={papers}
-            shapesCatalog={shapesCatalog}
-            dark={dark}
-            brush={brushSettings}
-            onChangeBrush={setBrushSettings}
-            aiVision={ws.prefs.aiVision}
-            initialPenPopoverOpen={initialPenOpen}
-            onOpenFormulaStudio={openFormulaStudio}
-            onOpenMediaModal={openMediaModal}
-            onBack={() => setOpenedId(null)}
-            onUpdateNote={(patch) =>
-              commitWs((prev) => ({
-                ...prev,
-                notes: prev.notes.map((n) => (n.id === openedNote.id ? { ...n, ...patch } : n))
-              }))
-            }
-          />
-        );
-      }
-
+    if (targetNote.kind === 'doc') {
       return (
-        <MindMapEditor
-          note={openedNote}
+        <NoteBlockEditor
+          key={targetNote.id}
+          note={targetNote}
+          allNotes={ws.notes}
+          appearance={ws.prefs.appearance}
+          papers={papers}
+          shapesCatalog={shapesCatalog}
+          brush={brushSettings}
+          onChangeBrush={setBrushSettings}
+          hidePenDock={opts?.hidePenDock}
+          compact={opts?.compact}
+          initialPenPopoverOpen={initialPenOpen}
+          aiVision={ws.prefs.aiVision}
+          onUpdateNote={(updater) =>
+            commitWs((prev) => ({
+              ...prev,
+              notes: prev.notes.map((n) => (n.id === targetNote.id ? updater(n) : n))
+            }))
+          }
+          onBack={goBackToDesk}
+          onToggleAppearance={() => setAppearance(dark ? 'light' : 'dark')}
+          onOpenFormulaStudio={openFormulaStudio}
+          onOpenMediaModal={openMediaModal}
+          onOpenOrCreateWikiNote={openOrCreateWikiNote}
+          onExportMarkdown={(fn, txt) => {
+            downloadText(fn, txt, 'text/markdown;charset=utf-8');
+            showToast(`已导出 ${fn}`);
+          }}
+        />
+      );
+    }
+
+    if (targetNote.kind === 'study') {
+      return (
+        <StudySetWorkspace
+          key={targetNote.id}
+          note={targetNote}
           themes={themes}
+          shapesCatalog={shapesCatalog}
+          symbolGroups={symbolGroups}
+          appearance={ws.prefs.appearance}
+          brush={brushSettings}
+          onChangeBrush={setBrushSettings}
+          hidePenDock={opts?.hidePenDock}
+          compact={opts?.compact}
+          aiVision={ws.prefs.aiVision}
+          onUpdateNote={(patch) =>
+            commitWs((prev) => ({
+              ...prev,
+              notes: prev.notes.map((n) => (n.id === targetNote.id ? { ...n, ...patch } : n))
+            }))
+          }
+          onBack={goBackToDesk}
+          onToggleAppearance={() => setAppearance(dark ? 'light' : 'dark')}
+          onOpenFormulaStudio={openFormulaStudio}
+          onOpenMediaModal={openMediaModal}
+        />
+      );
+    }
+
+    if (targetNote.kind === 'ink') {
+      return (
+        <InkNoteEditor
+          key={targetNote.id}
+          note={targetNote}
+          papers={papers}
           shapesCatalog={shapesCatalog}
           dark={dark}
           brush={brushSettings}
           onChangeBrush={setBrushSettings}
+          hidePenDock={opts?.hidePenDock}
+          compact={opts?.compact}
           aiVision={ws.prefs.aiVision}
           initialPenPopoverOpen={initialPenOpen}
-          onBack={() => setOpenedId(null)}
           onOpenFormulaStudio={openFormulaStudio}
           onOpenMediaModal={openMediaModal}
-          onStartReview={() => setReviewModal({ open: true, scopeNoteId: openedNote.id })}
+          onBack={goBackToDesk}
           onUpdateNote={(patch) =>
             commitWs((prev) => ({
               ...prev,
-              notes: prev.notes.map((n) => (n.id === openedNote.id ? { ...n, ...patch } : n))
+              notes: prev.notes.map((n) => (n.id === targetNote.id ? { ...n, ...patch } : n))
             }))
           }
         />
       );
+    }
+
+    return (
+      <MindMapEditor
+        key={targetNote.id}
+        note={targetNote}
+        themes={themes}
+        shapesCatalog={shapesCatalog}
+        dark={dark}
+        brush={brushSettings}
+        onChangeBrush={setBrushSettings}
+        hidePenDock={opts?.hidePenDock}
+        compact={opts?.compact}
+        aiVision={ws.prefs.aiVision}
+        initialPenPopoverOpen={initialPenOpen}
+        onBack={goBackToDesk}
+        onOpenFormulaStudio={openFormulaStudio}
+        onOpenMediaModal={openMediaModal}
+        onUpdateNote={(patch) =>
+          commitWs((prev) => ({
+            ...prev,
+            notes: prev.notes.map((n) => (n.id === targetNote.id ? { ...n, ...patch } : n))
+          }))
+        }
+      />
+    );
+  };
+
+  const renderWorkspaceContent = () => {
+    if (activeNote && splitNote && activeNote.id !== splitNote.id) {
+      const leftPct = Math.round(splitRatio * 100);
+      return (
+        <>
+          <div
+            className={`motu-split-pane ${focusedSplitSide === 'left' ? 'focused' : ''}`}
+            style={{ width: `calc(${leftPct}% - 3px)` }}
+            onPointerDownCapture={() => setFocusedSplitSide('left')}
+          >
+            {renderNoteEditor(activeNote, {
+              hidePenDock: focusedSplitSide !== 'left',
+              compact: true
+            })}
+          </div>
+          <div className="study-splitter" onMouseDown={startDualSplitDrag} title="拖拽调节左右分屏比例" />
+          <div
+            className={`motu-split-pane ${focusedSplitSide === 'right' ? 'focused' : ''}`}
+            style={{ width: `calc(${100 - leftPct}% - 3px)` }}
+            onPointerDownCapture={() => setFocusedSplitSide('right')}
+          >
+            {renderNoteEditor(splitNote, {
+              hidePenDock: focusedSplitSide !== 'right',
+              compact: true
+            })}
+          </div>
+        </>
+      );
+    }
+
+    if (activeNote) {
+      return renderNoteEditor(activeNote, { hidePenDock: false, compact: false });
     }
 
     return (
@@ -513,7 +700,6 @@ export const App: React.FC = () => {
           folders={ws.folders}
           notes={ws.notes}
           tags={ws.tags}
-          dueReviewCount={dueReviewCount}
           dark={dark}
           onToggleSidebar={() =>
             commitWs((prev) => ({ ...prev, prefs: { ...prev.prefs, sidebarOpen: !prev.prefs.sidebarOpen } }))
@@ -558,7 +744,6 @@ export const App: React.FC = () => {
               setFolderId(target?.parentId ?? '');
             }
           }}
-          onOpenReview={() => setReviewModal({ open: true, scopeNoteId: null })}
           onOpenSettings={() => setSettingsOpen(true)}
         />
 
@@ -654,31 +839,6 @@ export const App: React.FC = () => {
             <div className="ipad-topbar-right">
               <button
                 type="button"
-                className="nb-filter-btn"
-                onClick={() => setReviewModal({ open: true, scopeNoteId: null })}
-                title="FSRS 间隔重复闪卡温习"
-              >
-                <GraduationCap size={15} weight="duotone" style={{ color: 'var(--accent)' }} />
-                <span>温习</span>
-                {dueReviewCount > 0 && (
-                  <span
-                    style={{
-                      fontSize: 10.5,
-                      fontWeight: 700,
-                      padding: '1px 6px',
-                      borderRadius: 999,
-                      background: 'var(--accent-soft)',
-                      color: 'var(--accent)',
-                      fontVariantNumeric: 'tabular-nums'
-                    }}
-                  >
-                    {dueReviewCount}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
                 className="desk-create-btn"
                 onClick={() => setCreateMenuOpen((o) => !o)}
               >
@@ -757,7 +917,7 @@ export const App: React.FC = () => {
                 setNotebookId(nbId);
                 setFolderId(fldId);
               }}
-              onOpenNote={(id) => setOpenedId(id)}
+              onOpenNote={(id) => openNoteInTab(id)}
               onNewNotebook={() => setNbDialog({ open: true })}
               onEditNotebook={(nb) => setNbDialog({ open: true, edit: nb })}
               onDeleteNotebook={(nbId) => {
@@ -809,10 +969,16 @@ export const App: React.FC = () => {
                 }))
               }
               onTrashNotes={(ids) => {
-                commitWs((prev) => ({
-                  ...prev,
-                  notes: prev.notes.map((n) => (ids.includes(n.id) ? { ...n, trashed: true } : n))
-                }));
+                commitWs((prev) => {
+                  const nextOpen = (prev.prefs.openTabIds ?? []).filter((x) => !ids.includes(x));
+                  const nextActive = ids.includes(prev.prefs.activeTabId ?? '') ? null : prev.prefs.activeTabId ?? null;
+                  const nextSplit = ids.includes(prev.prefs.splitTabId ?? '') ? null : prev.prefs.splitTabId ?? null;
+                  return {
+                    ...prev,
+                    notes: prev.notes.map((n) => (ids.includes(n.id) ? { ...n, trashed: true } : n)),
+                    prefs: { ...prev.prefs, openTabIds: nextOpen, activeTabId: nextActive, splitTabId: nextSplit }
+                  };
+                });
                 showToast(`已将 ${ids.length} 篇移入废纸篓`);
               }}
               onRestoreNotes={(ids) => {
@@ -823,7 +989,16 @@ export const App: React.FC = () => {
                 showToast(`已恢复 ${ids.length} 篇笔记`);
               }}
               onPurgeNotes={(ids) => {
-                commitWs((prev) => ({ ...prev, notes: prev.notes.filter((n) => !ids.includes(n.id)) }));
+                commitWs((prev) => {
+                  const nextOpen = (prev.prefs.openTabIds ?? []).filter((x) => !ids.includes(x));
+                  const nextActive = ids.includes(prev.prefs.activeTabId ?? '') ? null : prev.prefs.activeTabId ?? null;
+                  const nextSplit = ids.includes(prev.prefs.splitTabId ?? '') ? null : prev.prefs.splitTabId ?? null;
+                  return {
+                    ...prev,
+                    notes: prev.notes.filter((n) => !ids.includes(n.id)),
+                    prefs: { ...prev.prefs, openTabIds: nextOpen, activeTabId: nextActive, splitTabId: nextSplit }
+                  };
+                });
                 showToast('已彻底删除');
               }}
               onSetSort={(sortMode: SortMode) =>
@@ -1001,8 +1176,27 @@ export const App: React.FC = () => {
   };
 
   return (
-    <>
-      {renderWorkspaceContent()}
+    <div className="motu-app-frame">
+      <WorkspaceTabBar
+        notes={ws.notes}
+        openTabIds={openTabIds}
+        activeTabId={activeNote?.id ?? null}
+        splitTabId={splitNote?.id ?? null}
+        onSelectDesk={() => {
+          setFocusedSplitSide('left');
+          commitTabPrefs(openTabIds, null, null);
+        }}
+        onActivateTab={openNoteInTab}
+        onCloseTab={closeTab}
+        onOpenNote={openNoteInTab}
+        onToggleSplitForNote={toggleSplitForNote}
+        onQuickToggleSplit={quickToggleSplit}
+        onCreateBlankNote={(kind) => createBlankNote(kind)}
+      />
+
+      <div className="motu-workspace-stage" ref={splitHostRef}>
+        {renderWorkspaceContent()}
+      </div>
 
       {/* 全局公式工坊与 AI 手写公式识别模态框 */}
       <FormulaStudioModal
@@ -1030,15 +1224,6 @@ export const App: React.FC = () => {
         }}
       />
 
-      {/* 全局 FSRS 闪卡与挖空复习模态框 */}
-      <ReviewModal
-        open={reviewModal.open}
-        notes={ws.notes}
-        scopeNoteId={reviewModal.scopeNoteId}
-        onUpdateReview={handleUpdateReview}
-        onClose={() => setReviewModal({ open: false })}
-      />
-
       {toast && (
         <div
           style={{
@@ -1059,6 +1244,6 @@ export const App: React.FC = () => {
           {toast}
         </div>
       )}
-    </>
+    </div>
   );
 };

@@ -1,17 +1,39 @@
 import React from 'react';
-import { ActiveCanvasTool } from '../types';
+import { ActiveCanvasTool, PenDockPlacement } from '../types';
 
 interface PenNibSvgProps {
   tool: ActiveCanvasTool;
   inkColor: string;
   active?: boolean;
+  placement?: PenDockPlacement;
 }
 
 /**
- * 定制拟真立体文具 SVG 组件（对标 Apple PencilKit / Goodnotes 6 实体笔锋触感，反映当前所选墨色）
+ * 定制拟真立体文具 SVG 组件（对标 Apple PencilKit / Goodnotes 6 实体笔锋触感，反映当前所选墨色与停靠方向）
  */
-export const PenNibSvg: React.FC<PenNibSvgProps> = ({ tool, inkColor, active }) => {
+export const PenNibSvg: React.FC<PenNibSvgProps> = ({ tool, inkColor, active, placement = 'bottom' }) => {
   if (tool === 'hand') {
+    const isVertDock = placement === 'left' || placement === 'right';
+    if (isVertDock) {
+      return (
+        <svg width="60" height="32" viewBox="0 0 60 32" fill="none">
+          <rect
+            x="4"
+            y="3"
+            width="49"
+            height="26"
+            rx="13"
+            fill={active ? '#2351C6' : '#E9E4D8'}
+            stroke={active ? '#193EA0' : '#D5CFC1'}
+            strokeWidth="1.2"
+          />
+          <path
+            d="M24 8.5 L33 17 L28.8 17.8 L30.9 22.8 L28.7 23.7 L26.6 18.7 L24 21.3 Z"
+            fill={active ? '#FFFFFF' : '#57534E'}
+          />
+        </svg>
+      );
+    }
     return (
       <svg width="32" height="60" viewBox="0 0 32 60" fill="none">
         <rect

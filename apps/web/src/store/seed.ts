@@ -629,8 +629,7 @@ export function createSeedWorkspace(): WorkspaceData {
               formula: '\\lim_{h\\to 0}\\frac{f(x+h)-f(x)}{h}=f\'(x)',
               x: 36,
               y: 235,
-              color: 'sky',
-              flashcard: true
+              color: 'sky'
             },
             {
               id: 'st_c1',
@@ -641,7 +640,6 @@ export function createSeedWorkspace(): WorkspaceData {
               pdfQuote: 'Mean Value Theorem connects global chord slope with tangent derivative.',
               priority: 1,
               progress: 100,
-              flashcard: true,
               x: 410,
               y: 86,
               color: 'sky'
@@ -655,7 +653,6 @@ export function createSeedWorkspace(): WorkspaceData {
               pdfQuote: 'Fundamental Theorem of Calculus bridges antiderivatives and definite area.',
               priority: 1,
               progress: 75,
-              flashcard: true,
               x: 410,
               y: 235,
               color: 'mint'
@@ -669,7 +666,6 @@ export function createSeedWorkspace(): WorkspaceData {
               pdfQuote: 'Evaluated via polar coordinates squaring trick I^2 = pi.',
               priority: 2,
               progress: 50,
-              flashcard: true,
               x: 410,
               y: 386,
               color: 'violet'
@@ -824,10 +820,9 @@ export function createSeedWorkspace(): WorkspaceData {
               x: 360,
               y: 130,
               color: 'mint',
-              shape: 'pill',
-              flashcard: true
+              shape: 'pill'
             },
-            { id: 'a2', parentId: 'root', title: 'Multi-Head 注意力', x: 360, y: 280, color: 'sky', shape: 'pill', flashcard: true },
+            { id: 'a2', parentId: 'root', title: 'Multi-Head 注意力', x: 360, y: 280, color: 'sky', shape: 'pill' },
             { id: 'a2_1', parentId: 'a2', title: '并行投影子空间', x: 640, y: 280, color: 'sky', shape: 'pill' }
           ],
           relations: [],
@@ -866,6 +861,9 @@ export function createSeedWorkspace(): WorkspaceData {
       appearance: 'light',
       sortMode: 'updated',
       sidebarOpen: true,
+      openTabIds: ['note_doc_lagrange', 'note_ux_brainstorm', 'note_math_int'],
+      activeTabId: null,
+      splitTabId: null,
       aiVision: {
         enabled: false,
         baseUrl: 'https://api.openai.com/v1',
