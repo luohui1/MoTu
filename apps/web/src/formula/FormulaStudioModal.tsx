@@ -398,7 +398,7 @@ export const FormulaStudioModal: React.FC<FormulaStudioModalProps> = ({
               className="word-tpl-btn"
               title={tpl.desc}
               onClick={() => {
-                setLatex((cur) => insertStructureSnippet(cur, tpl.latex, activeSlotId));
+                setLatex((cur) => insertStructureSnippet(cur, tpl.latex, activeSlotId, true));
                 setActiveSlotId(null);
               }}
             >

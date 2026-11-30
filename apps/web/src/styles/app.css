@@ -792,6 +792,7 @@
   font-weight: 500;
   color: var(--text-primary);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .top-label-btn:hover {
@@ -933,6 +934,7 @@
   font-weight: 500;
   color: var(--text-primary);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .ctx-float-bar button:hover {
@@ -2270,7 +2272,8 @@ textarea,
 
 .float-island-left {
   left: 14px;
-  max-width: calc(50% - 20px);
+  max-width: calc(100% - 210px);
+  overflow-x: auto;
 }
 
 .float-island-right {
@@ -2403,7 +2406,7 @@ textarea,
 .pencase-action-btn {
   min-width: 32px;
   height: 32px;
-  padding: 0 6px;
+  padding: 0 8px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
@@ -2412,6 +2415,8 @@ textarea,
   font-size: 12px;
   font-weight: 600;
   color: var(--text-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: background 0.14s ease, color 0.14s ease, transform 0.1s ease;
 }
 

@@ -10,6 +10,7 @@ import {
   CheckSquare,
   Code,
   Columns,
+  DotsSixVertical,
   DownloadSimple,
   Eraser,
   FileText,
@@ -444,14 +445,72 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   const [canvasSel, setCanvasSel] = useState<{ kind: 'shape' | 'media' | 'sticky'; id: string } | null>(null);
   const [selectedFormulaId, setSelectedFormulaId] = useState<string | null>(null);
   const mdInputRef = useRef<HTMLInputElement>(null);
+  const paperRef = useRef<HTMLDivElement>(null);
 
   const docFormulas = note.docDoc?.formulas ?? [];
+  const docFormulasRef = useRef(docFormulas);
+  docFormulasRef.current = docFormulas;
   const updateDocFormulas = (nextFormulas: FormulaWidgetItem[]) => {
     onUpdateNote((prev) => ({
       ...prev,
       updatedAt: Date.now(),
       docDoc: { ...(prev.docDoc ?? { blocks }), formulas: nextFormulas }
     }));
+  };
+
+  const detachDocMathBlockAndDrag = (e: React.PointerEvent, blockId: string, latex: string) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let moved = false;
+    let spawnedId = '';
+    let origX = 240;
+    let origY = 160;
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) < 4) return;
+      if (!moved) {
+        moved = true;
+        const pr = paperRef.current?.getBoundingClientRect();
+        origX = pr ? Math.round(ev.clientX - pr.left - 32) : 220;
+        origY = pr ? Math.round(ev.clientY - pr.top - 18) : 160;
+        spawnedId = uid('fwi');
+        const created: FormulaWidgetItem = { id: spawnedId, latex, x: origX, y: origY, fontSize: 21 };
+        const nextFormulas = [...docFormulasRef.current, created];
+        docFormulasRef.current = nextFormulas;
+        onUpdateNote((prev) => {
+          const curBlocks = prev.docDoc?.blocks ?? [];
+          const filtered = curBlocks.filter((b) => b.id !== blockId);
+          return {
+            ...prev,
+            updatedAt: Date.now(),
+            docDoc: {
+              ...(prev.docDoc ?? { blocks: curBlocks }),
+              blocks: filtered.length ? filtered : [{ id: uid('blk'), type: 'paragraph', text: '' }],
+              formulas: nextFormulas
+            }
+          };
+        });
+        setSelectedFormulaId(spawnedId);
+      } else {
+        const nextX = Math.round(origX + (ev.clientX - startX));
+        const nextY = Math.round(origY + (ev.clientY - startY));
+        const nextFormulas = docFormulasRef.current.map((f) => (f.id === spawnedId ? { ...f, x: nextX, y: nextY } : f));
+        docFormulasRef.current = nextFormulas;
+        updateDocFormulas(nextFormulas);
+      }
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
   };
 
   const addFloatingFormula = (latex: string) => {
@@ -771,7 +830,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
         <>
           <div style={{ position: 'fixed', inset: 0, zIndex: 170 }} onClick={() => setInsertMenuOpen(false)} />
           <div className="doc-insert-popover">
-            {SLASH_COMMANDS.filter((c) => c.type !== 'paragraph').map((cmd) => (
+            {SLASH_COMMANDS.filter((c) => c.type !== 'paragraph' && c.type !== 'math').map((cmd) => (
               <button
                 key={cmd.type}
                 type="button"
@@ -837,6 +896,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
           }
         >
           <div
+            ref={paperRef}
             className="doc-paper"
             style={{ position: 'relative' }}
             onClick={() => setSelectedFormulaId(null)}
@@ -1311,8 +1371,22 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
                     {block.type === 'math' && (
                       <div className="doc-math-card">
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                          <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-tertiary)' }}>
-                            交互公式块（点击数字可直接编辑）
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              fontSize: 11.5,
+                              fontWeight: 700,
+                              color: 'var(--text-tertiary)',
+                              cursor: 'grab',
+                              touchAction: 'none'
+                            }}
+                            title="按住直接拖出为自由移动公式组件"
+                            onPointerDown={(e) => detachDocMathBlockAndDrag(e, block.id, block.latex)}
+                          >
+                            <DotsSixVertical size={14} weight="bold" />
+                            <span>交互公式块（按住拖出移动 / 点击数字改值）</span>
                           </span>
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                             <button

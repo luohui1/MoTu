@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { DotsSixVertical, Minus, PencilSimple, Plus, Trash } from '@phosphor-icons/react';
 import { FormulaWidgetItem } from '../types';
 import { EditableMathBox } from './EditableMathBox';
@@ -24,6 +24,9 @@ export const FormulaWidgetsLayer: React.FC<FormulaWidgetsLayerProps> = ({
   onChange,
   onEditWithModal
 }) => {
+  const formulasRef = useRef(formulas);
+  formulasRef.current = formulas;
+
   if (!formulas || formulas.length === 0) return null;
 
   const inkDots = dark
@@ -47,7 +50,7 @@ export const FormulaWidgetsLayer: React.FC<FormulaWidgetsLayerProps> = ({
       const dy = (ev.clientY - startY) / safeScale;
       if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
       onChange(
-        formulas.map((f) =>
+        formulasRef.current.map((f) =>
           f.id === item.id
             ? { ...f, x: Math.round(origX + dx), y: Math.round(origY + dy) }
             : f
@@ -78,7 +81,7 @@ export const FormulaWidgetsLayer: React.FC<FormulaWidgetsLayerProps> = ({
         position: 'absolute',
         inset: 0,
         pointerEvents: 'none',
-        zIndex: 24
+        zIndex: 28
       }}
     >
       {formulas.map((item) => {
@@ -93,7 +96,8 @@ export const FormulaWidgetsLayer: React.FC<FormulaWidgetsLayerProps> = ({
             style={{
               left: item.x,
               top: item.y,
-              color
+              color,
+              touchAction: 'none'
             }}
             onPointerDown={(e) => {
               if (!interactive) return;
@@ -106,6 +110,9 @@ export const FormulaWidgetsLayer: React.FC<FormulaWidgetsLayerProps> = ({
                 e.stopPropagation();
                 onSelect?.(item.id);
               }
+            }}
+            onDoubleClick={(e) => {
+              if (interactive) e.stopPropagation();
             }}
             onFocusCapture={() => {
               if (interactive) onSelect?.(item.id);
@@ -127,7 +134,7 @@ export const FormulaWidgetsLayer: React.FC<FormulaWidgetsLayerProps> = ({
               fontSize={size}
               color={color}
               onChangeLatex={(nextLatex) => {
-                onChange(formulas.map((f) => (f.id === item.id ? { ...f, latex: nextLatex } : f)));
+                onChange(formulasRef.current.map((f) => (f.id === item.id ? { ...f, latex: nextLatex } : f)));
               }}
             />
 

@@ -786,9 +786,42 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                 onChangeMedia={(media) => patchCurPage((p) => ({ ...p, media }), false)}
                 onChangeStickies={(stickies) => patchCurPage((p) => ({ ...p, stickies }), false)}
               />
+            </div>
+
+            <canvas
+              ref={canvasRef}
+              style={{
+                width: '100%',
+                height: '100%',
+                display: 'block',
+                position: 'relative',
+                zIndex: isHandMode ? 1 : 3,
+                pointerEvents: isHandMode ? 'none' : 'auto',
+                touchAction: isHandMode ? 'pan-y' : 'none',
+                cursor: canvasCursor
+              }}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+            />
+
+            {/* 独立公式浮层：始终位于手写画布之上（空白处 pointerEvents:none 放行钢笔落笔，卡片本身在非橡皮/套索模式下均可自由拖动与改数） */}
+            <div
+              style={{
+                position: 'absolute',
+                left: 0,
+                top: 0,
+                width: PAGE_W,
+                height: PAGE_H,
+                transformOrigin: '0 0',
+                transform: `scale(${pageScale})`,
+                zIndex: 8,
+                pointerEvents: 'none'
+              }}
+            >
               <FormulaWidgetsLayer
                 formulas={curPage.formulas ?? []}
-                interactive={isHandMode}
+                interactive={activeBrush.tool !== 'eraser' && activeBrush.tool !== 'lasso'}
                 scale={pageScale}
                 dark={dark}
                 selectedId={selectedFormulaId}
@@ -814,23 +847,6 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                 }
               />
             </div>
-
-            <canvas
-              ref={canvasRef}
-              style={{
-                width: '100%',
-                height: '100%',
-                display: 'block',
-                position: 'relative',
-                zIndex: isHandMode ? 1 : 3,
-                pointerEvents: isHandMode ? 'none' : 'auto',
-                touchAction: isHandMode ? 'pan-y' : 'none',
-                cursor: canvasCursor
-              }}
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
-            />
 
             {/* 画笔切换或纸面手写捕获透明层（当 isHandMode 时让点击穿透到 CanvasWidgetsOverlay / 纸上按钮，Apple Pencil 则触发落笔） */}
             {isHandMode && (
@@ -1008,16 +1024,6 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
         canRedo={redoStack.length > 0}
         onUndo={handleUndo}
         onRedo={handleRedo}
-        onOpenFormula={
-          onOpenFormulaStudio
-            ? () =>
-                onOpenFormulaStudio({
-                  initialLatex: '',
-                  initialTab: 'handwrite',
-                  onApply: (latex) => insertFormulaWidgetToPage(latex)
-                })
-            : undefined
-        }
         dark={dark}
         allowMask
         initialPopoverOpen={initialPenPopoverOpen}

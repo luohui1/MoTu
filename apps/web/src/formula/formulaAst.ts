@@ -614,13 +614,36 @@ export function updateMathSlot(latex: string, slotId: string, nextValue: string)
   return mathAstToLatex(res.row);
 }
 
-export function insertStructureSnippet(currentLatex: string, templateLatex: string, activeSlotId?: string | null): string {
+const TRAILING_OPS = new Set(['=', '+', '-', '\\pm', '\\times', '\\div', '\\le', '\\ge', '\\ne', '\\approx', '\\to']);
+
+function isPureEmptySkeleton(latex: string): boolean {
+  const stripped = latex
+    .replace(/\\(frac|dfrac|tfrac|sqrt|sum|prod|int|lim|left|right|begin\{[^}]+\}|end\{[^}]+\}|square|Box)/g, '')
+    .replace(/(\\infty|\\,|\\;|\\:|\\!|dx|[\\{},.\s^_\[\]()&])/g, '');
+  return stripped.length === 0;
+}
+
+export function insertStructureSnippet(
+  currentLatex: string,
+  templateLatex: string,
+  activeSlotId?: string | null,
+  isStructureTemplate = false
+): string {
   const trimmed = currentLatex.trim();
   if (!trimmed || trimmed === '\\square') {
     return templateLatex;
   }
   if (activeSlotId) {
     return updateMathSlot(trimmed, activeSlotId, templateLatex);
+  }
+  if (isStructureTemplate) {
+    if (isPureEmptySkeleton(trimmed)) {
+      return templateLatex;
+    }
+    return `${trimmed} ${templateLatex}`.trim();
+  }
+  if (TRAILING_OPS.has(templateLatex.trim())) {
+    return `${trimmed} ${templateLatex}`.trim();
   }
   const firstSquareIdx = trimmed.indexOf('\\square');
   if (firstSquareIdx >= 0) {

@@ -37,7 +37,10 @@ export function measureNodeBox(node: MindNode): NodeBox {
   const lines = node.title.length > 0 ? Math.max(1, Math.ceil(rawW / maxW)) : 1;
   let h = node.h ?? Math.max(minH, lines * Math.round(fs * 1.4) + (isRoot ? 20 : 16));
   if (node.formula && node.formula.trim().length > 0) {
-    h += 32;
+    const fracMatches = node.formula.match(/\\frac/g)?.length ?? 0;
+    const extraH =
+      fracMatches >= 2 ? 86 : fracMatches === 1 || /\\sqrt|\\int|\\sum|\\begin/.test(node.formula) ? 58 : 38;
+    h += extraH;
   }
   if (node.body && node.body.trim().length > 0) {
     h += 22;
