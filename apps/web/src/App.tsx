@@ -51,6 +51,7 @@ import { FormulaStudioModal } from './formula/FormulaStudioModal';
 import { MediaInsertModal, MediaInsertResult, MediaModalMode } from './components/MediaInsertModal';
 import { AuthUser, changeAccountPassword, loadCurrentSession, logoutSession } from './auth/authStore';
 import { AuthView } from './auth/AuthView';
+import { LandingPage } from './landing/LandingPage';
 import {
   MoveNotesModal,
   NotebookDialog,
@@ -61,8 +62,9 @@ import {
 
 const AuthenticatedWorkspace: React.FC<{
   currentUser: AuthUser;
+  onOpenLanding: () => void;
   onLogout: () => void;
-}> = ({ currentUser, onLogout }) => {
+}> = ({ currentUser, onOpenLanding, onLogout }) => {
   const [ws, setWs] = useState<WorkspaceData>(() => {
     const base = loadWorkspaceSync(currentUser.email);
     const qNote = new URLSearchParams(window.location.search).get('note');
@@ -756,6 +758,7 @@ const AuthenticatedWorkspace: React.FC<{
             }
           }}
           onOpenSettings={() => setSettingsOpen(true)}
+          onOpenLanding={onOpenLanding}
           onLogout={handleLogout}
         />
 
@@ -1268,22 +1271,62 @@ const AuthenticatedWorkspace: React.FC<{
 
 export const App: React.FC = () => {
   const [authUser, setAuthUser] = useState<AuthUser | null>(() => loadCurrentSession());
+  const [authScreen, setAuthScreen] = useState<{ open: boolean; mode: 'login' | 'register' }>(() => ({
+    open: new URLSearchParams(window.location.search).get('view') === 'auth',
+    mode: 'login'
+  }));
+  const [landingPreviewOpen, setLandingPreviewOpen] = useState<boolean>(
+    () => new URLSearchParams(window.location.search).get('view') === 'landing'
+  );
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', 'light');
   }, []);
 
   if (!authUser) {
-    return <AuthView onAuthenticated={setAuthUser} />;
+    if (authScreen.open) {
+      return (
+        <AuthView
+          key={authScreen.mode}
+          initialMode={authScreen.mode}
+          onAuthenticated={(user) => {
+            setAuthUser(user);
+            setAuthScreen({ open: false, mode: 'login' });
+            setLandingPreviewOpen(false);
+          }}
+          onBackToLanding={() => setAuthScreen({ open: false, mode: 'login' })}
+        />
+      );
+    }
+    return (
+      <LandingPage
+        onOpenAuth={(mode) => {
+          setAuthScreen({ open: true, mode });
+        }}
+      />
+    );
+  }
+
+  if (landingPreviewOpen) {
+    return (
+      <LandingPage
+        currentUser={authUser}
+        onEnterWorkspace={() => setLandingPreviewOpen(false)}
+        onOpenAuth={() => setLandingPreviewOpen(false)}
+      />
+    );
   }
 
   return (
     <AuthenticatedWorkspace
       key={authUser.email.toLowerCase()}
       currentUser={authUser}
+      onOpenLanding={() => setLandingPreviewOpen(true)}
       onLogout={() => {
         logoutSession();
         setAuthUser(null);
+        setAuthScreen({ open: false, mode: 'login' });
+        setLandingPreviewOpen(false);
       }}
     />
   );

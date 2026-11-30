@@ -1,13 +1,19 @@
 import React, { useState } from 'react';
-import { Eye, EyeSlash, LockKey, SignIn, UserPlus, WarningCircle } from '@phosphor-icons/react';
+import { ArrowLeft, Eye, EyeSlash, LockKey, SignIn, UserPlus, WarningCircle } from '@phosphor-icons/react';
 import { AuthUser, loginWithEmailPassword, registerAccount } from './authStore';
 
 interface AuthViewProps {
+  initialMode?: 'login' | 'register';
   onAuthenticated: (user: AuthUser) => void;
+  onBackToLanding?: () => void;
 }
 
-export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+export const AuthView: React.FC<AuthViewProps> = ({
+  initialMode = 'login',
+  onAuthenticated,
+  onBackToLanding
+}) => {
+  const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
@@ -50,6 +56,12 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthenticated }) => {
 
   return (
     <div className="auth-screen">
+      {onBackToLanding && (
+        <button type="button" className="auth-back-btn" onClick={onBackToLanding}>
+          <ArrowLeft size={15} weight="bold" />
+          <span>返回产品主页</span>
+        </button>
+      )}
       <div className="auth-card">
         <div className="auth-brand-header">
           <div className="desk-brand-mark auth-brand-mark">墨</div>

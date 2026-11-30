@@ -3,6 +3,7 @@ import {
   BookmarkSimple,
   CaretDown,
   CaretRight,
+  Cube,
   DotsThree,
   FolderOpen,
   FolderPlus,
@@ -52,6 +53,7 @@ interface SidebarProps {
   onDeleteFolder?: (fId: string) => void;
   onOpenReview?: () => void;
   onOpenSettings: () => void;
+  onOpenLanding?: () => void;
   onLogout?: () => void;
 }
 
@@ -77,6 +79,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onRenameFolder,
   onDeleteFolder,
   onOpenSettings,
+  onOpenLanding,
   onLogout
 }) => {
   const [expandedNbs, setExpandedNbs] = useState<Record<string, boolean>>(() => {
@@ -440,6 +443,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <Trash size={15} />
           <span>废纸篓{trashCount > 0 ? ` (${trashCount})` : ''}</span>
         </button>
+        {onOpenLanding && (
+          <button
+            type="button"
+            className="foot-btn"
+            onClick={onOpenLanding}
+            title="浏览 3D 产品介绍页"
+          >
+            <Cube size={15} />
+            <span>产品页</span>
+          </button>
+        )}
         <button type="button" className="foot-btn" onClick={onOpenSettings}>
           <GearSix size={15} />
           <span>设置</span>
