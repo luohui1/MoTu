@@ -16,16 +16,16 @@ export const PenNibSvg: React.FC<PenNibSvgProps> = ({ tool, inkColor, active }) 
       <svg width="32" height="60" viewBox="0 0 32 60" fill="none">
         <rect
           x="3"
-          y="10"
+          y="7"
           width="26"
-          height="46"
+          height="49"
           rx="13"
           fill={active ? '#2351C6' : '#E9E4D8'}
           stroke={active ? '#193EA0' : '#D5CFC1'}
           strokeWidth="1.2"
         />
         <path
-          d="M12.5 23 L21.5 31.5 L17.3 32.3 L19.4 37.3 L17.2 38.2 L15.1 33.2 L12.5 35.8 Z"
+          d="M12.5 19 L21.5 27.5 L17.3 28.3 L19.4 33.3 L17.2 34.2 L15.1 29.2 L12.5 31.8 Z"
           fill={active ? '#FFFFFF' : '#57534E'}
         />
       </svg>

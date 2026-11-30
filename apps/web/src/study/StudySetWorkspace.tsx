@@ -35,6 +35,7 @@ import { MindMapEditor } from '../mindmap/MindMapEditor';
 import { recognizeFormulaCanvas, recognizeFormulaVisionApi } from '../formula/formulaOcr';
 import { MathView } from '../formula/MathView';
 import { buildSampleLecturePdfBytes } from './samplePdf';
+import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = './pdf.worker.min.mjs';
 
@@ -51,6 +52,7 @@ interface StudySetWorkspaceProps {
   onBack: () => void;
   onToggleAppearance: () => void;
   onOpenFormulaStudio: (opts: { initialLatex: string; initialTab?: 'symbols' | 'handwrite'; onApply: (latex: string) => void }) => void;
+  onOpenMediaModal?: (opts: { mode: MediaModalMode; title?: string; onApply: (res: MediaInsertResult) => void }) => void;
   onStartReview: () => void;
 }
 
@@ -76,6 +78,7 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
   onBack,
   onToggleAppearance,
   onOpenFormulaStudio,
+  onOpenMediaModal,
   onStartReview
 }) => {
   const study = note.studyDoc ?? {
@@ -726,6 +729,7 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
             onBack={onBack}
             onUpdateNote={onUpdateNote}
             onOpenFormulaStudio={onOpenFormulaStudio}
+            onOpenMediaModal={onOpenMediaModal}
             onStartReview={onStartReview}
           />
         </section>

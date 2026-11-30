@@ -27,7 +27,7 @@ export function estimateTextWidth(text: string, fontSize: number): number {
 export function measureNodeBox(node: MindNode): NodeBox {
   const isRoot = node.parentId === null;
   const fs = node.fontSize ?? (isRoot ? 17 : 14.5);
-  const minW = node.formula ? 186 : isRoot ? 148 : 112;
+  const minW = node.videoUrl ? 228 : node.imageUrl ? 200 : node.formula ? 186 : isRoot ? 148 : 112;
   const minH = isRoot ? 48 : 42;
   const maxW = 350;
   // 空标题保持简约空白框尺寸（不塞占位词长度）
@@ -42,11 +42,20 @@ export function measureNodeBox(node: MindNode): NodeBox {
   if (node.body && node.body.trim().length > 0) {
     h += 22;
   }
+  if (node.tags && node.tags.length > 0) {
+    h += 22;
+  }
+  if (node.todos && node.todos.length > 0) {
+    h += node.todos.length * 22 + 6;
+  }
   if (node.priority || node.progress !== undefined || node.pdfPage || node.flashcard) {
     h += 20;
   }
   if (node.imageUrl) {
     h += 92;
+  }
+  if (node.videoUrl) {
+    h += 132;
   }
   return { id: node.id, x: node.x, y: node.y, w, h };
 }
@@ -173,7 +182,59 @@ export function autoLayoutNodes(nodes: MindNode[], layoutMode: MapLayout = 'logi
 
   const nextPos = new Map<string, { x: number; y: number }>();
 
-  if (layoutMode === 'org-down') {
+  if (layoutMode === 'timeline') {
+    let cursorY = 120;
+    for (const r of roots) {
+      const rBox = boxMap.get(r.id)!;
+      const spineY = cursorY + 170;
+      const rootX = 80;
+      nextPos.set(r.id, { x: rootX, y: Math.round(spineY - rBox.h / 2) });
+      const kids = r.collapsed ? [] : childrenMap.get(r.id) ?? [];
+      let curX = rootX + rBox.w + 76;
+      kids.forEach((k, idx) => {
+        const kBox = boxMap.get(k.id)!;
+        const side = idx % 2 === 0 ? -1 : 1;
+        const ky = side === -1 ? spineY - 125 - kBox.h / 2 : spineY + 125 - kBox.h / 2;
+        nextPos.set(k.id, { x: Math.round(curX), y: Math.round(ky) });
+        const grand = k.collapsed ? [] : childrenMap.get(k.id) ?? [];
+        grand.forEach((g, gi) => {
+          const gBox = boxMap.get(g.id)!;
+          const gx = curX + 26;
+          const gy = side === -1 ? ky - (gi + 1) * (gBox.h + 18) : ky + kBox.h + 18 + gi * (gBox.h + 18);
+          nextPos.set(g.id, { x: Math.round(gx), y: Math.round(gy) });
+        });
+        curX += Math.max(150, kBox.w) + 52;
+      });
+      cursorY += 460;
+    }
+  } else if (layoutMode === 'fishbone') {
+    let cursorY = 100;
+    for (const r of roots) {
+      const rBox = boxMap.get(r.id)!;
+      const spineY = cursorY + 185;
+      const kids = r.collapsed ? [] : childrenMap.get(r.id) ?? [];
+      const pairCount = Math.max(1, Math.ceil(kids.length / 2));
+      const rootX = 140 + pairCount * 220;
+      nextPos.set(r.id, { x: rootX, y: Math.round(spineY - rBox.h / 2) });
+      kids.forEach((k, idx) => {
+        const kBox = boxMap.get(k.id)!;
+        const col = Math.floor(idx / 2);
+        const topSide = idx % 2 === 0;
+        const kx = rootX - 170 - col * 215 - kBox.w / 2;
+        const ky = topSide ? spineY - 155 : spineY + 155 - kBox.h;
+        nextPos.set(k.id, { x: Math.round(kx), y: Math.round(ky) });
+        const grand = k.collapsed ? [] : childrenMap.get(k.id) ?? [];
+        grand.forEach((g, gi) => {
+          const gBox = boxMap.get(g.id)!;
+          nextPos.set(g.id, {
+            x: Math.round(kx - 28 - gBox.w),
+            y: Math.round(ky + gi * (gBox.h + 14))
+          });
+        });
+      });
+      cursorY += 440;
+    }
+  } else if (layoutMode === 'org-down') {
     const placeDown = (node: MindNode, leftX: number, topY: number) => {
       const box = boxMap.get(node.id)!;
       const totalW = subtreeW.get(node.id) ?? box.w;
@@ -290,21 +351,39 @@ export function nodeSoftHex(node: MindNode, variant: ThemeVariant | undefined, d
   return dark ? sp.darkSoft : sp.soft;
 }
 
-/** 根据两个矩形相对位置智能生成水平或垂直三次贝塞尔曲线 */
+/** 根据两个矩形相对位置智能生成水平、垂直或时间轴/鱼骨曲线 */
 export function buildTreeBezierPath(a: NodeBox, b: NodeBox, layoutMode?: MapLayout): { d: string; mx: number; my: number } {
+  const acx = a.x + a.w / 2;
+  const acy = a.y + a.h / 2;
+  const bcx = b.x + b.w / 2;
+  const bcy = b.y + b.h / 2;
+
+  if (layoutMode === 'fishbone') {
+    const x1 = bcx < acx ? a.x : a.x + a.w;
+    const y1 = acy;
+    const x2 = bcx + b.w * 0.12;
+    const y2 = bcy >= acy ? b.y : b.y + b.h;
+    const d = `M ${x1} ${y1} Q ${(x1 + x2) / 2} ${y1}, ${x2} ${y2}`;
+    return { d, mx: (x1 + x2) / 2, my: (y1 + y2) / 2 };
+  }
+
   const verticalMode =
-    layoutMode === 'org-down' || (b.y >= a.y + a.h + 14 && b.x + b.w > a.x - 40 && b.x < a.x + a.w + 40);
+    layoutMode === 'org-down' ||
+    ((layoutMode === 'timeline' || Math.abs(bcy - acy) > 40) &&
+      Math.abs(bcx - acx) < Math.max(a.w, b.w) * 0.72 &&
+      (b.y >= a.y + a.h + 8 || a.y >= b.y + b.h + 8));
+
   if (verticalMode) {
-    const x1 = a.x + a.w / 2;
-    const y1 = a.y + a.h;
-    const x2 = b.x + b.w / 2;
-    const y2 = b.y;
-    const dy = Math.max(24, Math.abs(y2 - y1) * 0.48);
+    const down = bcy >= acy;
+    const x1 = acx;
+    const y1 = down ? a.y + a.h : a.y;
+    const x2 = bcx;
+    const y2 = down ? b.y : b.y + b.h;
+    const dy = Math.max(24, Math.abs(y2 - y1) * 0.48) * (down ? 1 : -1);
     const d = `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`;
     return { d, mx: (x1 + x2) / 2, my: (y1 + y2) / 2 };
   }
-  const acx = a.x + a.w / 2;
-  const bcx = b.x + b.w / 2;
+
   let x1 = a.x + a.w;
   const y1 = a.y + a.h / 2;
   let x2 = b.x;

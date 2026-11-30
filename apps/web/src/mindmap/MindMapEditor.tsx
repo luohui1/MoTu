@@ -3,6 +3,7 @@ import {
   ArrowBendUpRight,
   ArrowLeft,
   ArrowRight,
+  CheckSquare,
   Copy,
   CornersOut,
   DotsThree,
@@ -15,6 +16,7 @@ import {
   Image as ImageIcon,
   MagicWand,
   MagnifyingGlass,
+  Note as NoteIcon,
   Palette,
   PencilSimple,
   Plus,
@@ -23,21 +25,25 @@ import {
   Star,
   Trash,
   TreeStructure,
+  VideoCamera,
   X
 } from '@phosphor-icons/react';
 import {
   AiVisionPrefs,
   BrushSettings,
+  CanvasMediaItem,
   InkShapeItem,
   InkStroke,
   MapDocument,
   MapLayout,
   MindFrame,
   MindNode,
+  MindSummaryItem,
   NoteItem,
   SEMANTIC_COLORS,
   SemanticColor,
   ShapeCatalogItem,
+  StickyNoteItem,
   StrokeTool,
   ThemeCatalogItem
 } from '../types';
@@ -62,6 +68,10 @@ import { PenCaseDock } from '../ink/PenCaseDock';
 import { downloadText, uid } from '../store/storage';
 import { MathView, RichInlineText } from '../formula/MathView';
 import { recognizeStrokesFormula } from '../formula/formulaOcr';
+import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
+import { SmartImage, SmartVideoPlayer } from '../components/MediaRenderer';
+import { ShapeStudioPanel, ShapeStyleConfig } from '../components/ShapeStudioPanel';
+import { CanvasWidgetsOverlay } from '../components/CanvasWidgetsOverlay';
 
 interface MindMapEditorProps {
   note: NoteItem;
@@ -81,6 +91,11 @@ interface MindMapEditorProps {
     initialLatex: string;
     initialTab?: 'symbols' | 'handwrite';
     onApply: (latex: string) => void;
+  }) => void;
+  onOpenMediaModal?: (opts: {
+    mode: MediaModalMode;
+    title?: string;
+    onApply: (res: MediaInsertResult) => void;
   }) => void;
   onStartReview?: () => void;
   onBack: () => void;
@@ -102,6 +117,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   onSelectNodeId,
   onJumpToPdfPage,
   onOpenFormulaStudio,
+  onOpenMediaModal,
   onStartReview,
   onBack,
   onUpdateNote
@@ -152,6 +168,10 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const [ctxMoreOpen, setCtxMoreOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
   const [shapesOpen, setShapesOpen] = useState(false);
+  const [compMenuOpen, setCompMenuOpen] = useState(false);
+  const [selectedWidget, setSelectedWidget] = useState<{ kind: 'shape' | 'media' | 'sticky'; id: string } | null>(null);
+  const [newTodoDraft, setNewTodoDraft] = useState('');
+  const [newTagDraft, setNewTagDraft] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [layoutOpen, setLayoutOpen] = useState(false);
@@ -634,6 +654,8 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     selectNode(null);
     setSelectedRelId(null);
     setSelectedFrameId(null);
+    setSelectedWidget(null);
+    setCompMenuOpen(false);
     setLinkFromId(null);
     setLassoIds([]);
     setDragState({ kind: 'pan', startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y });
@@ -764,6 +786,82 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     } finally {
       setOcrBusy(false);
     }
+  };
+
+  const insertCanvasShape = (shp: ShapeCatalogItem, style: ShapeStyleConfig) => {
+    const cx = Math.round((vpSize.w / 2 - pan.x) / zoom - 60);
+    const cy = Math.round((vpSize.h / 2 - pan.y) / zoom - 38);
+    const item: InkShapeItem = {
+      id: uid('mshp'),
+      shapeId: shp.id,
+      name: shp.name,
+      viewBox: shp.viewBox,
+      paths: shp.paths,
+      x: cx,
+      y: cy,
+      w: shp.defaultSize?.w ? Math.min(160, shp.defaultSize.w * 1.15) : 120,
+      h: shp.defaultSize?.h ? Math.min(100, shp.defaultSize.h * 1.15) : 76,
+      color: style.color,
+      fillColor: style.fillColor,
+      strokeStyle: style.strokeStyle,
+      label: shp.name
+    };
+    commitDoc({ ...doc, shapes: [...(doc.shapes ?? []), item] });
+    setBrush({ ...activeBrush, tool: 'hand' });
+    setSelectedWidget({ kind: 'shape', id: item.id });
+    setShapesOpen(false);
+  };
+
+  const insertCanvasSticky = () => {
+    const cx = Math.round((vpSize.w / 2 - pan.x) / zoom - 105);
+    const cy = Math.round((vpSize.h / 2 - pan.y) / zoom - 65);
+    const st: StickyNoteItem = {
+      id: uid('mstk'),
+      text: '灵感便签（手势模式双击编辑）',
+      color: 'butter',
+      x: cx,
+      y: cy,
+      w: 210,
+      h: 124
+    };
+    commitDoc({ ...doc, stickies: [...(doc.stickies ?? []), st] });
+    setBrush({ ...activeBrush, tool: 'hand' });
+    setSelectedWidget({ kind: 'sticky', id: st.id });
+    setCompMenuOpen(false);
+  };
+
+  const insertMediaWidget = (res: MediaInsertResult) => {
+    if (res.kind === 'audio') return;
+    const cx = Math.round((vpSize.w / 2 - pan.x) / zoom - 150);
+    const cy = Math.round((vpSize.h / 2 - pan.y) / zoom - 100);
+    const item: CanvasMediaItem = {
+      id: uid('mmed'),
+      kind: res.kind,
+      src: res.src,
+      caption: res.caption,
+      x: cx,
+      y: cy,
+      w: res.kind === 'video' ? 320 : 260,
+      h: res.kind === 'video' ? 210 : 180
+    };
+    commitDoc({ ...doc, mediaItems: [...(doc.mediaItems ?? []), item] });
+    setBrush({ ...activeBrush, tool: 'hand' });
+    setSelectedWidget({ kind: 'media', id: item.id });
+  };
+
+  const insertSummaryBracket = () => {
+    const target = selectedNode ?? doc.nodes.find((n) => n.parentId) ?? doc.nodes[0];
+    if (!target) return;
+    const siblings = doc.nodes.filter((n) => n.parentId === target.parentId && visibleIds.has(n.id));
+    const ids = siblings.length > 0 ? siblings.map((s) => s.id) : [target.id];
+    const sum: MindSummaryItem = {
+      id: uid('sum'),
+      parentId: target.parentId,
+      nodeIds: ids,
+      label: '括弧归纳总结'
+    };
+    commitDoc({ ...doc, summaries: [...(doc.summaries ?? []), sum] });
+    setCompMenuOpen(false);
   };
 
   const contextBarPos = useMemo(() => {
@@ -916,43 +1014,94 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 );
               })}
 
-              {(doc.shapes ?? []).map((shp) => (
-                <g
-                  key={shp.id}
-                  transform={`translate(${shp.x}, ${shp.y})`}
-                  style={{ pointerEvents: isHand ? 'auto' : 'none', cursor: 'pointer' }}
-                  onDoubleClick={(e) => {
-                    e.stopPropagation();
-                    commitDoc({ ...doc, shapes: (doc.shapes ?? []).filter((x) => x.id !== shp.id) });
-                  }}
-                >
-                  <svg width={shp.w} height={shp.h} viewBox={shp.viewBox}>
-                    {shp.paths.map((p, idx) => (
-                      <path
-                        key={idx}
-                        d={p.d}
-                        fill={dark ? 'rgba(104,155,255,0.12)' : 'rgba(35,81,198,0.08)'}
-                        stroke={shp.color}
-                        strokeWidth={2}
-                      />
-                    ))}
-                  </svg>
-                  {shp.label && (
-                    <text
-                      x={shp.w / 2}
-                      y={shp.h / 2 + 4}
-                      textAnchor="middle"
-                      fontSize={12}
-                      fontWeight={600}
-                      fill={dark ? '#EFEDE8' : '#1C1B19'}
+              {(doc.summaries ?? []).map((sum) => {
+                const boxes = sum.nodeIds.map((nid) => boxMap.get(nid)).filter((b): b is NodeBox => Boolean(b));
+                if (boxes.length === 0) return null;
+                const xRight = Math.max(...boxes.map((b) => b.x + b.w)) + 16;
+                const yTop = Math.min(...boxes.map((b) => b.y)) + 4;
+                const yBot = Math.max(...boxes.map((b) => b.y + b.h)) - 4;
+                const yMid = (yTop + yBot) / 2;
+                const bracePath = `M ${xRight} ${yTop} Q ${xRight + 14} ${yTop}, ${xRight + 14} ${(yTop + yMid) / 2} Q ${xRight + 14} ${yMid}, ${xRight + 24} ${yMid} Q ${xRight + 14} ${yMid}, ${xRight + 14} ${(yMid + yBot) / 2} Q ${xRight + 14} ${yBot}, ${xRight} ${yBot}`;
+                const strokeCol = dark ? '#EBA329' : '#D98816';
+                return (
+                  <g key={sum.id} style={{ pointerEvents: isHand ? 'auto' : 'none', cursor: 'pointer' }}>
+                    <path d={bracePath} fill="none" stroke={strokeCol} strokeWidth={2.2} strokeLinecap="round" />
+                    <g
+                      transform={`translate(${xRight + 32}, ${yMid - 13})`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const next = window.prompt('编辑归纳总结文字（输入清空则删除括弧）：', sum.label);
+                        if (next === null) return;
+                        const clean = next.trim();
+                        commitDoc({
+                          ...doc,
+                          summaries: clean
+                            ? (doc.summaries ?? []).map((x) => (x.id === sum.id ? { ...x, label: clean } : x))
+                            : (doc.summaries ?? []).filter((x) => x.id !== sum.id)
+                        });
+                      }}
                     >
-                      {shp.label}
-                    </text>
-                  )}
-                </g>
-              ))}
+                      <rect
+                        x={0}
+                        y={0}
+                        width={Math.max(76, sum.label.length * 14 + 20)}
+                        height={26}
+                        rx={8}
+                        fill={dark ? '#2A2314' : '#FEF3C7'}
+                        stroke={strokeCol}
+                        strokeWidth={1.2}
+                      />
+                      <text
+                        x={10}
+                        y={17}
+                        fontSize={12}
+                        fontWeight={700}
+                        fill={dark ? '#FCD34D' : '#92400E'}
+                      >
+                        {sum.label}
+                      </text>
+                    </g>
+                  </g>
+                );
+              })}
             </g>
           </svg>
+
+          {/* 自由交互图形 / 媒体视频图片 / 彩色便利贴图层 */}
+          <CanvasWidgetsOverlay
+            shapes={doc.shapes ?? []}
+            mediaItems={doc.mediaItems ?? []}
+            stickies={doc.stickies ?? []}
+            dark={dark}
+            interactive={isHand}
+            scale={zoom}
+            selected={selectedWidget}
+            onSelect={(w) => {
+              setSelectedWidget(w);
+              if (w) selectNode(null);
+            }}
+            onChangeShapes={(shapes) => {
+              setDoc((d) => {
+                const next = { ...d, shapes };
+                onUpdateNote({ mapDoc: next, updatedAt: Date.now() });
+                return next;
+              });
+            }}
+            onChangeMedia={(mediaItems) => {
+              setDoc((d) => {
+                const next = { ...d, mediaItems };
+                onUpdateNote({ mapDoc: next, updatedAt: Date.now() });
+                return next;
+              });
+            }}
+            onChangeStickies={(stickies) => {
+              setDoc((d) => {
+                const next = { ...d, stickies };
+                onUpdateNote({ mapDoc: next, updatedAt: Date.now() });
+                return next;
+              });
+            }}
+          />
 
           {visibleNodes.map((n) => {
             const box = boxMap.get(n.id)!;
@@ -988,6 +1137,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   if (!isHand || e.pointerType === 'pen') return;
                   e.stopPropagation();
                   setCtxMoreOpen(false);
+                  setSelectedWidget(null);
                   if (linkFromId && linkFromId !== n.id) {
                     const rel = { id: uid('rel'), fromId: linkFromId, toId: n.id, label: '关联', arrow: 'to' as const };
                     commitDoc({ ...doc, relations: [...doc.relations, rel] });
@@ -1040,11 +1190,20 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 }}
               >
                 {n.imageUrl && (
-                  <img
+                  <SmartImage
                     src={n.imageUrl}
                     alt=""
                     style={{ width: '100%', height: 82, objectFit: 'cover', borderRadius: 8, marginBottom: 6 }}
                   />
+                )}
+
+                {n.videoUrl && (
+                  <div
+                    onPointerDown={(e) => e.stopPropagation()}
+                    style={{ width: '100%', marginBottom: 6, borderRadius: 8, overflow: 'hidden' }}
+                  >
+                    <SmartVideoPlayer src={n.videoUrl} style={{ height: 118 }} />
+                  </div>
                 )}
 
                 {isEdit ? (
@@ -1094,8 +1253,50 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   </div>
                 )}
 
-                {(n.priority || n.progress !== undefined || n.pdfPage || n.flashcard) && (
+                {n.todos && n.todos.length > 0 && (
+                  <div
+                    style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 3 }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                  >
+                    {n.todos.map((td) => (
+                      <label
+                        key={td.id}
+                        className="node-todo-row"
+                        style={{
+                          cursor: 'pointer',
+                          textDecoration: td.checked ? 'line-through' : 'none',
+                          opacity: td.checked ? 0.65 : 0.95
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={td.checked}
+                          onChange={() =>
+                            patchNode(n.id, {
+                              todos: n.todos!.map((x) => (x.id === td.id ? { ...x, checked: !x.checked } : x))
+                            })
+                          }
+                        />
+                        <span>{td.text}</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+
+                {(n.priority || n.progress !== undefined || n.pdfPage || n.flashcard || (n.tags && n.tags.length > 0)) && (
                   <div className="node-meta-chips">
+                    {n.tags?.map((tg, tIdx) => (
+                      <span
+                        key={`${tg}_${tIdx}`}
+                        className="node-meta-pill"
+                        style={{
+                          background: solid ? 'rgba(255,255,255,0.22)' : 'var(--bg-pill)',
+                          color: solid ? '#fff' : 'var(--text-secondary)'
+                        }}
+                      >
+                        #{tg}
+                      </span>
+                    ))}
                     {n.priority && (
                       <span
                         className="node-meta-pill"
@@ -1245,6 +1446,15 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             <span>空白卡</span>
           </button>
           <button
+            className={`pencase-action-btn ${compMenuOpen ? 'active' : ''}`}
+            style={{ fontWeight: 600 }}
+            onClick={() => setCompMenuOpen((v) => !v)}
+            title="向导图插入图片、视频、96款图形、便利贴或括弧总结"
+          >
+            <Shapes size={15} />
+            <span>组件</span>
+          </button>
+          <button
             className="pencase-action-btn"
             onClick={() => commitDoc({ ...doc, nodes: autoLayoutNodes(doc.nodes, doc.layout ?? 'logic-right') })}
             title="按当前结构重新排版"
@@ -1253,6 +1463,95 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             <span>整理</span>
           </button>
         </div>
+
+        {/* 左上 "+ 组件" 多模态画布插件面板 */}
+        {compMenuOpen && (
+          <div
+            className="popover-menu"
+            style={{ top: 62, left: 16, position: 'fixed', width: 226, padding: 8 }}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-tertiary)', padding: '2px 8px 6px' }}>
+              插入画布组件
+            </div>
+            <button
+              onClick={() => {
+                setCompMenuOpen(false);
+                if (onOpenMediaModal) {
+                  onOpenMediaModal({
+                    mode: 'image',
+                    title: '向导图插入图片卡片',
+                    onApply: insertMediaWidget
+                  });
+                } else {
+                  fileInputRef.current?.click();
+                }
+              }}
+            >
+              <ImageIcon size={14} />
+              <span>插入图片卡片</span>
+            </button>
+            {onOpenMediaModal && (
+              <button
+                onClick={() => {
+                  setCompMenuOpen(false);
+                  onOpenMediaModal({
+                    mode: 'video',
+                    title: '向导图插入视频视窗（本地/B站/演示动画）',
+                    onApply: insertMediaWidget
+                  });
+                }}
+              >
+                <VideoCamera size={14} />
+                <span>插入视频播放器窗</span>
+              </button>
+            )}
+            <button
+              onClick={() => {
+                setCompMenuOpen(false);
+                setShapesOpen(true);
+                setDetailOpen(false);
+              }}
+            >
+              <Shapes size={14} />
+              <span>标准图形库 ({shapesCatalog.length} 款)</span>
+            </button>
+            <button onClick={insertCanvasSticky}>
+              <NoteIcon size={14} />
+              <span>贴入彩色便利贴</span>
+            </button>
+            <button
+              onClick={() => {
+                addFrame();
+                setCompMenuOpen(false);
+              }}
+            >
+              <Plus size={14} />
+              <span>概念分组框</span>
+            </button>
+            <button onClick={insertSummaryBracket}>
+              <TreeStructure size={14} />
+              <span>分支括弧总结 &#123; &#125;</span>
+            </button>
+            {onOpenFormulaStudio && (
+              <button
+                onClick={() => {
+                  setCompMenuOpen(false);
+                  onOpenFormulaStudio({
+                    initialLatex: '',
+                    initialTab: 'handwrite',
+                    onApply: (latex) => {
+                      if (latex) addFreeCard(undefined, undefined, latex);
+                    }
+                  });
+                }}
+              >
+                <FunctionIcon size={14} />
+                <span>插入独立公式卡</span>
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="float-island-right" onPointerDown={(e) => e.stopPropagation()}>
           <button
@@ -1267,7 +1566,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             className={`icon-round-btn ${layoutOpen ? 'active' : ''}`}
             style={{ width: 32, height: 32 }}
             onClick={() => setLayoutOpen((o) => !o)}
-            title="切换导图布局"
+            title="切换导图布局（含时间轴 / 鱼骨图）"
           >
             <Graph size={16} />
           </button>
@@ -1287,7 +1586,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 setShapesOpen((s) => !s);
                 setDetailOpen(false);
               }}
-              title="标准图形库"
+              title="矢量图形库工作台"
             >
               <Shapes size={16} />
             </button>
@@ -1299,7 +1598,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
               setDetailOpen((d) => !d);
               setShapesOpen(false);
             }}
-            title="卡片详情与公式进度"
+            title="卡片详情、待办、标签与多媒体"
           >
             <SlidersHorizontal size={16} />
           </button>
@@ -1337,6 +1636,8 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 ['logic-right', '右向逻辑图'],
                 ['mind-bi', '双侧平衡脑图'],
                 ['org-down', '向下组织结构图'],
+                ['timeline', '时间轴路线图'],
+                ['fishbone', '鱼骨因果分析图'],
                 ['free', '自由摆布模式']
               ] as Array<[MapLayout, string]>
             ).map(([key, label]) => (
@@ -1506,9 +1807,25 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 <span>公式</span>
               </button>
             )}
-            <button onClick={() => fileInputRef.current?.click()} title="插入图片到卡片">
+            <button
+              onClick={() => {
+                if (onOpenMediaModal) {
+                  onOpenMediaModal({
+                    mode: 'any',
+                    title: '为当前导图卡片插入图片或视频',
+                    onApply: (res) => {
+                      if (res.kind === 'video') patchNode(selectedNode.id, { videoUrl: res.src });
+                      else if (res.kind === 'image') patchNode(selectedNode.id, { imageUrl: res.src });
+                    }
+                  });
+                } else {
+                  fileInputRef.current?.click();
+                }
+              }}
+              title="为当前卡片插入图片或视频"
+            >
               <ImageIcon size={14} />
-              <span>图片</span>
+              <span>图片/视频</span>
             </button>
             <span style={{ width: 1, height: 16, background: 'var(--line-subtle)', margin: '0 2px' }} />
             <div style={{ position: 'relative' }}>
@@ -1525,7 +1842,27 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                     }}
                   >
                     <SlidersHorizontal size={14} />
-                    <span>详情与闪卡进度</span>
+                    <span>详情、待办与标签</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      patchNode(selectedNode.id, {
+                        todos: [...(selectedNode.todos ?? []), { id: uid('ntd'), text: '新建检查项', checked: false }]
+                      });
+                      setCtxMoreOpen(false);
+                    }}
+                  >
+                    <CheckSquare size={14} />
+                    <span>添加卡片待办项</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      insertSummaryBracket();
+                      setCtxMoreOpen(false);
+                    }}
+                  >
+                    <TreeStructure size={14} />
+                    <span>加分支括弧总结 &#123; &#125;</span>
                   </button>
                   <button onClick={() => { duplicateSelected(); setCtxMoreOpen(false); }}>
                     <Copy size={14} />
@@ -1773,6 +2110,217 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 />
               </div>
 
+              {/* 卡片内多媒体：图片与视频附件 */}
+              <div>
+                <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)', marginBottom: 6 }}>卡片图片 / 视频挂载</div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {onOpenMediaModal && (
+                    <>
+                      <button
+                        type="button"
+                        className="pill-tab"
+                        style={{ fontSize: 11.5, padding: '4px 9px' }}
+                        onClick={() =>
+                          onOpenMediaModal({
+                            mode: 'image',
+                            title: '为节点插入图片',
+                            onApply: (res) => patchNode(selectedNode.id, { imageUrl: res.src })
+                          })
+                        }
+                      >
+                        {selectedNode.imageUrl ? '更换图片' : '+ 配图'}
+                      </button>
+                      <button
+                        type="button"
+                        className="pill-tab"
+                        style={{ fontSize: 11.5, padding: '4px 9px' }}
+                        onClick={() =>
+                          onOpenMediaModal({
+                            mode: 'video',
+                            title: '为节点挂载视频播放器',
+                            onApply: (res) => patchNode(selectedNode.id, { videoUrl: res.src })
+                          })
+                        }
+                      >
+                        {selectedNode.videoUrl ? '更换视频' : '+ 视频'}
+                      </button>
+                    </>
+                  )}
+                  {selectedNode.imageUrl && (
+                    <button
+                      type="button"
+                      className="pill-tab"
+                      style={{ fontSize: 11, color: 'var(--danger)' }}
+                      onClick={() => patchNode(selectedNode.id, { imageUrl: undefined })}
+                    >
+                      移除图片
+                    </button>
+                  )}
+                  {selectedNode.videoUrl && (
+                    <button
+                      type="button"
+                      className="pill-tab"
+                      style={{ fontSize: 11, color: 'var(--danger)' }}
+                      onClick={() => patchNode(selectedNode.id, { videoUrl: undefined })}
+                    >
+                      移除视频
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* 卡片内待办事项管理 */}
+              <div>
+                <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)', marginBottom: 4 }}>卡片内待办清单 ({selectedNode.todos?.length ?? 0})</div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 6 }}>
+                  {(selectedNode.todos ?? []).map((td) => (
+                    <div key={td.id} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <input
+                        type="checkbox"
+                        checked={td.checked}
+                        onChange={() =>
+                          patchNode(selectedNode.id, {
+                            todos: (selectedNode.todos ?? []).map((x) => (x.id === td.id ? { ...x, checked: !x.checked } : x))
+                          })
+                        }
+                      />
+                      <input
+                        value={td.text}
+                        onChange={(e) =>
+                          patchNode(selectedNode.id, {
+                            todos: (selectedNode.todos ?? []).map((x) => (x.id === td.id ? { ...x, text: e.target.value } : x))
+                          })
+                        }
+                        style={{
+                          flex: 1,
+                          fontSize: 12,
+                          background: 'var(--bg-paper)',
+                          border: '1px solid var(--line-subtle)',
+                          borderRadius: 6,
+                          padding: '3px 6px',
+                          color: 'var(--text-primary)'
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          patchNode(selectedNode.id, {
+                            todos: (selectedNode.todos ?? []).filter((x) => x.id !== td.id)
+                          })
+                        }
+                        style={{ color: 'var(--text-tertiary)' }}
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input
+                    value={newTodoDraft}
+                    onChange={(e) => setNewTodoDraft(e.target.value)}
+                    placeholder="新增待办项..."
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && newTodoDraft.trim()) {
+                        patchNode(selectedNode.id, {
+                          todos: [...(selectedNode.todos ?? []), { id: uid('ntd'), text: newTodoDraft.trim(), checked: false }]
+                        });
+                        setNewTodoDraft('');
+                      }
+                    }}
+                    style={{
+                      flex: 1,
+                      height: 30,
+                      borderRadius: 8,
+                      border: '1px solid var(--line-subtle)',
+                      background: 'var(--bg-paper)',
+                      padding: '0 8px',
+                      fontSize: 12,
+                      color: 'var(--text-primary)'
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ height: 30, fontSize: 11.5, padding: '0 10px' }}
+                    onClick={() => {
+                      if (!newTodoDraft.trim()) return;
+                      patchNode(selectedNode.id, {
+                        todos: [...(selectedNode.todos ?? []), { id: uid('ntd'), text: newTodoDraft.trim(), checked: false }]
+                      });
+                      setNewTodoDraft('');
+                    }}
+                  >
+                    添加
+                  </button>
+                </div>
+              </div>
+
+              {/* 卡片标签徽章 */}
+              <div>
+                <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)', marginBottom: 4 }}>卡片徽章标签</div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 6 }}>
+                  {(selectedNode.tags ?? []).map((tg, i) => (
+                    <span
+                      key={`${tg}_${i}`}
+                      className="pill-tab"
+                      style={{ fontSize: 11, padding: '2px 8px', gap: 4 }}
+                    >
+                      #{tg}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          patchNode(selectedNode.id, {
+                            tags: (selectedNode.tags ?? []).filter((_, idx) => idx !== i)
+                          })
+                        }
+                      >
+                        <X size={10} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input
+                    value={newTagDraft}
+                    onChange={(e) => setNewTagDraft(e.target.value)}
+                    placeholder="输入标签，如：必考 / 推导..."
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && newTagDraft.trim()) {
+                        patchNode(selectedNode.id, {
+                          tags: Array.from(new Set([...(selectedNode.tags ?? []), newTagDraft.trim()]))
+                        });
+                        setNewTagDraft('');
+                      }
+                    }}
+                    style={{
+                      flex: 1,
+                      height: 30,
+                      borderRadius: 8,
+                      border: '1px solid var(--line-subtle)',
+                      background: 'var(--bg-paper)',
+                      padding: '0 8px',
+                      fontSize: 12,
+                      color: 'var(--text-primary)'
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ height: 30, fontSize: 11.5, padding: '0 10px' }}
+                    onClick={() => {
+                      if (!newTagDraft.trim()) return;
+                      patchNode(selectedNode.id, {
+                        tags: Array.from(new Set([...(selectedNode.tags ?? []), newTagDraft.trim()]))
+                      });
+                      setNewTagDraft('');
+                    }}
+                  >
+                    打标签
+                  </button>
+                </div>
+              </div>
+
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                 <div>
                   <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)', marginBottom: 4 }}>优先级</div>
@@ -1841,51 +2389,15 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           </aside>
         )}
 
-        {/* 右侧矢量图形库抽屉 */}
+        {/* 右侧矢量图形工作台抽屉 */}
         {shapesOpen && shapesCatalog.length > 0 && (
           <aside className="map-detail-drawer" onPointerDown={(e) => e.stopPropagation()}>
-            <div className="drawer-head">
-              <span>标准图形库 ({shapesCatalog.length})</span>
-              <button className="icon-round-btn" style={{ width: 26, height: 26 }} onClick={() => setShapesOpen(false)}>
-                <X size={15} />
-              </button>
-            </div>
-            <div className="drawer-body">
-              <div className="shapes-grid">
-                {shapesCatalog.map((shp) => (
-                  <button
-                    key={shp.id}
-                    type="button"
-                    className="shape-tile"
-                    onClick={() => {
-                      const cx = Math.round((vpSize.w / 2 - pan.x) / zoom - 55);
-                      const cy = Math.round((vpSize.h / 2 - pan.y) / zoom - 35);
-                      const item: InkShapeItem = {
-                        id: uid('mshp'),
-                        shapeId: shp.id,
-                        name: shp.name,
-                        viewBox: shp.viewBox,
-                        paths: shp.paths,
-                        x: cx,
-                        y: cy,
-                        w: shp.defaultSize?.w ? Math.min(130, shp.defaultSize.w) : 110,
-                        h: shp.defaultSize?.h ? Math.min(84, shp.defaultSize.h) : 70,
-                        color: dark ? '#689BFF' : '#2351C6',
-                        label: shp.name
-                      };
-                      commitDoc({ ...doc, shapes: [...(doc.shapes ?? []), item] });
-                    }}
-                  >
-                    <svg width={34} height={26} viewBox={shp.viewBox}>
-                      {shp.paths.map((p, idx) => (
-                        <path key={idx} d={p.d} fill="none" stroke="currentColor" strokeWidth={2} />
-                      ))}
-                    </svg>
-                    <span style={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shp.name}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
+            <ShapeStudioPanel
+              shapes={shapesCatalog}
+              dark={dark}
+              onSelect={insertCanvasShape}
+              onClose={() => setShapesOpen(false)}
+            />
           </aside>
         )}
 

@@ -3,8 +3,12 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  CaretDown,
+  CaretRight,
+  ChartBar,
   CheckSquare,
   Code,
+  Columns,
   DownloadSimple,
   Eraser,
   FileText,
@@ -14,6 +18,7 @@ import {
   LinkSimple,
   ListBullets,
   MagicWand,
+  Microphone,
   Minus,
   Moon,
   PenNib,
@@ -25,7 +30,8 @@ import {
   Table,
   TextHOne,
   Trash,
-  UploadSimple
+  UploadSimple,
+  VideoCamera
 } from '@phosphor-icons/react';
 import {
   AiVisionPrefs,
@@ -44,6 +50,10 @@ import { docBlocksToMarkdown, markdownToDocBlocks } from '../store/seed';
 import { MathView, RichInlineText } from '../formula/MathView';
 import { HANDWRITE_FORMULA_PRESETS, recognizeStrokesFormula } from '../formula/formulaOcr';
 import { drawInkStroke } from '../ink/strokeRenderer';
+import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
+import { SmartAudioPlayer, SmartImage, SmartVideoPlayer } from '../components/MediaRenderer';
+import { ShapeStudioPanel, ShapeStyleConfig } from '../components/ShapeStudioPanel';
+import { CanvasWidgetsOverlay } from '../components/CanvasWidgetsOverlay';
 
 interface NoteBlockEditorProps {
   note: NoteItem;
@@ -56,6 +66,7 @@ interface NoteBlockEditorProps {
   onBack: () => void;
   onToggleAppearance: () => void;
   onOpenFormulaStudio: (opts: { initialLatex: string; initialTab?: 'symbols' | 'handwrite'; onApply: (latex: string) => void }) => void;
+  onOpenMediaModal?: (opts: { mode: MediaModalMode; title?: string; onApply: (res: MediaInsertResult) => void }) => void;
   onOpenOrCreateWikiNote: (title: string) => void;
   onExportMarkdown: (filename: string, text: string) => void;
 }
@@ -73,14 +84,19 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
   { type: 'heading', label: '大标题 H1', desc: '文档章节主标题', keywords: 'h1 heading 标题', icon: <TextHOne size={15} /> },
   { type: 'math', label: 'KaTeX 独立公式块', desc: '居中渲染或手写识别生成', keywords: 'math latex formula 公式', icon: <FunctionIcon size={15} /> },
   { type: 'ink', label: '手写演算 / 识图块', desc: '原生压感墨迹并转 LaTeX', keywords: 'ink handwrite draw 手写', icon: <PenNib size={15} /> },
+  { type: 'video', label: '视频播放器块', desc: '支持本地 MP4 / B站 / YouTube', keywords: 'video mp4 bilibili 视频', icon: <VideoCamera size={15} /> },
+  { type: 'image', label: '高清图片块', desc: '支持本地上传 / URL / 尺寸调节', keywords: 'image photo 图片', icon: <ImageIcon size={15} /> },
+  { type: 'audio', label: '语音录音 / 音频', desc: '课堂录音批注或 MP3 上传', keywords: 'audio mic voice 语音 录音', icon: <Microphone size={15} /> },
+  { type: 'canvas', label: '交互式图形画板', desc: '96 款学科图形（可拖拽缩放）', keywords: 'canvas shape diagram 图形', icon: <Shapes size={15} /> },
+  { type: 'toggle', label: '折叠推导 / 问答块', desc: '点击展开详细推导或参考答案', keywords: 'toggle collapse 折叠 问答', icon: <CaretRight size={15} /> },
+  { type: 'columns', label: '双栏对照对比卡', desc: '左右并排梳理概念或题型对比', keywords: 'columns compare 双栏 对比', icon: <Columns size={15} /> },
+  { type: 'progress', label: '学习里程碑进度条', desc: '可视化标注复习掌握百分比', keywords: 'progress percent 进度 里程碑', icon: <ChartBar size={15} /> },
   { type: 'todo', label: '待办清单 To-do', desc: '带复选框的任务列表', keywords: 'todo check task 待办', icon: <CheckSquare size={15} /> },
   { type: 'list', label: '项目列表 Bullet', desc: '无序/有序条目列举', keywords: 'list ul ol 列表', icon: <ListBullets size={15} /> },
   { type: 'table', label: '可编辑表格', desc: '支持行内 $LaTeX$ 矩阵对比', keywords: 'table grid 表格', icon: <Table size={15} /> },
   { type: 'callout', label: '高亮提示框 Callout', desc: '定义、定理或警示高亮卡片', keywords: 'callout tip warn 提示', icon: <Lightbulb size={15} /> },
   { type: 'quote', label: '引文 Quote', desc: '文献原句或名言摘录', keywords: 'quote 引用', icon: <Quotes size={15} /> },
   { type: 'code', label: '代码块 Code', desc: '等宽代码编辑片段', keywords: 'code snippet 代码', icon: <Code size={15} /> },
-  { type: 'canvas', label: '标准矢量图形画板', desc: '插入 96 款学科矢量图形', keywords: 'canvas shape diagram 图形', icon: <Shapes size={15} /> },
-  { type: 'image', label: '插图 Image', desc: '上传本地截图或图表', keywords: 'image photo 图片', icon: <ImageIcon size={15} /> },
   { type: 'divider', label: '分割线 Divider', desc: '分隔逻辑区块', keywords: 'divider hr 分割', icon: <Minus size={15} /> }
 ];
 
@@ -99,6 +115,29 @@ function createEmptyBlock(type: DocBlockType): DocBlock {
         hint: '手写推导草稿区（写完点右上角「识别手写转公式」）',
         strokes: []
       };
+    case 'video':
+      return { id, type: 'video', src: '', caption: '' };
+    case 'audio':
+      return { id, type: 'audio', src: '', title: '课堂语音批注' };
+    case 'toggle':
+      return {
+        id,
+        type: 'toggle',
+        title: '思考题：如何用中值定理估计误差？',
+        body: '点击此处填写推导过程，支持行内公式，例如 $|R_n(x)| \\leq \\frac{M}{(n+1)!}|x-x_0|^{n+1}$。',
+        open: true
+      };
+    case 'columns':
+      return {
+        id,
+        type: 'columns',
+        leftTitle: '定理 / 正例说明',
+        leftBody: '满足闭区间连续、开区间可导时，必存在中值点 $\\xi$。',
+        rightTitle: '典型反例 / 边界条件',
+        rightBody: '若区间端点存在间断点，则结论不一定成立。'
+      };
+    case 'progress':
+      return { id, type: 'progress', title: '本章核心公式掌握度', percent: 60, note: '已完成定理证明，待刷综合例题' };
     case 'todo':
       return { id, type: 'todo', items: [{ id: uid('td'), text: '待办事项', checked: false }] };
     case 'list':
@@ -120,9 +159,9 @@ function createEmptyBlock(type: DocBlockType): DocBlock {
     case 'code':
       return { id, type: 'code', language: 'python', code: 'def integral_approx(f, a, b, n=100):\n    dx = (b - a) / n\n    return sum(f(a + i * dx) * dx for i in range(n))' };
     case 'canvas':
-      return { id, type: 'canvas', height: 150, shapes: [], caption: '图形画板：点击右上角加入图形库元件' };
+      return { id, type: 'canvas', height: 220, shapes: [], caption: '图形画板：从上方图形库挑图形，支持拖拽移动与拉大缩小' };
     case 'image':
-      return { id, type: 'image', src: '', caption: '' };
+      return { id, type: 'image', src: '', caption: '', widthPct: 100 };
     case 'divider':
       return { id, type: 'divider' };
     default:
@@ -384,6 +423,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   onBack,
   onToggleAppearance,
   onOpenFormulaStudio,
+  onOpenMediaModal,
   onOpenOrCreateWikiNote,
   onExportMarkdown
 }) => {
@@ -396,6 +436,8 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   const [slashIdx, setSlashIdx] = useState(0);
   const [shapePickerBlockId, setShapePickerBlockId] = useState<string | null>(null);
   const [tocOpen, setTocOpen] = useState(false);
+  const [insertMenuOpen, setInsertMenuOpen] = useState(false);
+  const [canvasSel, setCanvasSel] = useState<{ kind: 'shape' | 'media' | 'sticky'; id: string } | null>(null);
   const mdInputRef = useRef<HTMLInputElement>(null);
 
   const activePaper = useMemo(
@@ -545,7 +587,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
     }
   };
 
-  const appendShapeToCanvasBlock = (blockId: string, shape: ShapeCatalogItem) => {
+  const appendShapeToCanvasBlock = (blockId: string, shape: ShapeCatalogItem, style?: ShapeStyleConfig) => {
     setBlocks((prev) =>
       prev.map((b) => {
         if (b.id !== blockId || b.type !== 'canvas') return b;
@@ -560,13 +602,36 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
           y: 24 + Math.floor(count / 4) * 90,
           w: shape.defaultSize?.w ? Math.min(126, shape.defaultSize.w) : 112,
           h: shape.defaultSize?.h ? Math.min(76, shape.defaultSize.h) : 68,
-          color: '#245BDB',
+          color: style?.color ?? '#2351C6',
+          fillColor: style?.fillColor,
+          strokeStyle: style?.strokeStyle ?? 'solid',
           label: shape.name
         };
         return { ...b, shapes: [...b.shapes, item] };
       })
     );
     setShapePickerBlockId(null);
+  };
+
+  const handleInsertComponent = (type: DocBlockType) => {
+    setInsertMenuOpen(false);
+    if ((type === 'image' || type === 'video' || type === 'audio') && onOpenMediaModal) {
+      onOpenMediaModal({
+        mode: type,
+        title: type === 'video' ? '插入视频播放器块' : type === 'audio' ? '插入语音录音或音频块' : '插入高清图片块',
+        onApply: (res) => {
+          if (res.kind === 'video') {
+            insertBlockAfter(focusedBlockId, { id: uid('blk'), type: 'video', src: res.src, caption: res.caption });
+          } else if (res.kind === 'audio') {
+            insertBlockAfter(focusedBlockId, { id: uid('blk'), type: 'audio', src: res.src, title: res.caption });
+          } else {
+            insertBlockAfter(focusedBlockId, { id: uid('blk'), type: 'image', src: res.src, caption: res.caption, widthPct: 100 });
+          }
+        }
+      });
+      return;
+    }
+    insertBlockAfter(focusedBlockId, createEmptyBlock(type));
   };
 
   const handleImportMarkdown = async (file: File) => {
@@ -604,7 +669,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',
-              maxWidth: 280
+              maxWidth: 260
             }}
           >
             {note.title || '无标题笔记'}
@@ -612,6 +677,16 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn-primary"
+            style={{ height: 32, fontSize: 12.5, padding: '0 12px' }}
+            onClick={() => setInsertMenuOpen((v) => !v)}
+            title="插入视频、图片、图形画板、双栏或折叠问答块"
+          >
+            <Plus size={14} weight="bold" />
+            <span>插入组件</span>
+          </button>
           <button
             type="button"
             className="btn-secondary"
@@ -630,15 +705,6 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
           >
             <FunctionIcon size={14} />
             <span>公式 / 手写识别</span>
-          </button>
-          <button
-            type="button"
-            className="btn-secondary"
-            style={{ height: 32, fontSize: 12.5, padding: '0 11px' }}
-            onClick={() => insertBlockAfter(focusedBlockId, createEmptyBlock('ink'))}
-          >
-            <PenNib size={14} />
-            <span>+ 手写板</span>
           </button>
           <button
             type="button"
@@ -674,6 +740,39 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
           </button>
         </div>
       </div>
+
+      {/* 顶部 "+ 插入组件" 多模态积木菜单 */}
+      {insertMenuOpen && (
+        <>
+          <div style={{ position: 'fixed', inset: 0, zIndex: 170 }} onClick={() => setInsertMenuOpen(false)} />
+          <div className="doc-insert-popover">
+            {SLASH_COMMANDS.filter((c) => c.type !== 'paragraph').map((cmd) => (
+              <button
+                key={cmd.type}
+                type="button"
+                className="doc-insert-item"
+                onClick={() => handleInsertComponent(cmd.type)}
+              >
+                <span style={{ color: 'var(--accent)', display: 'inline-flex', flexShrink: 0 }}>{cmd.icon}</span>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)' }}>{cmd.label}</div>
+                  <div
+                    style={{
+                      fontSize: 10.5,
+                      color: 'var(--text-tertiary)',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap'
+                    }}
+                  >
+                    {cmd.desc}
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
 
       <div className="doc-body-wrap">
         {/* 可折叠左侧文档大纲抽屉 */}
@@ -1264,8 +1363,8 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
                     {block.type === 'canvas' && (
                       <div className="doc-canvas-card">
                         <div className="doc-ink-head">
-                          <span>{block.caption ?? '矢量图形示意图板'}</span>
-                          <div style={{ display: 'flex', gap: 6 }}>
+                          <span>{block.caption ?? '交互式矢量图形画板'}</span>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                             <button
                               type="button"
                               className="pill-tab"
@@ -1275,7 +1374,20 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
                               }
                             >
                               <Shapes size={12} style={{ marginRight: 4, verticalAlign: '-1px' }} />
-                              插入图形库元件 ({shapesCatalog.length})
+                              图形库 ({shapesCatalog.length})
+                            </button>
+                            <button
+                              type="button"
+                              className="pill-tab"
+                              style={{ fontSize: 11.5, padding: '3px 9px' }}
+                              onClick={() =>
+                                replaceBlock(block.id, {
+                                  ...block,
+                                  height: block.height >= 260 ? 180 : 280
+                                })
+                              }
+                            >
+                              {block.height >= 260 ? '收紧高度' : '扩高画板'}
                             </button>
                             {block.shapes.length > 0 && (
                               <button
@@ -1293,108 +1405,426 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
                         {shapePickerBlockId === block.id && (
                           <div
                             style={{
-                              padding: 10,
                               borderBottom: '1px solid var(--line-subtle)',
                               background: 'var(--bg-content)',
-                              maxHeight: 200,
-                              overflowY: 'auto'
+                              height: 250
                             }}
                           >
-                            <div className="shapes-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(92px, 1fr))' }}>
-                              {shapesCatalog.slice(0, 24).map((shp) => (
-                                <button
-                                  key={shp.id}
-                                  type="button"
-                                  className="shape-tile"
-                                  onClick={() => appendShapeToCanvasBlock(block.id, shp)}
-                                >
-                                  <svg width={36} height={28} viewBox={shp.viewBox}>
-                                    {shp.paths.map((p, i) => (
-                                      <path
-                                        key={i}
-                                        d={p.d}
-                                        fill="none"
-                                        stroke="currentColor"
-                                        strokeWidth={2}
-                                      />
-                                    ))}
-                                  </svg>
-                                  <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>
-                                    {shp.name}
-                                  </span>
-                                </button>
-                              ))}
-                            </div>
+                            <ShapeStudioPanel
+                              shapes={shapesCatalog}
+                              dark={appearance === 'dark'}
+                              compact
+                              onSelect={(shp, style) => appendShapeToCanvasBlock(block.id, shp, style)}
+                            />
                           </div>
                         )}
 
-                        <svg
-                          width="100%"
-                          height={block.height || 140}
-                          viewBox={`0 0 680 ${block.height || 140}`}
-                          style={{ display: 'block' }}
+                        <div
+                          style={{
+                            position: 'relative',
+                            width: '100%',
+                            height: Math.max(180, block.height || 200),
+                            overflow: 'hidden'
+                          }}
+                          onClick={() => setCanvasSel(null)}
                         >
-                          {block.shapes.map((shp) => (
-                            <g key={shp.id} transform={`translate(${shp.x}, ${shp.y})`}>
-                              <svg width={shp.w} height={shp.h} viewBox={shp.viewBox}>
-                                {shp.paths.map((p, i) => (
-                                  <path
-                                    key={i}
-                                    d={p.d}
-                                    fill="rgba(36, 91, 219, 0.08)"
-                                    stroke={shp.color}
-                                    strokeWidth={2}
-                                  />
-                                ))}
-                              </svg>
-                              {shp.label && (
-                                <text
-                                  x={shp.w / 2}
-                                  y={shp.h / 2 + 4}
-                                  textAnchor="middle"
-                                  fontSize={12}
-                                  fontWeight={600}
-                                  fill={appearance === 'dark' ? '#edf0f5' : '#17191E'}
-                                >
-                                  {shp.label}
-                                </text>
-                              )}
-                            </g>
-                          ))}
-                        </svg>
+                          <CanvasWidgetsOverlay
+                            shapes={block.shapes}
+                            mediaItems={[]}
+                            stickies={[]}
+                            dark={appearance === 'dark'}
+                            interactive
+                            scale={1}
+                            selected={canvasSel}
+                            onSelect={setCanvasSel}
+                            onChangeShapes={(next) => replaceBlock(block.id, { ...block, shapes: next })}
+                            onChangeMedia={() => {}}
+                            onChangeStickies={() => {}}
+                          />
+                          {block.shapes.length === 0 && (
+                            <div
+                              style={{
+                                position: 'absolute',
+                                inset: 0,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                fontSize: 12,
+                                color: 'var(--text-tertiary)',
+                                pointerEvents: 'none'
+                              }}
+                            >
+                              点右上角「图形库 ({shapesCatalog.length})」插入流程图、UML、数学符号，支持拖拽移动与缩放
+                            </div>
+                          )}
+                        </div>
                       </div>
                     )}
 
                     {block.type === 'image' && (
-                      <div className="doc-math-card" style={{ alignItems: 'center' }}>
+                      <div className="doc-math-card" style={{ gap: 8 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                          <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)', fontWeight: 600 }}>高清图片块</span>
+                          <div style={{ display: 'flex', gap: 4 }}>
+                            {([50, 75, 100] as const).map((pct) => (
+                              <button
+                                key={pct}
+                                type="button"
+                                className={`pill-tab ${(block.widthPct ?? 100) === pct ? 'active' : ''}`}
+                                style={{ fontSize: 11, padding: '2px 7px' }}
+                                onClick={() => replaceBlock(block.id, { ...block, widthPct: pct })}
+                              >
+                                {pct}%
+                              </button>
+                            ))}
+                            {onOpenMediaModal && (
+                              <button
+                                type="button"
+                                className="pill-tab"
+                                style={{ fontSize: 11, padding: '2px 8px' }}
+                                onClick={() =>
+                                  onOpenMediaModal({
+                                    mode: 'image',
+                                    title: '更换或插入图片',
+                                    onApply: (res) =>
+                                      replaceBlock(block.id, {
+                                        ...block,
+                                        src: res.src,
+                                        caption: res.caption ?? block.caption
+                                      })
+                                  })
+                                }
+                              >
+                                {block.src ? '换图' : '选取/链接/示例'}
+                              </button>
+                            )}
+                          </div>
+                        </div>
                         {block.src ? (
-                          <img
-                            src={block.src}
-                            alt={block.caption ?? '插图'}
-                            style={{ maxWidth: '100%', maxHeight: 360, borderRadius: 10 }}
-                          />
-                        ) : (
-                          <label className="btn-secondary" style={{ cursor: 'pointer' }}>
-                            <UploadSimple size={14} />
-                            <span>选择本地图片插入文档</span>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              style={{ display: 'none' }}
-                              onChange={(e) => {
-                                const f = e.target.files?.[0];
-                                if (!f) return;
-                                const reader = new FileReader();
-                                reader.onload = () => {
-                                  if (typeof reader.result === 'string') {
-                                    replaceBlock(block.id, { ...block, src: reader.result });
-                                  }
-                                };
-                                reader.readAsDataURL(f);
-                              }}
+                          <div style={{ width: `${block.widthPct ?? 100}%`, margin: '0 auto' }}>
+                            <SmartImage
+                              src={block.src}
+                              alt={block.caption ?? '插图'}
+                              style={{ width: '100%', maxHeight: 400, objectFit: 'contain', borderRadius: 10, display: 'block' }}
                             />
-                          </label>
+                          </div>
+                        ) : (
+                          <div style={{ display: 'flex', justifyContent: 'center', padding: '10px 0' }}>
+                            {onOpenMediaModal ? (
+                              <button
+                                type="button"
+                                className="btn-secondary"
+                                onClick={() =>
+                                  onOpenMediaModal({
+                                    mode: 'image',
+                                    title: '插入本地图片 / 在线图 / 教学示意图',
+                                    onApply: (res) =>
+                                      replaceBlock(block.id, {
+                                        ...block,
+                                        src: res.src,
+                                        caption: res.caption ?? block.caption
+                                      })
+                                  })
+                                }
+                              >
+                                <ImageIcon size={15} />
+                                <span>选择图片、粘贴链接或载入示意图</span>
+                              </button>
+                            ) : (
+                              <label className="btn-secondary" style={{ cursor: 'pointer' }}>
+                                <UploadSimple size={14} />
+                                <span>选择本地图片插入文档</span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  style={{ display: 'none' }}
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0];
+                                    if (!f) return;
+                                    const reader = new FileReader();
+                                    reader.onload = () => {
+                                      if (typeof reader.result === 'string') {
+                                        replaceBlock(block.id, { ...block, src: reader.result });
+                                      }
+                                    };
+                                    reader.readAsDataURL(f);
+                                  }}
+                                />
+                              </label>
+                            )}
+                          </div>
                         )}
+                        <input
+                          type="text"
+                          value={block.caption ?? ''}
+                          placeholder="图片说明或标注（选填）"
+                          onChange={(e) => replaceBlock(block.id, { ...block, caption: e.target.value })}
+                          style={{
+                            border: 'none',
+                            borderTop: '1px solid var(--line-subtle)',
+                            paddingTop: 6,
+                            fontSize: 12,
+                            color: 'var(--text-tertiary)',
+                            background: 'transparent',
+                            textAlign: 'center'
+                          }}
+                        />
+                      </div>
+                    )}
+
+                    {block.type === 'video' && (
+                      <div className="doc-video-card">
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                            <VideoCamera size={14} weight="duotone" style={{ color: 'var(--accent)' }} />
+                            视频播放器块
+                          </span>
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <button
+                              type="button"
+                              className={`pill-tab ${block.wide ? 'active' : ''}`}
+                              style={{ fontSize: 11, padding: '2px 8px' }}
+                              onClick={() => replaceBlock(block.id, { ...block, wide: !block.wide })}
+                            >
+                              {block.wide ? '标准宽度' : '宽幅视图'}
+                            </button>
+                            {onOpenMediaModal && (
+                              <button
+                                type="button"
+                                className="pill-tab"
+                                style={{ fontSize: 11, padding: '2px 8px' }}
+                                onClick={() =>
+                                  onOpenMediaModal({
+                                    mode: 'video',
+                                    title: '上传视频或嵌入 B站 / YouTube',
+                                    onApply: (res) =>
+                                      replaceBlock(block.id, { ...block, src: res.src, caption: res.caption ?? block.caption })
+                                  })
+                                }
+                              >
+                                {block.src ? '更换视频' : '选择 / 嵌入视频'}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        {block.src ? (
+                          <div style={{ width: block.wide ? '100%' : '86%', margin: '0 auto' }}>
+                            <SmartVideoPlayer src={block.src} style={{ maxHeight: 360 }} />
+                          </div>
+                        ) : (
+                          <div style={{ display: 'flex', justifyContent: 'center', padding: '14px 0' }}>
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              onClick={() =>
+                                onOpenMediaModal?.({
+                                  mode: 'video',
+                                  title: '上传本地视频或嵌入 B站 / YouTube / 生成驻波演示',
+                                  onApply: (res) =>
+                                    replaceBlock(block.id, { ...block, src: res.src, caption: res.caption ?? block.caption })
+                                })
+                              }
+                            >
+                              <VideoCamera size={15} />
+                              <span>上传本地 MP4 / 嵌入 B站视频 / 生成演示动画</span>
+                            </button>
+                          </div>
+                        )}
+                        <input
+                          type="text"
+                          value={block.caption ?? ''}
+                          placeholder="视频笔记摘要或时间戳说明（如 04:12 关键推导）..."
+                          onChange={(e) => replaceBlock(block.id, { ...block, caption: e.target.value })}
+                          style={{ fontSize: 12, color: 'var(--text-tertiary)', background: 'transparent' }}
+                        />
+                      </div>
+                    )}
+
+                    {block.type === 'audio' && (
+                      <div className="doc-audio-card">
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                            <Microphone size={14} weight="duotone" style={{ color: '#D98816' }} />
+                            语音批注 / 音频
+                          </span>
+                          {onOpenMediaModal && (
+                            <button
+                              type="button"
+                              className="pill-tab"
+                              style={{ fontSize: 11, padding: '2px 8px' }}
+                              onClick={() =>
+                                onOpenMediaModal({
+                                  mode: 'audio',
+                                  title: '现场录音或上传语音音频',
+                                  onApply: (res) =>
+                                    replaceBlock(block.id, { ...block, src: res.src, title: res.caption ?? block.title })
+                                })
+                              }
+                            >
+                              {block.src ? '重录 / 换音频' : '录音或上传音频'}
+                            </button>
+                          )}
+                        </div>
+                        {block.src ? (
+                          <SmartAudioPlayer src={block.src} title={block.title} />
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            style={{ alignSelf: 'flex-start' }}
+                            onClick={() =>
+                              onOpenMediaModal?.({
+                                mode: 'audio',
+                                title: '现场录音或上传语音音频',
+                                onApply: (res) =>
+                                  replaceBlock(block.id, { ...block, src: res.src, title: res.caption ?? block.title })
+                              })
+                            }
+                          >
+                            <Microphone size={14} />
+                            <span>开始现场录音或选择音频文件</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {block.type === 'toggle' && (
+                      <div className="doc-toggle-card">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <button
+                            type="button"
+                            className="icon-round-btn"
+                            style={{ width: 24, height: 24 }}
+                            onClick={() => replaceBlock(block.id, { ...block, open: !block.open })}
+                          >
+                            {block.open ? <CaretDown size={14} weight="bold" /> : <CaretRight size={14} weight="bold" />}
+                          </button>
+                          <input
+                            type="text"
+                            value={block.title}
+                            placeholder="折叠问题 / 定理标题..."
+                            onChange={(e) => replaceBlock(block.id, { ...block, title: e.target.value })}
+                            style={{
+                              flex: 1,
+                              fontSize: 14,
+                              fontWeight: 700,
+                              color: 'var(--text-primary)',
+                              background: 'transparent'
+                            }}
+                          />
+                        </div>
+                        {block.open && (
+                          <div style={{ paddingLeft: 32, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            <textarea
+                              rows={2}
+                              value={block.body}
+                              placeholder="填写折叠解答或推导详情（支持 $LaTeX$ 公式）..."
+                              onChange={(e) => replaceBlock(block.id, { ...block, body: e.target.value })}
+                              className="doc-callout-input"
+                              style={{ minHeight: 46 }}
+                            />
+                            {block.body.includes('$') && (
+                              <div className="doc-inline-preview">
+                                <RichInlineText text={block.body} />
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {block.type === 'columns' && (
+                      <div className="doc-columns-grid">
+                        <div className="doc-col-box">
+                          <input
+                            type="text"
+                            value={block.leftTitle}
+                            placeholder="左栏小标题"
+                            onChange={(e) => replaceBlock(block.id, { ...block, leftTitle: e.target.value })}
+                            style={{ fontSize: 13, fontWeight: 700, color: '#2351C6', background: 'transparent' }}
+                          />
+                          <textarea
+                            rows={3}
+                            value={block.leftBody}
+                            placeholder="输入左栏对比内容（支持 $公式$）..."
+                            onChange={(e) => replaceBlock(block.id, { ...block, leftBody: e.target.value })}
+                            className="doc-callout-input"
+                          />
+                          {block.leftBody.includes('$') && (
+                            <div className="doc-inline-preview">
+                              <RichInlineText text={block.leftBody} />
+                            </div>
+                          )}
+                        </div>
+                        <div className="doc-col-box">
+                          <input
+                            type="text"
+                            value={block.rightTitle}
+                            placeholder="右栏小标题"
+                            onChange={(e) => replaceBlock(block.id, { ...block, rightTitle: e.target.value })}
+                            style={{ fontSize: 13, fontWeight: 700, color: '#1D9A6C', background: 'transparent' }}
+                          />
+                          <textarea
+                            rows={3}
+                            value={block.rightBody}
+                            placeholder="输入右栏对比内容（支持 $公式$）..."
+                            onChange={(e) => replaceBlock(block.id, { ...block, rightBody: e.target.value })}
+                            className="doc-callout-input"
+                          />
+                          {block.rightBody.includes('$') && (
+                            <div className="doc-inline-preview">
+                              <RichInlineText text={block.rightBody} />
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {block.type === 'progress' && (
+                      <div className="doc-progress-card">
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                          <input
+                            type="text"
+                            value={block.title}
+                            placeholder="学习里程碑目标..."
+                            onChange={(e) => replaceBlock(block.id, { ...block, title: e.target.value })}
+                            style={{ flex: 1, fontSize: 13.5, fontWeight: 700, color: 'var(--text-primary)', background: 'transparent' }}
+                          />
+                          <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--accent)', fontVariantNumeric: 'tabular-nums' }}>
+                            {block.percent}%
+                          </span>
+                        </div>
+                        <div style={{ height: 8, borderRadius: 999, background: 'var(--bg-pill)', overflow: 'hidden' }}>
+                          <div
+                            style={{
+                              width: '100%',
+                              height: '100%',
+                              borderRadius: 999,
+                              background: 'var(--accent)',
+                              transformOrigin: 'left center',
+                              transform: `scaleX(${Math.max(0, Math.min(100, block.percent)) / 100})`,
+                              transition: 'transform 0.16s ease'
+                            }}
+                          />
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <input
+                            type="range"
+                            min={0}
+                            max={100}
+                            step={5}
+                            value={block.percent}
+                            onChange={(e) => replaceBlock(block.id, { ...block, percent: Number(e.target.value) })}
+                            style={{ width: 140, accentColor: 'var(--accent)' }}
+                          />
+                          <input
+                            type="text"
+                            value={block.note ?? ''}
+                            placeholder="里程碑备注..."
+                            onChange={(e) => replaceBlock(block.id, { ...block, note: e.target.value })}
+                            style={{ flex: 1, fontSize: 12, color: 'var(--text-tertiary)', background: 'transparent' }}
+                          />
+                        </div>
                       </div>
                     )}
 

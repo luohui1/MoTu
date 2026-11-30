@@ -352,6 +352,21 @@ export function docBlocksToMarkdown(title: string, blocks: DocBlock[]): string {
       case 'image':
         parts.push(`![${b.caption ?? '插图'}](${b.src})`, '');
         break;
+      case 'video':
+        parts.push(`> [视频资料${b.caption ? `：${b.caption}` : ''}](${b.src})`, '');
+        break;
+      case 'audio':
+        parts.push(`> [语音/音频：${b.title ?? '录音片段'}](${b.src})`, '');
+        break;
+      case 'toggle':
+        parts.push(`<details><summary>${b.title}</summary>\n\n${b.body}\n\n</details>`, '');
+        break;
+      case 'columns':
+        parts.push(`> **${b.leftTitle}**：${b.leftBody}\n>\n> **${b.rightTitle}**：${b.rightBody}`, '');
+        break;
+      case 'progress':
+        parts.push(`- **${b.title}**（完成度 ${b.percent}%）${b.note ? `：${b.note}` : ''}`, '');
+        break;
       case 'divider':
         parts.push('---', '');
         break;

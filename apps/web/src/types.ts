@@ -8,7 +8,7 @@ export type SortMode = 'updated' | 'created' | 'title';
 export type NoteKind = 'doc' | 'map' | 'ink' | 'study';
 export type CardShape = 'rounded' | 'rect' | 'pill' | 'underline' | 'none';
 export type CardFill = 'soft' | 'solid' | 'none';
-export type MapLayout = 'logic-right' | 'mind-bi' | 'org-down' | 'free';
+export type MapLayout = 'logic-right' | 'mind-bi' | 'org-down' | 'timeline' | 'fishbone' | 'free';
 export type StrokeTool = 'fountain' | 'brush' | 'ballpoint' | 'pencil' | 'highlighter' | 'laser' | 'mask';
 export type ActiveCanvasTool = 'hand' | StrokeTool | 'eraser' | 'lasso';
 
@@ -67,6 +67,12 @@ export interface ReviewCardState {
   dueAt: number;
 }
 
+export interface DocTodoItem {
+  id: string;
+  text: string;
+  checked: boolean;
+}
+
 export interface MindNode {
   id: string;
   parentId: string | null;
@@ -89,6 +95,9 @@ export interface MindNode {
   underline?: boolean;
   textColor?: string;
   imageUrl?: string;
+  videoUrl?: string;
+  todos?: DocTodoItem[];
+  tags?: string[];
   collapsed?: boolean;
   priority?: 1 | 2 | 3 | 4;
   progress?: number;
@@ -150,7 +159,40 @@ export interface InkShapeItem {
   h: number;
   color: string;
   fill?: string;
+  fillColor?: string;
+  strokeStyle?: 'solid' | 'dashed';
+  strokeWidth?: number;
   label?: string;
+}
+
+export interface CanvasMediaItem {
+  id: string;
+  kind: 'image' | 'video';
+  src: string;
+  caption?: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export type StickyNoteColor = 'butter' | 'blush' | 'sage' | 'sky' | 'peach';
+
+export interface StickyNoteItem {
+  id: string;
+  text: string;
+  color: StickyNoteColor;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface MindSummaryItem {
+  id: string;
+  parentId: string | null;
+  nodeIds: string[];
+  label: string;
 }
 
 export interface InkTextItem {
@@ -179,6 +221,9 @@ export interface MapDocument {
   frames: MindFrame[];
   strokes: InkStroke[];
   shapes?: InkShapeItem[];
+  mediaItems?: CanvasMediaItem[];
+  stickies?: StickyNoteItem[];
+  summaries?: MindSummaryItem[];
   layout?: MapLayout;
   view?: {
     panX: number;
@@ -194,6 +239,8 @@ export interface InkPage {
   texts?: InkTextItem[];
   masks?: MaskTapeItem[];
   shapes?: InkShapeItem[];
+  media?: CanvasMediaItem[];
+  stickies?: StickyNoteItem[];
 }
 
 export interface InkDocument {
@@ -213,13 +260,12 @@ export type DocBlockType =
   | 'ink'
   | 'canvas'
   | 'image'
+  | 'video'
+  | 'audio'
+  | 'toggle'
+  | 'columns'
+  | 'progress'
   | 'divider';
-
-export interface DocTodoItem {
-  id: string;
-  text: string;
-  checked: boolean;
-}
 
 export type DocBlock =
   | { id: string; type: 'heading'; level: 1 | 2 | 3; text: string }
@@ -233,7 +279,12 @@ export type DocBlock =
   | { id: string; type: 'math'; latex: string; caption?: string }
   | { id: string; type: 'ink'; height: number; hint?: string; strokes: InkStroke[]; recognizedLatex?: string }
   | { id: string; type: 'canvas'; height: number; shapes: InkShapeItem[]; caption?: string }
-  | { id: string; type: 'image'; src: string; caption?: string }
+  | { id: string; type: 'image'; src: string; caption?: string; widthPct?: 50 | 75 | 100 }
+  | { id: string; type: 'video'; src: string; caption?: string; wide?: boolean }
+  | { id: string; type: 'audio'; src: string; title?: string }
+  | { id: string; type: 'toggle'; title: string; body: string; open?: boolean }
+  | { id: string; type: 'columns'; leftTitle: string; leftBody: string; rightTitle: string; rightBody: string }
+  | { id: string; type: 'progress'; title: string; percent: number; note?: string }
   | { id: string; type: 'divider' };
 
 export interface DocDocument {

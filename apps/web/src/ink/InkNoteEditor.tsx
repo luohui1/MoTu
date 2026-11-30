@@ -6,9 +6,12 @@ import {
   EyeSlash,
   FileText,
   Function as FunctionIcon,
+  Image as ImageIcon,
   MagicWand,
+  Note as NoteIcon,
   PenNib,
   Plus,
+  Shapes,
   SidebarSimple,
   Trash,
   X
@@ -17,13 +20,17 @@ import {
   ActiveCanvasTool,
   AiVisionPrefs,
   BrushSettings,
+  CanvasMediaItem,
   InkDocument,
   InkPage,
+  InkShapeItem,
   InkStroke,
   InkTextItem,
   MaskTapeItem,
   NoteItem,
   PaperCatalogItem,
+  ShapeCatalogItem,
+  StickyNoteItem,
   StrokeTool
 } from '../types';
 import { drawInkStroke, exportInkPagePng, hitTestStroke } from './strokeRenderer';
@@ -31,10 +38,14 @@ import { EASTERN_INKS, PenCaseDock } from './PenCaseDock';
 import { uid } from '../store/storage';
 import { MathView } from '../formula/MathView';
 import { recognizeStrokesFormula } from '../formula/formulaOcr';
+import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
+import { ShapeStudioPanel, ShapeStyleConfig } from '../components/ShapeStudioPanel';
+import { CanvasWidgetsOverlay } from '../components/CanvasWidgetsOverlay';
 
 interface InkNoteEditorProps {
   note: NoteItem;
   papers: PaperCatalogItem[];
+  shapesCatalog?: ShapeCatalogItem[];
   dark: boolean;
   brush?: BrushSettings;
   onChangeBrush?: (next: BrushSettings) => void;
@@ -44,6 +55,11 @@ interface InkNoteEditorProps {
     initialLatex: string;
     initialTab?: 'symbols' | 'handwrite';
     onApply: (latex: string) => void;
+  }) => void;
+  onOpenMediaModal?: (opts: {
+    mode: MediaModalMode;
+    title?: string;
+    onApply: (res: MediaInsertResult) => void;
   }) => void;
   onBack: () => void;
   onUpdateNote: (patch: Partial<NoteItem>) => void;
@@ -55,12 +71,14 @@ const PAGE_H = 1140;
 export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   note,
   papers,
+  shapesCatalog = [],
   dark,
   brush,
   onChangeBrush,
   aiVision,
   initialPenPopoverOpen,
   onOpenFormulaStudio,
+  onOpenMediaModal,
   onBack,
   onUpdateNote
 }) => {
@@ -87,6 +105,15 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
 
   const [paperModal, setPaperModal] = useState(false);
   const [railOpen, setRailOpen] = useState(false);
+  const [shapesOpen, setShapesOpen] = useState(false);
+  const [selectedWidget, setSelectedWidget] = useState<
+    | { kind: 'shape'; id: string }
+    | { kind: 'media'; id: string }
+    | { kind: 'sticky'; id: string }
+    | null
+  >(null);
+  const [pageScale, setPageScale] = useState(1);
+
   const [titleDraft, setTitleDraft] = useState(note.title);
   const [lassoIds, setLassoIds] = useState<string[]>([]);
   const [lassoPoly, setLassoPoly] = useState<Array<{ x: number; y: number }>>([]);
@@ -96,6 +123,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   const [ocrMsg, setOcrMsg] = useState('');
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
   const activeStrokeRef = useRef<InkStroke | null>(null);
   const draggingLassoRef = useRef<{ startX: number; startY: number } | null>(null);
   const docRef = useRef<InkDocument>(doc);
@@ -113,7 +141,21 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   useEffect(() => {
     setLassoIds([]);
     setLassoPoly([]);
+    setSelectedWidget(null);
   }, [pageIdx]);
+
+  useEffect(() => {
+    const el = sheetRef.current;
+    if (!el) return;
+    const update = () => {
+      const w = el.clientWidth || PAGE_W;
+      setPageScale(w / PAGE_W);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const commitDoc = (next: InkDocument) => {
     setUndoStack((prev) => [...prev.slice(-29), doc]);
@@ -237,7 +279,10 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button === 2) return;
     const effective = resolveEffectiveTool(e.pointerType);
-    if (effective === 'hand') return;
+    if (effective === 'hand') {
+      setSelectedWidget(null);
+      return;
+    }
 
     e.currentTarget.setPointerCapture(e.pointerId);
     const pt = toLocalCoords(e);
@@ -399,6 +444,45 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     setPaperModal(false);
   };
 
+  const insertShapeToPage = (shp: ShapeCatalogItem, style: ShapeStyleConfig) => {
+    const offset = ((curPage.shapes?.length ?? 0) % 5) * 32;
+    const item: InkShapeItem = {
+      id: uid('ishp'),
+      shapeId: shp.id,
+      name: shp.name,
+      viewBox: shp.viewBox,
+      paths: shp.paths,
+      x: 220 + offset,
+      y: 240 + offset,
+      w: shp.defaultSize?.w ? Math.min(180, shp.defaultSize.w * 1.2) : 132,
+      h: shp.defaultSize?.h ? Math.min(120, shp.defaultSize.h * 1.2) : 84,
+      color: style.color,
+      fillColor: style.fillColor,
+      strokeStyle: style.strokeStyle,
+      label: shp.name
+    };
+    patchCurPage((p) => ({ ...p, shapes: [...(p.shapes ?? []), item] }));
+    setBrush({ ...activeBrush, tool: 'hand' });
+    setSelectedWidget({ kind: 'shape', id: item.id });
+    setShapesOpen(false);
+  };
+
+  const insertStickyToPage = () => {
+    const offset = ((curPage.stickies?.length ?? 0) % 5) * 28;
+    const st: StickyNoteItem = {
+      id: uid('stk'),
+      text: '重点批注便签（切回手势双击可修改）',
+      color: 'butter',
+      x: 240 + offset,
+      y: 280 + offset,
+      w: 220,
+      h: 130
+    };
+    patchCurPage((p) => ({ ...p, stickies: [...(p.stickies ?? []), st] }));
+    setBrush({ ...activeBrush, tool: 'hand' });
+    setSelectedWidget({ kind: 'sticky', id: st.id });
+  };
+
   const handleRecognizeLasso = async () => {
     const selectedStrokes = curPage.strokes.filter((s) => lassoIds.includes(s.id));
     if (selectedStrokes.length === 0) return;
@@ -469,6 +553,53 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
       </div>
 
       <div className="float-island-right">
+        {shapesCatalog.length > 0 && (
+          <button
+            type="button"
+            className={`top-label-btn ${shapesOpen ? 'active' : ''}`}
+            onClick={() => setShapesOpen((s) => !s)}
+            title="插入标准矢量图形"
+          >
+            <Shapes size={15} />
+            <span>图形</span>
+          </button>
+        )}
+        {onOpenMediaModal && (
+          <button
+            type="button"
+            className="top-label-btn"
+            onClick={() =>
+              onOpenMediaModal({
+                mode: 'any',
+                title: '向手账插入图片或教学视频',
+                onApply: (res) => {
+                  if (res.kind === 'audio') return;
+                  const item: CanvasMediaItem = {
+                    id: uid('imed'),
+                    kind: res.kind,
+                    src: res.src,
+                    caption: res.caption,
+                    x: 180,
+                    y: 220,
+                    w: res.kind === 'video' ? 320 : 280,
+                    h: res.kind === 'video' ? 210 : 190
+                  };
+                  patchCurPage((p) => ({ ...p, media: [...(p.media ?? []), item] }));
+                  setBrush({ ...activeBrush, tool: 'hand' });
+                  setSelectedWidget({ kind: 'media', id: item.id });
+                }
+              })
+            }
+            title="插入图片或视频贴纸"
+          >
+            <ImageIcon size={15} />
+            <span>图文/视频</span>
+          </button>
+        )}
+        <button type="button" className="top-label-btn" onClick={insertStickyToPage} title="贴入纸质便签">
+          <NoteIcon size={15} />
+          <span>便签</span>
+        </button>
         {onOpenFormulaStudio && (
           <button
             type="button"
@@ -495,7 +626,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
             title="插入 KaTeX 公式贴纸或手写识图"
           >
             <FunctionIcon size={15} />
-            <span>公式贴纸</span>
+            <span>公式</span>
           </button>
         )}
         <button type="button" className="top-label-btn" onClick={() => setPaperModal(true)} title="切换手写底纸">
@@ -504,7 +635,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
         </button>
         <button type="button" className="top-label-btn" onClick={addPage} title="新增一页">
           <Plus size={15} />
-          <span>加一页</span>
+          <span>加页</span>
         </button>
         <button
           type="button"
@@ -601,6 +732,14 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
           }}
         >
           <div
+            ref={sheetRef}
+            onPointerDown={(e) => {
+              if (isHandMode && e.pointerType === 'pen') {
+                setBrush({ ...activeBrush, tool: activeBrush.lastPen });
+              } else if (isHandMode) {
+                setSelectedWidget(null);
+              }
+            }}
             style={{
               width: PAGE_W,
               maxWidth: '100%',
@@ -615,12 +754,43 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
               overflow: 'hidden'
             }}
           >
+            {/* 矢量图形 / 图片视频贴纸 / 便签层（按真实画纸缩放映射） */}
+            <div
+              style={{
+                position: 'absolute',
+                left: 0,
+                top: 0,
+                width: PAGE_W,
+                height: PAGE_H,
+                transformOrigin: '0 0',
+                transform: `scale(${pageScale})`,
+                pointerEvents: isHandMode ? 'auto' : 'none'
+              }}
+            >
+              <CanvasWidgetsOverlay
+                shapes={curPage.shapes ?? []}
+                mediaItems={curPage.media ?? []}
+                stickies={curPage.stickies ?? []}
+                dark={dark}
+                interactive={isHandMode}
+                scale={pageScale}
+                selected={selectedWidget}
+                onSelect={setSelectedWidget}
+                onChangeShapes={(shapes) => patchCurPage((p) => ({ ...p, shapes }), false)}
+                onChangeMedia={(media) => patchCurPage((p) => ({ ...p, media }), false)}
+                onChangeStickies={(stickies) => patchCurPage((p) => ({ ...p, stickies }), false)}
+              />
+            </div>
+
             <canvas
               ref={canvasRef}
               style={{
                 width: '100%',
                 height: '100%',
                 display: 'block',
+                position: 'relative',
+                zIndex: isHandMode ? 1 : 3,
+                pointerEvents: isHandMode ? 'none' : 'auto',
                 touchAction: isHandMode ? 'pan-y' : 'none',
                 cursor: canvasCursor
               }}
@@ -628,6 +798,18 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
             />
+
+            {/* 画笔切换或纸面手写捕获透明层（当 isHandMode 时让点击穿透到 CanvasWidgetsOverlay / 纸上按钮，Apple Pencil 则触发落笔） */}
+            {isHandMode && (
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  zIndex: 0,
+                  pointerEvents: 'none'
+                }}
+              />
+            )}
 
             {/* 记忆胶带遮挡块：点击翻开自测或双击移除 */}
             {(curPage.masks ?? []).map((m) => (
@@ -662,7 +844,8 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                   fontWeight: 700,
                   color: m.revealed ? '#B45309' : '#FFFFFF',
                   cursor: 'pointer',
-                  userSelect: 'none'
+                  userSelect: 'none',
+                  zIndex: 4
                 }}
                 title="单击切换遮挡/查看，双击移除胶带"
               >
@@ -687,7 +870,8 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 8,
-                  maxWidth: '72%'
+                  maxWidth: '72%',
+                  zIndex: 4
                 }}
               >
                 <div style={{ fontSize: 14, color: tx.color }}>
@@ -711,6 +895,18 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
           </div>
         </div>
       </div>
+
+      {/* 右侧浮动图形库工作台 */}
+      {shapesOpen && shapesCatalog.length > 0 && (
+        <aside className="map-detail-drawer" style={{ top: 66 }} onPointerDown={(e) => e.stopPropagation()}>
+          <ShapeStudioPanel
+            shapes={shapesCatalog}
+            dark={dark}
+            onSelect={insertShapeToPage}
+            onClose={() => setShapesOpen(false)}
+          />
+        </aside>
+      )}
 
       {/* 套索选中浮动条：识别公式贴纸 / 东方墨染 / 删除 */}
       {(lassoIds.length > 0 || ocrMsg) && (

@@ -246,8 +246,8 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
                 title={`${TOOL_LABELS[t]}${active && isPenTool(t) ? '（再点调笔锋参数）' : ''}`}
                 onClick={() => selectTool(t)}
                 animate={{
-                  y: active ? -8 : 8,
-                  scale: active ? 1.07 : 1
+                  y: active ? -9 : 5,
+                  scale: active ? 1.06 : 1
                 }}
                 whileTap={{ scale: 0.94 }}
                 transition={{ type: 'spring', stiffness: 460, damping: 28 }}

@@ -11,11 +11,36 @@ import {
 import { createSeedWorkspace } from './seed';
 
 const DB_NAME = 'motu_web_db';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STORE_NAME = 'workspace';
 const PDF_STORE = 'pdf_blobs';
+const MEDIA_STORE = 'media_blobs';
 const DB_KEY = 'current_v2';
 const LS_FALLBACK_KEY = 'motu_web_v2_fallback';
+const mediaUrlCache = new Map<string, string>();
+
+export function safeSvgViewBox(vb: unknown): string {
+  if (typeof vb === 'string' && vb.trim()) {
+    const parts = vb.trim().split(/[\s,]+/).map(Number);
+    if (parts.length === 4 && parts.every((n) => Number.isFinite(n))) {
+      return parts.join(' ');
+    }
+    if (parts.length === 2 && parts.every((n) => Number.isFinite(n))) {
+      return `0 0 ${parts[0]} ${parts[1]}`;
+    }
+    return vb;
+  }
+  if (Array.isArray(vb)) {
+    const nums = vb.map(Number);
+    if (nums.length === 2 && nums.every((n) => Number.isFinite(n))) {
+      return `0 0 ${nums[0]} ${nums[1]}`;
+    }
+    if (nums.length === 4 && nums.every((n) => Number.isFinite(n))) {
+      return nums.join(' ');
+    }
+  }
+  return '0 0 120 80';
+}
 
 export function uid(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -59,6 +84,9 @@ function openDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(PDF_STORE)) {
         db.createObjectStore(PDF_STORE);
       }
+      if (!db.objectStoreNames.contains(MEDIA_STORE)) {
+        db.createObjectStore(MEDIA_STORE);
+      }
     };
     req.onsuccess = () => {
       clearTimeout(timer);
@@ -67,6 +95,10 @@ function openDb(): Promise<IDBDatabase> {
     req.onerror = () => {
       clearTimeout(timer);
       reject(req.error ?? new Error('IndexedDB open failed'));
+    };
+    req.onblocked = () => {
+      clearTimeout(timer);
+      reject(new Error('IndexedDB upgrade blocked'));
     };
   });
 }
@@ -184,6 +216,58 @@ export async function deletePdfBlob(key: string): Promise<void> {
   }
 }
 
+/** 持久化本地上传的图片、视频或现场录音 Blob 到 IndexedDB */
+export async function saveMediaBlob(blob: Blob): Promise<string> {
+  const key = uid('media');
+  const uri = `idb://${key}`;
+  const objUrl = URL.createObjectURL(blob);
+  mediaUrlCache.set(uri, objUrl);
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(MEDIA_STORE, 'readwrite');
+      tx.objectStore(MEDIA_STORE).put(blob, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // 若无 IndexedDB，仍可在本会话使用 objUrl
+    mediaUrlCache.set(uri, objUrl);
+  }
+  return uri;
+}
+
+/** 解析 idb:// 媒体键为可直接渲染播放的 ObjectURL */
+export async function resolveMediaSrc(src: string): Promise<string> {
+  if (!src || !src.startsWith('idb://')) return src;
+  const cached = mediaUrlCache.get(src);
+  if (cached) return cached;
+  const key = src.slice('idb://'.length);
+  try {
+    const db = await openDb();
+    const res = await new Promise<Blob | ArrayBuffer | Uint8Array | undefined>((resolve, reject) => {
+      const tx = db.transaction(MEDIA_STORE, 'readonly');
+      const req = tx.objectStore(MEDIA_STORE).get(key);
+      req.onsuccess = () => resolve(req.result as Blob | ArrayBuffer | Uint8Array | undefined);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    if (!res) return '';
+    const blob =
+      res instanceof Blob
+        ? res
+        : res instanceof Uint8Array
+          ? new Blob([res.slice()])
+          : new Blob([res]);
+    const url = URL.createObjectURL(blob);
+    mediaUrlCache.set(src, url);
+    return url;
+  } catch {
+    return '';
+  }
+}
+
 export interface AssetCatalogs {
   themes: ThemeCatalogItem[];
   templates: TemplateCatalogItem[];
@@ -210,16 +294,32 @@ export async function loadAssetCatalogs(): Promise<AssetCatalogs> {
     fetchJson<NoteTemplateCatalogItem[]>('./motu-assets/note-templates.json', []),
     fetchJson<PaperCatalogItem[]>('./motu-assets/papers.json', []),
     fetchJson<{ groups?: SymbolGroup[] }>('./motu-assets/symbols.json', { groups: [] }),
-    fetchJson<{ shapes?: ShapeCatalogItem[] }>('./motu-assets/shapes.json', { shapes: [] }),
+    fetchJson<{ shapes?: Array<Record<string, unknown>> }>('./motu-assets/shapes.json', { shapes: [] }),
     fetchJson<SampleDocCatalogItem[]>('./motu-assets/samples.json', [])
   ]);
+
+  const normalizedShapes: ShapeCatalogItem[] = (shapeRes.shapes ?? []).map((raw) => {
+    const defSize = raw.defaultSize;
+    const defaultObj = Array.isArray(defSize)
+      ? { w: Number(defSize[0]) || 120, h: Number(defSize[1]) || 80 }
+      : (defSize as { w: number; h: number } | undefined);
+    return {
+      id: String(raw.id ?? ''),
+      name: String(raw.name ?? ''),
+      category: String(raw.category ?? 'basic'),
+      viewBox: safeSvgViewBox(raw.viewBox),
+      defaultSize: defaultObj,
+      paths: Array.isArray(raw.paths) ? (raw.paths as ShapeCatalogItem['paths']) : []
+    };
+  });
+
   return {
     themes,
     templates,
     noteTemplates,
     papers,
     symbols: symRes.groups ?? [],
-    shapes: shapeRes.shapes ?? [],
+    shapes: normalizedShapes,
     samples
   };
 }
