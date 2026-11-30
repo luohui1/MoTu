@@ -2,24 +2,25 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as pdfjsLib from 'pdfjs-dist';
 import {
   ArrowLeft,
-  ChevronLeft,
-  ChevronRight,
+  CaretLeft,
+  CaretRight,
   Crop,
-  FilePlus2,
-  GitBranch,
+  FilePlus,
+  Graph,
   Highlighter,
-  ImagePlus,
+  Image as ImageIcon,
+  MagicWand,
+  MagnifyingGlassMinus,
+  MagnifyingGlassPlus,
   Moon,
   Plus,
-  Sparkles,
   Sun,
-  Upload,
-  ZoomIn,
-  ZoomOut
-} from 'lucide-react';
+  UploadSimple
+} from '@phosphor-icons/react';
 import {
   AiVisionPrefs,
   Appearance,
+  BrushSettings,
   MindNode,
   NoteItem,
   SEMANTIC_COLORS,
@@ -43,6 +44,8 @@ interface StudySetWorkspaceProps {
   shapesCatalog: ShapeCatalogItem[];
   symbolGroups: SymbolGroup[];
   appearance: Appearance;
+  brush?: BrushSettings;
+  onChangeBrush?: (next: BrushSettings) => void;
   aiVision?: AiVisionPrefs;
   onUpdateNote: (patch: Partial<NoteItem>) => void;
   onBack: () => void;
@@ -66,6 +69,8 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
   themes,
   shapesCatalog,
   appearance,
+  brush,
+  onChangeBrush,
   aiVision,
   onUpdateNote,
   onBack,
@@ -375,15 +380,12 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
 
   return (
     <div className="study-workspace">
-      {/* 顶部栏 */}
+      {/* 顶部简洁导航栏 */}
       <div className="doc-topbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-          <button type="button" className="icon-round-btn" onClick={onBack} title="返回书房">
+          <button type="button" className="icon-round-btn" onClick={onBack} title="返回书案">
             <ArrowLeft size={18} />
           </button>
-          <span className="kind-chip study" style={{ padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 700 }}>
-            PDF 学习集
-          </span>
           <input
             type="text"
             value={note.title}
@@ -395,11 +397,24 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
               color: 'var(--text-primary)',
               fontSize: 14.5,
               fontWeight: 700,
-              minWidth: 160,
-              maxWidth: 300
+              minWidth: 120,
+              width: 220,
+              maxWidth: 260,
+              textOverflow: 'ellipsis',
+              overflow: 'hidden',
+              whiteSpace: 'nowrap'
             }}
           />
-          <span style={{ fontSize: 12, color: 'var(--text-tertiary)', whiteSpace: 'nowrap' }}>
+          <span
+            style={{
+              fontSize: 12,
+              color: 'var(--text-tertiary)',
+              whiteSpace: 'nowrap',
+              maxWidth: 220,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis'
+            }}
+          >
             {study.pdfName}
           </span>
         </div>
@@ -411,7 +426,7 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
             style={{ height: 32, fontSize: 12, padding: '0 10px' }}
             onClick={() => pdfInputRef.current?.click()}
           >
-            <Upload size={14} />
+            <UploadSimple size={14} />
             <span>导入本地 PDF</span>
           </button>
           <input
@@ -444,9 +459,9 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
                 disabled={activePage <= 1}
                 onClick={() => setActivePage((p) => Math.max(1, p - 1))}
               >
-                <ChevronLeft size={15} />
+                <CaretLeft size={15} />
               </button>
-              <span style={{ fontSize: 12, fontWeight: 600, minWidth: 56, textAlign: 'center' }}>
+              <span style={{ fontSize: 12, fontWeight: 600, minWidth: 56, textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
                 {activePage} / {totalPages}
               </span>
               <button
@@ -456,7 +471,7 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
                 disabled={activePage >= totalPages}
                 onClick={() => setActivePage((p) => Math.min(totalPages, p + 1))}
               >
-                <ChevronRight size={15} />
+                <CaretRight size={15} />
               </button>
               <button
                 type="button"
@@ -465,9 +480,11 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
                 onClick={() => setScale((s) => Math.max(0.7, Number((s - 0.15).toFixed(2))))}
                 title="缩小"
               >
-                <ZoomOut size={14} />
+                <MagnifyingGlassMinus size={14} />
               </button>
-              <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>{Math.round(scale * 100)}%</span>
+              <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)', fontVariantNumeric: 'tabular-nums' }}>
+                {Math.round(scale * 100)}%
+              </span>
               <button
                 type="button"
                 className="icon-round-btn"
@@ -475,7 +492,7 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
                 onClick={() => setScale((s) => Math.min(2.2, Number((s + 0.15).toFixed(2))))}
                 title="放大"
               >
-                <ZoomIn size={14} />
+                <MagnifyingGlassPlus size={14} />
               </button>
             </div>
 
@@ -626,7 +643,7 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
                     })
                   }
                 >
-                  <GitBranch size={12} />
+                  <Graph size={12} />
                   <span>写入当前卡</span>
                 </button>
               </div>
@@ -644,7 +661,7 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
                       onClick={() => void handleCropOcr()}
                       disabled={ocrBusy}
                     >
-                      <Sparkles size={12} />
+                      <MagicWand size={12} />
                       <span>{ocrBusy ? '识别公式中...' : '识别选区公式'}</span>
                     </button>
                     <button
@@ -654,7 +671,7 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
                       onClick={handleCropImageToMap}
                       disabled={ocrBusy}
                     >
-                      <ImagePlus size={12} />
+                      <ImageIcon size={12} />
                       <span>截图入导图</span>
                     </button>
                   </>
@@ -677,7 +694,7 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
                           setOcrBanner(null);
                         }}
                       >
-                        <FilePlus2 size={12} />
+                        <FilePlus size={12} />
                         <span>生成公式导图卡</span>
                       </button>
                     )}
@@ -698,6 +715,9 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
             themes={themes}
             shapesCatalog={shapesCatalog}
             dark={appearance === 'dark'}
+            brush={brush}
+            onChangeBrush={onChangeBrush}
+            aiVision={aiVision}
             embedded
             externalSyncTick={externalSyncTick}
             selectedIdOverride={selectedMapNodeId}

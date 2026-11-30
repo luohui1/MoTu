@@ -1,8 +1,8 @@
 {
   "name": "motu-web",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "private": true,
-  "description": "墨图 (MoTu) · 3.0 全能笔记工作台（块级笔记 + KaTeX/AI手写公式识别 + PDF分屏学习集 + 思维导图 + 压感手写）",
+  "description": "墨图 (MoTu) 4.0 · iPad 沉浸纸砚工作台（导图/手写合一画布 + PencilKit 压感笔盒 + 块笔记/公式识别 + PDF 学习集）",
   "type": "module",
   "scripts": {
     "sync-assets": "node ./scripts/sync-assets.mjs",
@@ -11,10 +11,13 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@phosphor-icons/react": "^2.1.10",
     "katex": "^0.19.1",
     "lucide-react": "^0.475.0",
+    "motion": "^14.14.0",
     "onnxruntime-web": "^1.31.1",
     "pdfjs-dist": "^6.5.438",
+    "perfect-freehand": "^1.2.3",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

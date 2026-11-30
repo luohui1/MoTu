@@ -1,7 +1,18 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Check, Eraser, RotateCcw, Sigma, Sparkles, Upload, X } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
+import {
+  ArrowCounterClockwise,
+  Check,
+  Eraser,
+  Function as FunctionIcon,
+  PenNib,
+  Scan,
+  UploadSimple,
+  X
+} from '@phosphor-icons/react';
 import { AiVisionPrefs, InkStroke, SymbolGroup } from '../types';
 import { MathView } from './MathView';
+import { drawInkStroke } from '../ink/strokeRenderer';
 import {
   HANDWRITE_FORMULA_PRESETS,
   isMfrModelCached,
@@ -67,8 +78,7 @@ export const FormulaStudioModal: React.FC<FormulaStudioModalProps> = ({
     }
   }, [open, initialLatex, initialTab, symbolGroups, activeGroupId]);
 
-  useEffect(() => {
-    if (!open || tab !== 'handwrite') return;
+  const redrawPad = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -95,22 +105,17 @@ export const FormulaStudioModal: React.FC<FormulaStudioModalProps> = ({
       ctx.stroke();
     }
 
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
     const all = drawingRef.current ? [...strokes, drawingRef.current] : strokes;
     for (const s of all) {
-      if (s.points.length === 0) continue;
-      ctx.strokeStyle = s.color;
-      ctx.lineWidth = s.width;
-      ctx.beginPath();
-      ctx.moveTo(s.points[0].x, s.points[0].y);
-      for (let i = 1; i < s.points.length; i += 1) {
-        ctx.lineTo(s.points[i].x, s.points[i].y);
-      }
-      ctx.stroke();
+      drawInkStroke(ctx, s);
     }
     ctx.restore();
-  }, [open, tab, strokes]);
+  }, [strokes]);
+
+  useEffect(() => {
+    if (!open || tab !== 'handwrite') return;
+    redrawPad();
+  }, [open, tab, redrawPad]);
 
   if (!open) return null;
 
@@ -149,35 +154,20 @@ export const FormulaStudioModal: React.FC<FormulaStudioModalProps> = ({
     drawingRef.current = {
       id: `fw_${Date.now()}`,
       tool: 'fountain',
-      color: '#17191E',
-      width: 4,
+      color: '#1C1B19',
+      width: 3.8,
+      thinning: 0.62,
+      streamline: 0.5,
+      opacity: 1,
       points: [pt]
     };
-    setStrokes((prev) => [...prev]);
+    redrawPad();
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!drawingRef.current) return;
     drawingRef.current.points.push(toCanvasCoords(e));
-    // 增量重绘最新一笔避免延迟
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext('2d');
-    if (canvas && ctx) {
-      const dpr = Math.max(1, window.devicePixelRatio || 1);
-      const pts = drawingRef.current.points;
-      if (pts.length >= 2) {
-        ctx.save();
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.strokeStyle = '#17191E';
-        ctx.lineWidth = 4;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(pts[pts.length - 2].x, pts[pts.length - 2].y);
-        ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
+    redrawPad();
   };
 
   const handlePointerUp = () => {
@@ -243,12 +233,24 @@ export const FormulaStudioModal: React.FC<FormulaStudioModalProps> = ({
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="formula-modal-card" onClick={(e) => e.stopPropagation()}>
+    <motion.div
+      className="modal-backdrop"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.16 }}
+      onClick={onClose}
+    >
+      <motion.div
+        className="formula-modal-card"
+        initial={{ opacity: 0, scale: 0.96, y: 12 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div className="brand-logo" style={{ width: 32, height: 32, borderRadius: 9 }}>
-              <Sigma size={17} color="#fff" />
+            <div className="desk-brand-mark" style={{ width: 32, height: 32, borderRadius: 10 }}>
+              <FunctionIcon size={17} weight="bold" />
             </div>
             <div>
               <div style={{ fontSize: 15, fontWeight: 700 }}>公式工坊与 AI 手写公式识别</div>
@@ -270,7 +272,7 @@ export const FormulaStudioModal: React.FC<FormulaStudioModalProps> = ({
               className={`pill-tab ${tab === 'handwrite' ? 'active' : ''}`}
               onClick={() => setTab('handwrite')}
             >
-              <Sparkles size={13} style={{ marginRight: 4, verticalAlign: '-2px' }} />
+              <PenNib size={13} weight="duotone" style={{ marginRight: 4, verticalAlign: '-2px' }} />
               手写 / 截图识别
             </button>
             <button type="button" className="icon-round-btn" onClick={onClose} aria-label="关闭">
@@ -343,7 +345,7 @@ export const FormulaStudioModal: React.FC<FormulaStudioModalProps> = ({
                     onClick={() => setStrokes((prev) => prev.slice(0, -1))}
                     disabled={strokes.length === 0 || busy}
                   >
-                    <RotateCcw size={12} style={{ marginRight: 4 }} />
+                    <ArrowCounterClockwise size={12} style={{ marginRight: 4 }} />
                     撤销一笔
                   </button>
                   <button
@@ -363,7 +365,7 @@ export const FormulaStudioModal: React.FC<FormulaStudioModalProps> = ({
                     onClick={() => imgInputRef.current?.click()}
                     disabled={busy}
                   >
-                    <Upload size={12} style={{ marginRight: 4 }} />
+                    <UploadSimple size={12} style={{ marginRight: 4 }} />
                     上传公式图
                   </button>
                   <input
@@ -383,7 +385,7 @@ export const FormulaStudioModal: React.FC<FormulaStudioModalProps> = ({
               <div className="ocr-pad-wrap">
                 <canvas
                   ref={canvasRef}
-                  style={{ width: '100%', height: 215, display: 'block', cursor: 'crosshair' }}
+                  style={{ width: '100%', height: 215, display: 'block', touchAction: 'none', cursor: 'crosshair' }}
                   onPointerDown={handlePointerDown}
                   onPointerMove={handlePointerMove}
                   onPointerUp={handlePointerUp}
@@ -431,7 +433,7 @@ export const FormulaStudioModal: React.FC<FormulaStudioModalProps> = ({
                   onClick={() => void handleRecognizeStrokes()}
                   disabled={busy || strokes.length === 0}
                 >
-                  <Sparkles size={14} />
+                  <Scan size={14} />
                   <span>{busy ? '正在推理识别...' : 'AI 识别手写公式'}</span>
                 </button>
               </div>
@@ -492,7 +494,7 @@ export const FormulaStudioModal: React.FC<FormulaStudioModalProps> = ({
             </button>
           </div>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };

@@ -9,7 +9,18 @@ export type NoteKind = 'doc' | 'map' | 'ink' | 'study';
 export type CardShape = 'rounded' | 'rect' | 'pill' | 'underline' | 'none';
 export type CardFill = 'soft' | 'solid' | 'none';
 export type MapLayout = 'logic-right' | 'mind-bi' | 'org-down' | 'free';
-export type StrokeTool = 'fountain' | 'ballpoint' | 'highlighter' | 'pencil' | 'laser' | 'mask';
+export type StrokeTool = 'fountain' | 'brush' | 'ballpoint' | 'pencil' | 'highlighter' | 'laser' | 'mask';
+export type ActiveCanvasTool = 'hand' | StrokeTool | 'eraser' | 'lasso';
+
+export interface BrushSettings {
+  tool: ActiveCanvasTool;
+  lastPen: StrokeTool;
+  color: string;
+  size: number;
+  thinning: number;
+  streamline: number;
+  opacity: number;
+}
 
 export interface SemanticColorSpec {
   key: SemanticColor;
@@ -117,6 +128,9 @@ export interface InkStroke {
   color: string;
   width: number;
   points: StrokePoint[];
+  thinning?: number;
+  streamline?: number;
+  opacity?: number;
 }
 
 export interface ShapePathItem {

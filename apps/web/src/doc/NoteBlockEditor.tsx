@@ -4,28 +4,29 @@ import {
   ArrowLeft,
   ArrowUp,
   CheckSquare,
-  Code2,
-  Download,
+  Code,
+  DownloadSimple,
   Eraser,
   FileText,
-  Heading1,
+  Function as FunctionIcon,
   Image as ImageIcon,
-  Info,
-  Link2,
-  List,
+  Lightbulb,
+  LinkSimple,
+  ListBullets,
+  MagicWand,
   Minus,
   Moon,
-  PenTool,
+  PenNib,
   Plus,
-  Quote,
+  Quotes,
   Shapes,
-  Sigma,
-  Sparkles,
+  SidebarSimple,
   Sun,
-  Table2,
-  Trash2,
-  Upload
-} from 'lucide-react';
+  Table,
+  TextHOne,
+  Trash,
+  UploadSimple
+} from '@phosphor-icons/react';
 import {
   AiVisionPrefs,
   Appearance,
@@ -35,12 +36,14 @@ import {
   InkStroke,
   NoteItem,
   PaperCatalogItem,
-  ShapeCatalogItem
+  ShapeCatalogItem,
+  StrokeTool
 } from '../types';
 import { uid } from '../store/storage';
 import { docBlocksToMarkdown, markdownToDocBlocks } from '../store/seed';
 import { MathView, RichInlineText } from '../formula/MathView';
 import { HANDWRITE_FORMULA_PRESETS, recognizeStrokesFormula } from '../formula/formulaOcr';
+import { drawInkStroke } from '../ink/strokeRenderer';
 
 interface NoteBlockEditorProps {
   note: NoteItem;
@@ -67,15 +70,15 @@ interface SlashCommandItem {
 
 const SLASH_COMMANDS: SlashCommandItem[] = [
   { type: 'paragraph', label: '正文段落', desc: '支持 $公式$ 与 [[双链]]', keywords: 'text p paragraph 正文', icon: <FileText size={15} /> },
-  { type: 'heading', label: '大标题 H1', desc: '文档章节主标题', keywords: 'h1 heading 标题', icon: <Heading1 size={15} /> },
-  { type: 'math', label: 'KaTeX 独立公式块', desc: '居中渲染或手写识别生成', keywords: 'math latex formula 公式', icon: <Sigma size={15} /> },
-  { type: 'ink', label: '手写演算 / 识图块', desc: '原生压感墨迹并转 LaTeX', keywords: 'ink handwrite draw 手写', icon: <PenTool size={15} /> },
+  { type: 'heading', label: '大标题 H1', desc: '文档章节主标题', keywords: 'h1 heading 标题', icon: <TextHOne size={15} /> },
+  { type: 'math', label: 'KaTeX 独立公式块', desc: '居中渲染或手写识别生成', keywords: 'math latex formula 公式', icon: <FunctionIcon size={15} /> },
+  { type: 'ink', label: '手写演算 / 识图块', desc: '原生压感墨迹并转 LaTeX', keywords: 'ink handwrite draw 手写', icon: <PenNib size={15} /> },
   { type: 'todo', label: '待办清单 To-do', desc: '带复选框的任务列表', keywords: 'todo check task 待办', icon: <CheckSquare size={15} /> },
-  { type: 'list', label: '项目列表 Bullet', desc: '无序/有序条目列举', keywords: 'list ul ol 列表', icon: <List size={15} /> },
-  { type: 'table', label: '可编辑表格', desc: '支持行内 $LaTeX$ 矩阵对比', keywords: 'table grid 表格', icon: <Table2 size={15} /> },
-  { type: 'callout', label: '高亮提示框 Callout', desc: '定义、定理或警示高亮卡片', keywords: 'callout tip warn 提示', icon: <Info size={15} /> },
-  { type: 'quote', label: '引文 Quote', desc: '文献原句或名言摘录', keywords: 'quote 引用', icon: <Quote size={15} /> },
-  { type: 'code', label: '代码块 Code', desc: '等宽代码编辑片段', keywords: 'code snippet 代码', icon: <Code2 size={15} /> },
+  { type: 'list', label: '项目列表 Bullet', desc: '无序/有序条目列举', keywords: 'list ul ol 列表', icon: <ListBullets size={15} /> },
+  { type: 'table', label: '可编辑表格', desc: '支持行内 $LaTeX$ 矩阵对比', keywords: 'table grid 表格', icon: <Table size={15} /> },
+  { type: 'callout', label: '高亮提示框 Callout', desc: '定义、定理或警示高亮卡片', keywords: 'callout tip warn 提示', icon: <Lightbulb size={15} /> },
+  { type: 'quote', label: '引文 Quote', desc: '文献原句或名言摘录', keywords: 'quote 引用', icon: <Quotes size={15} /> },
+  { type: 'code', label: '代码块 Code', desc: '等宽代码编辑片段', keywords: 'code snippet 代码', icon: <Code size={15} /> },
   { type: 'canvas', label: '标准矢量图形画板', desc: '插入 96 款学科矢量图形', keywords: 'canvas shape diagram 图形', icon: <Shapes size={15} /> },
   { type: 'image', label: '插图 Image', desc: '上传本地截图或图表', keywords: 'image photo 图片', icon: <ImageIcon size={15} /> },
   { type: 'divider', label: '分割线 Divider', desc: '分隔逻辑区块', keywords: 'divider hr 分割', icon: <Minus size={15} /> }
@@ -127,7 +130,14 @@ function createEmptyBlock(type: DocBlockType): DocBlock {
   }
 }
 
-/** 块级内嵌压感手写草稿画布 */
+const INLINE_INKS: Array<{ hex: string; name: string }> = [
+  { hex: '#1C1B19', name: '松烟黑' },
+  { hex: '#2351C6', name: '群青蓝' },
+  { hex: '#D63E49', name: '朱砂红' },
+  { hex: '#1D9A6C', name: '竹青绿' }
+];
+
+/** 块级内嵌压感手写草稿画布（接入 perfect-freehand 笔锋引擎） */
 const InlineInkPad: React.FC<{
   block: Extract<DocBlock, { type: 'ink' }>;
   appearance: Appearance;
@@ -139,8 +149,10 @@ const InlineInkPad: React.FC<{
   const drawingRef = useRef<InkStroke | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [nib, setNib] = useState<StrokeTool>('fountain');
+  const [inkHex, setInkHex] = useState(appearance === 'dark' ? '#EDF0F5' : '#1C1B19');
 
-  useEffect(() => {
+  const drawPad = React.useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -173,22 +185,20 @@ const InlineInkPad: React.FC<{
       ctx.stroke();
     }
 
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    for (const s of block.strokes) {
-      if (s.points.length === 0) continue;
-      ctx.strokeStyle =
-        appearance === 'dark' && (s.color === '#17191E' || s.color === '#111111') ? '#edf0f5' : s.color;
-      ctx.lineWidth = s.width;
-      ctx.beginPath();
-      ctx.moveTo(s.points[0].x, s.points[0].y);
-      for (let i = 1; i < s.points.length; i += 1) {
-        ctx.lineTo(s.points[i].x, s.points[i].y);
-      }
-      ctx.stroke();
+    const strokesToDraw = drawingRef.current ? [...block.strokes, drawingRef.current] : block.strokes;
+    for (const s of strokesToDraw) {
+      const displayColor =
+        appearance === 'dark' && (s.color === '#17191E' || s.color === '#111111' || s.color === '#1C1B19')
+          ? '#edf0f5'
+          : s.color;
+      drawInkStroke(ctx, displayColor === s.color ? s : { ...s, color: displayColor });
     }
     ctx.restore();
   }, [block.strokes, block.height, appearance]);
+
+  useEffect(() => {
+    drawPad();
+  }, [drawPad]);
 
   const toPt = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -212,7 +222,43 @@ const InlineInkPad: React.FC<{
   return (
     <div className="doc-ink-card">
       <div className="doc-ink-head">
-        <span>{block.hint ?? '内嵌手写草稿板'}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span>{block.hint ?? '内嵌压感手写板'}</span>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+            {(
+              [
+                ['fountain', '钢笔'],
+                ['brush', '毛笔'],
+                ['highlighter', '荧光']
+              ] as Array<[StrokeTool, string]>
+            ).map(([t, label]) => (
+              <button
+                key={t}
+                type="button"
+                className={`pill-tab ${nib === t ? 'active' : ''}`}
+                style={{ fontSize: 11, padding: '2px 7px' }}
+                onClick={() => setNib(t)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            {INLINE_INKS.map((ink) => {
+              const actual = appearance === 'dark' && ink.hex === '#1C1B19' ? '#EDF0F5' : ink.hex;
+              return (
+                <button
+                  key={ink.hex}
+                  type="button"
+                  className={`inkwell-dot small ${inkHex === actual ? 'active' : ''}`}
+                  style={{ width: 14, height: 14, background: actual }}
+                  title={ink.name}
+                  onClick={() => setInkHex(actual)}
+                />
+              );
+            })}
+          </div>
+        </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <button
             type="button"
@@ -253,7 +299,7 @@ const InlineInkPad: React.FC<{
             onClick={() => void handleOcr()}
             disabled={busy || block.strokes.length === 0}
           >
-            <Sparkles size={12} />
+            <MagicWand size={12} />
             <span>{busy ? '识别中...' : '识别手写转公式'}</span>
           </button>
         </div>
@@ -267,31 +313,20 @@ const InlineInkPad: React.FC<{
           e.currentTarget.setPointerCapture(e.pointerId);
           drawingRef.current = {
             id: uid('st'),
-            tool: 'fountain',
-            color: appearance === 'dark' ? '#edf0f5' : '#17191E',
-            width: 3.4,
+            tool: nib,
+            color: inkHex,
+            width: nib === 'highlighter' ? 14 : nib === 'brush' ? 5.2 : 3.4,
+            thinning: nib === 'brush' ? 0.78 : nib === 'fountain' ? 0.62 : 0.1,
+            streamline: 0.52,
+            opacity: nib === 'highlighter' ? 0.38 : 1,
             points: [toPt(e)]
           };
+          drawPad();
         }}
         onPointerMove={(e) => {
           if (!drawingRef.current) return;
           drawingRef.current.points.push(toPt(e));
-          const canvas = canvasRef.current;
-          const ctx = canvas?.getContext('2d');
-          const pts = drawingRef.current.points;
-          if (canvas && ctx && pts.length >= 2) {
-            const dpr = Math.max(1, window.devicePixelRatio || 1);
-            ctx.save();
-            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            ctx.strokeStyle = drawingRef.current.color;
-            ctx.lineWidth = drawingRef.current.width;
-            ctx.lineCap = 'round';
-            ctx.beginPath();
-            ctx.moveTo(pts[pts.length - 2].x, pts[pts.length - 2].y);
-            ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
-            ctx.stroke();
-            ctx.restore();
-          }
+          drawPad();
         }}
         onPointerUp={() => {
           if (!drawingRef.current) return;
@@ -301,6 +336,7 @@ const InlineInkPad: React.FC<{
         }}
         onPointerCancel={() => {
           drawingRef.current = null;
+          drawPad();
         }}
       />
 
@@ -359,6 +395,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   const [slashTarget, setSlashTarget] = useState<{ blockId: string; query: string } | null>(null);
   const [slashIdx, setSlashIdx] = useState(0);
   const [shapePickerBlockId, setShapePickerBlockId] = useState<string | null>(null);
+  const [tocOpen, setTocOpen] = useState(false);
   const mdInputRef = useRef<HTMLInputElement>(null);
 
   const activePaper = useMemo(
@@ -547,13 +584,18 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
     <div className="doc-workspace doc-editor-root">
       {/* 顶部简洁单排栏 */}
       <div className="doc-topbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-          <button type="button" className="icon-round-btn" onClick={onBack} title="返回书房">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+          <button type="button" className="icon-round-btn" onClick={onBack} title="返回书案">
             <ArrowLeft size={18} />
           </button>
-          <span className="kind-chip doc" style={{ padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 700 }}>
-            混合块笔记
-          </span>
+          <button
+            type="button"
+            className={`icon-round-btn ${tocOpen ? 'active' : ''}`}
+            onClick={() => setTocOpen((v) => !v)}
+            title="切换章节目录"
+          >
+            <SidebarSimple size={17} />
+          </button>
           <span
             style={{
               fontSize: 14,
@@ -562,7 +604,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',
-              maxWidth: 260
+              maxWidth: 280
             }}
           >
             {note.title || '无标题笔记'}
@@ -586,7 +628,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
               })
             }
           >
-            <Sparkles size={14} />
+            <FunctionIcon size={14} />
             <span>公式 / 手写识别</span>
           </button>
           <button
@@ -595,7 +637,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
             style={{ height: 32, fontSize: 12.5, padding: '0 11px' }}
             onClick={() => insertBlockAfter(focusedBlockId, createEmptyBlock('ink'))}
           >
-            <PenTool size={14} />
+            <PenNib size={14} />
             <span>+ 手写板</span>
           </button>
           <button
@@ -604,7 +646,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
             style={{ height: 32, fontSize: 12.5, padding: '0 11px' }}
             onClick={() => mdInputRef.current?.click()}
           >
-            <Upload size={14} />
+            <UploadSimple size={14} />
             <span>导入 .md</span>
           </button>
           <input
@@ -624,7 +666,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
             style={{ height: 32, fontSize: 12.5, padding: '0 11px' }}
             onClick={() => onExportMarkdown(`${note.title || 'note'}.md`, docBlocksToMarkdown(note.title || '无标题笔记', blocks))}
           >
-            <Download size={14} />
+            <DownloadSimple size={14} />
             <span>导出 .md</span>
           </button>
           <button type="button" className="icon-round-btn" onClick={onToggleAppearance} title="切换素宣 / 松烟主题">
@@ -634,46 +676,28 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
       </div>
 
       <div className="doc-body-wrap">
-        {/* 左侧文档目录与快捷块面板 */}
-        <aside className="doc-outline-rail">
-          <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-tertiary)', padding: '2px 6px' }}>
-            文档大纲 ({headings.length})
-          </div>
-          {headings.length === 0 ? (
-            <div style={{ fontSize: 12, color: 'var(--text-tertiary)', padding: '6px' }}>输入 `# ` 创建章节标题</div>
-          ) : (
-            headings.map((h) => (
-              <button
-                key={h.id}
-                type="button"
-                className={`doc-outline-item ${h.level === 2 ? 'lvl2' : h.level === 3 ? 'lvl3' : ''}`}
-                onClick={() => document.getElementById(`docblk_${h.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
-              >
-                {h.text || '空白标题'}
-              </button>
-            ))
-          )}
-
-          <div style={{ height: 1, background: 'var(--line-subtle)', margin: '10px 0' }} />
-          <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-tertiary)', padding: '2px 6px' }}>
-            快速插入多模态块
-          </div>
-          {(['math', 'ink', 'table', 'todo', 'callout', 'canvas', 'code'] as DocBlockType[]).map((t) => {
-            const cmd = SLASH_COMMANDS.find((c) => c.type === t)!;
-            return (
-              <button
-                key={t}
-                type="button"
-                className="doc-outline-item"
-                style={{ display: 'flex', alignItems: 'center', gap: 8 }}
-                onClick={() => insertBlockAfter(focusedBlockId, createEmptyBlock(t))}
-              >
-                {cmd.icon}
-                <span>{cmd.label}</span>
-              </button>
-            );
-          })}
-        </aside>
+        {/* 可折叠左侧文档大纲抽屉 */}
+        {tocOpen && (
+          <aside className="doc-outline-rail">
+            <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-tertiary)', padding: '2px 6px' }}>
+              章节大纲 ({headings.length})
+            </div>
+            {headings.length === 0 ? (
+              <div style={{ fontSize: 12, color: 'var(--text-tertiary)', padding: '6px' }}>输入 `# ` 创建章节标题，或输入 `/` 插入内容块</div>
+            ) : (
+              headings.map((h) => (
+                <button
+                  key={h.id}
+                  type="button"
+                  className={`doc-outline-item ${h.level === 2 ? 'lvl2' : h.level === 3 ? 'lvl3' : ''}`}
+                  onClick={() => document.getElementById(`docblk_${h.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                >
+                  {h.text || '空白标题'}
+                </button>
+              ))
+            )}
+          </aside>
+        )}
 
         {/* 中央类纸排版编辑区 */}
         <div
@@ -1189,7 +1213,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
                                 })
                               }
                             >
-                              <Sparkles size={11} style={{ marginRight: 3, verticalAlign: '-1px' }} />
+                              <MagicWand size={11} style={{ marginRight: 3, verticalAlign: '-1px' }} />
                               手写识别覆盖
                             </button>
                           </div>
@@ -1351,7 +1375,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
                           />
                         ) : (
                           <label className="btn-secondary" style={{ cursor: 'pointer' }}>
-                            <Upload size={14} />
+                            <UploadSimple size={14} />
                             <span>选择本地图片插入文档</span>
                             <input
                               type="file"
@@ -1388,7 +1412,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
                     style={{ opacity: 0.45, marginTop: 4 }}
                     onClick={() => deleteBlock(block.id)}
                   >
-                    <Trash2 size={13} />
+                    <Trash size={13} />
                   </button>
                 </div>
               );
@@ -1397,7 +1421,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
             {/* 反向链接与知识网络汇总 */}
             <div className="doc-backlinks-box">
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700, color: 'var(--text-secondary)' }}>
-                <Link2 size={14} />
+                <LinkSimple size={14} />
                 <span>引用此笔记的关联文档（反向链接 {backlinks.length}）</span>
               </div>
               {backlinks.length === 0 ? (

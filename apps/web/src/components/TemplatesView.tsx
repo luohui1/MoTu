@@ -80,28 +80,29 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
   };
 
   return (
-    <div className="home-scroll">
-      <div className="section-bar">
-        <div className="section-title">
-          模板与示例中心
-          <span className="section-sub">点击立即创建画布 · 同步自仓库共用素材库</span>
-        </div>
+    <div className="ipad-desk-scroll">
+      <div className="ipad-desk-inner">
+        <div className="section-bar">
+          <div className="section-title">
+            纸模与示例库
+            <span className="section-sub">点击纸张或模板立即创建，全部同步自本地素材库</span>
+          </div>
 
-        <div className="seg-capsule">
-          <button className={tab === 'doc' ? 'active' : ''} onClick={() => switchTab('doc')}>
-            笔记模板 ({noteTemplates.length})
-          </button>
-          <button className={tab === 'map' ? 'active' : ''} onClick={() => switchTab('map')}>
-            导图模板 ({templates.length})
-          </button>
-          <button className={tab === 'paper' ? 'active' : ''} onClick={() => switchTab('paper')}>
-            手写纸张 ({papers.length})
-          </button>
-          <button className={tab === 'sample' ? 'active' : ''} onClick={() => switchTab('sample')}>
-            经典长文 ({samples.length})
-          </button>
+          <div className="seg-capsule">
+            <button className={tab === 'doc' ? 'active' : ''} onClick={() => switchTab('doc')}>
+              笔记模板 ({noteTemplates.length})
+            </button>
+            <button className={tab === 'map' ? 'active' : ''} onClick={() => switchTab('map')}>
+              导图模板 ({templates.length})
+            </button>
+            <button className={tab === 'paper' ? 'active' : ''} onClick={() => switchTab('paper')}>
+              手写纸张 ({papers.length})
+            </button>
+            <button className={tab === 'sample' ? 'active' : ''} onClick={() => switchTab('sample')}>
+              经典长文 ({samples.length})
+            </button>
+          </div>
         </div>
-      </div>
 
       {tab === 'doc' && (
         <>
@@ -370,6 +371,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
           ))}
         </div>
       )}
+      </div>
     </div>
   );
 };

@@ -1,37 +1,33 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowBendUpRight,
+  ArrowLeft,
   ArrowRight,
-  ChevronLeft,
   Copy,
-  Download,
-  Eraser,
+  CornersOut,
+  DotsThree,
+  DownloadSimple,
   Eye,
-  FoldHorizontal,
-  GitBranch,
+  Function as FunctionIcon,
   GraduationCap,
-  Grid,
-  Highlighter,
+  Graph,
+  GridFour,
   Image as ImageIcon,
-  Layers,
-  LayoutGrid,
-  ListTree,
-  Maximize2,
-  MoreHorizontal,
+  MagicWand,
+  MagnifyingGlass,
   Palette,
-  PanelRight,
-  PenTool,
+  PencilSimple,
   Plus,
-  Redo2,
-  Search,
   Shapes,
-  Sigma,
-  Sparkles,
-  SquareDashed,
-  Trash2,
-  Undo2,
+  SlidersHorizontal,
+  Star,
+  Trash,
+  TreeStructure,
   X
-} from 'lucide-react';
+} from '@phosphor-icons/react';
 import {
+  AiVisionPrefs,
+  BrushSettings,
   InkShapeItem,
   InkStroke,
   MapDocument,
@@ -42,7 +38,7 @@ import {
   SEMANTIC_COLORS,
   SemanticColor,
   ShapeCatalogItem,
-  TEXT_INK_COLORS,
+  StrokeTool,
   ThemeCatalogItem
 } from '../types';
 import {
@@ -62,32 +58,44 @@ import {
 } from './layout';
 import { CardStyleModal, OutlineFloatPanel, ThemeSwatchModal } from './MindMapPanels';
 import { drawInkStroke, hitTestStroke } from '../ink/strokeRenderer';
+import { PenCaseDock } from '../ink/PenCaseDock';
 import { downloadText, uid } from '../store/storage';
 import { MathView, RichInlineText } from '../formula/MathView';
+import { recognizeStrokesFormula } from '../formula/formulaOcr';
 
 interface MindMapEditorProps {
   note: NoteItem;
   themes: ThemeCatalogItem[];
   shapesCatalog?: ShapeCatalogItem[];
   dark: boolean;
+  brush?: BrushSettings;
+  onChangeBrush?: (next: BrushSettings) => void;
+  aiVision?: AiVisionPrefs;
+  initialPenPopoverOpen?: boolean;
   embedded?: boolean;
   externalSyncTick?: number;
   selectedIdOverride?: string | null;
   onSelectNodeId?: (id: string | null) => void;
   onJumpToPdfPage?: (page: number) => void;
-  onOpenFormulaStudio?: (opts: { initialLatex: string; initialTab?: 'symbols' | 'handwrite'; onApply: (latex: string) => void }) => void;
+  onOpenFormulaStudio?: (opts: {
+    initialLatex: string;
+    initialTab?: 'symbols' | 'handwrite';
+    onApply: (latex: string) => void;
+  }) => void;
   onStartReview?: () => void;
   onBack: () => void;
   onUpdateNote: (patch: Partial<NoteItem>) => void;
 }
-
-type EditorMode = 'select' | 'annotate';
 
 export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   note,
   themes,
   shapesCatalog = [],
   dark,
+  brush,
+  onChangeBrush,
+  aiVision,
+  initialPenPopoverOpen = false,
   embedded = false,
   externalSyncTick,
   selectedIdOverride,
@@ -110,7 +118,18 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const [doc, setDoc] = useState<MapDocument>(initialDoc);
   const [undoStack, setUndoStack] = useState<MapDocument[]>([]);
   const [redoStack, setRedoStack] = useState<MapDocument[]>([]);
-  const [mode, setMode] = useState<EditorMode>('select');
+  const [localBrush, setLocalBrush] = useState<BrushSettings>(() => ({
+    tool: 'hand',
+    lastPen: 'fountain',
+    color: dark ? '#F1F2F4' : '#1C1B19',
+    size: 3.5,
+    thinning: 0.62,
+    streamline: 0.52,
+    opacity: 1
+  }));
+  const activeBrush = brush ?? localBrush;
+  const setBrush = onChangeBrush ?? setLocalBrush;
+
   const [selectedId, setSelectedId] = useState<string | null>(
     embedded ? null : initialDoc.nodes[0]?.id ?? null
   );
@@ -120,7 +139,9 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const [editingText, setEditingText] = useState('');
   const [linkFromId, setLinkFromId] = useState<string | null>(null);
 
-  const [pan, setPan] = useState<{ x: number; y: number }>(initialDoc.view ? { x: initialDoc.view.panX, y: initialDoc.view.panY } : { x: 40, y: 20 });
+  const [pan, setPan] = useState<{ x: number; y: number }>(
+    initialDoc.view ? { x: initialDoc.view.panX, y: initialDoc.view.panY } : { x: 40, y: 24 }
+  );
   const [zoom, setZoom] = useState<number>(initialDoc.view?.zoom ?? 1);
   const [gridSnap, setGridSnap] = useState(true);
   const [showStrokes, setShowStrokes] = useState(true);
@@ -137,10 +158,11 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const [exportOpen, setExportOpen] = useState(false);
   const [titleDraft, setTitleDraft] = useState(note.title);
 
-  // 批注笔设置
-  const [inkTool, setInkTool] = useState<'fountain' | 'highlighter' | 'eraser'>('fountain');
-  const [inkColor, setInkColor] = useState('#E04457');
-  const [inkWidth, setInkWidth] = useState(3.2);
+  // 同画布套索圈选 & 识别公式转导图卡
+  const [lassoIds, setLassoIds] = useState<string[]>([]);
+  const [lassoPoly, setLassoPoly] = useState<Array<{ x: number; y: number }>>([]);
+  const [ocrBusy, setOcrBusy] = useState(false);
+  const [ocrStatusMsg, setOcrStatusMsg] = useState('');
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const inkCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -151,9 +173,14 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const [dragState, setDragState] = useState<
     | null
     | { kind: 'pan'; startX: number; startY: number; origX: number; origY: number }
-    | { kind: 'node'; nodeId: string; startX: number; startY: number; origX: number; origY: number }
+    | { kind: 'node'; nodeId: string; startX: number; startY: number; origX: number; origY: number; moved: boolean }
     | { kind: 'frame'; frameId: string; startX: number; startY: number; origX: number; origY: number }
   >(null);
+
+  const isHand = activeBrush.tool === 'hand';
+  const isEraser = activeBrush.tool === 'eraser';
+  const isLasso = activeBrush.tool === 'lasso';
+  const isPenToolActive = !isHand && !isEraser && !isLasso;
 
   const themeVariant = useMemo(
     () => resolveThemeVariant(themes, note.themeId, dark ? 'dark' : 'light'),
@@ -164,7 +191,6 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     setTitleDraft(note.title);
   }, [note.id, note.title]);
 
-  // 协同分屏学习集外挂同步（PDF 摘录直推导图节点时即时刷新）
   useEffect(() => {
     if (externalSyncTick && note.mapDoc) {
       setDoc(note.mapDoc);
@@ -231,7 +257,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
 
   const selectedNode = doc.nodes.find((n) => n.id === selectedId) ?? null;
 
-  // 新建子卡片（保持彻底空白，绝不填入默认字样，方便连续搭树）
+  // 新建空白子卡片（始终彻底空白，零默认字样）
   const addChildCard = (parentId: string) => {
     const parent = doc.nodes.find((n) => n.id === parentId);
     if (!parent) return;
@@ -258,13 +284,13 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
 
     const updatedNodes = doc.nodes.map((n) => (n.id === parentId && n.collapsed ? { ...n, collapsed: false } : n));
     commitDoc({ ...doc, nodes: [...updatedNodes, child] });
-    setSelectedId(child.id);
+    selectNode(child.id);
     setSelectedRelId(null);
     setSelectedFrameId(null);
     setEditingId(null);
   };
 
-  // 新建同级卡片（同样保持彻底空白）
+  // 新建空白同级卡片
   const addSiblingCard = (targetId: string) => {
     const target = doc.nodes.find((n) => n.id === targetId);
     if (!target) return;
@@ -283,25 +309,29 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       color: target.color
     };
     commitDoc({ ...doc, nodes: [...doc.nodes, sib] });
-    setSelectedId(sib.id);
+    selectNode(sib.id);
     setEditingId(null);
   };
 
-  const addFreeCard = () => {
-    const cx = (vpSize.w / 2 - pan.x) / zoom - 64;
-    const cy = (vpSize.h / 2 - pan.y) / zoom - 22;
+  const addFreeCard = (customX?: number, customY?: number, formula?: string) => {
+    const cx = customX ?? (vpSize.w / 2 - pan.x) / zoom - 64;
+    const cy = customY ?? (vpSize.h / 2 - pan.y) / zoom - 22;
     const free: MindNode = {
       id: uid('node'),
       parentId: null,
       title: '',
+      formula,
+      flashcard: Boolean(formula),
       x: Math.round(cx),
       y: Math.round(cy),
       color: SEMANTIC_COLORS[doc.nodes.length % SEMANTIC_COLORS.length].key
     };
     commitDoc({ ...doc, nodes: [...doc.nodes, free] });
-    setSelectedId(free.id);
-    setEditingId(free.id);
-    setEditingText('');
+    selectNode(free.id);
+    if (!formula) {
+      setEditingId(free.id);
+      setEditingText('');
+    }
   };
 
   const addFrame = () => {
@@ -316,7 +346,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       w = Math.max(260, b.w + 56);
       h = Math.max(150, b.h + 72);
     }
-    const f: MindFrame = { id: uid('frm'), title: '分组容器', x: Math.round(x), y: Math.round(y), w, h, color: 'sky' };
+    const f: MindFrame = { id: uid('frm'), title: '概念分组', x: Math.round(x), y: Math.round(y), w, h, color: 'sky' };
     commitDoc({ ...doc, frames: [...doc.frames, f] });
     setSelectedFrameId(f.id);
   };
@@ -364,9 +394,8 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     if (!selectedId) return;
     const target = doc.nodes.find((n) => n.id === selectedId);
     if (!target) return;
-    // 禁止删除唯一的根卡片，改为清空内容
     if (doc.nodes.length === 1) {
-      patchNode(target.id, { title: '', body: '', imageUrl: undefined });
+      patchNode(target.id, { title: '', body: '', formula: undefined, imageUrl: undefined });
       return;
     }
     const toRemove = new Set<string>([selectedId]);
@@ -383,7 +412,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     const remNodes = doc.nodes.filter((n) => !toRemove.has(n.id));
     const remRels = doc.relations.filter((r) => !toRemove.has(r.fromId) && !toRemove.has(r.toId));
     commitDoc({ ...doc, nodes: remNodes, relations: remRels });
-    setSelectedId(target.parentId && !toRemove.has(target.parentId) ? target.parentId : remNodes[0]?.id ?? null);
+    selectNode(target.parentId && !toRemove.has(target.parentId) ? target.parentId : remNodes[0]?.id ?? null);
   };
 
   const duplicateSelected = () => {
@@ -395,13 +424,11 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       y: selectedNode.y + 52
     };
     commitDoc({ ...doc, nodes: [...doc.nodes, clone] });
-    setSelectedId(clone.id);
+    selectNode(clone.id);
   };
 
   const fitAll = (focusIds?: string[]) => {
-    const targets = focusIds?.length
-      ? visibleNodes.filter((n) => focusIds.includes(n.id))
-      : visibleNodes;
+    const targets = focusIds?.length ? visibleNodes.filter((n) => focusIds.includes(n.id)) : visibleNodes;
     if (targets.length === 0) return;
     let minX = Infinity;
     let minY = Infinity;
@@ -412,22 +439,22 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       minX = Math.min(minX, b.x);
       minY = Math.min(minY, b.y);
       maxX = Math.max(maxX, b.x + b.w);
-      maxY = Math.max(maxY, b.y + b.h);
+      maxY = Math.max(maxY, b.h + b.y);
     });
     const bw = Math.max(120, maxX - minX);
     const bh = Math.max(80, maxY - minY);
     const leftPad = outlineOpen ? 304 : 60;
     const availW = Math.max(240, vpSize.w - leftPad - 60);
-    const availH = Math.max(200, vpSize.h - 120);
+    const availH = Math.max(200, vpSize.h - 140);
     const nextZoom = Math.min(1.4, Math.max(0.35, Math.min(availW / bw, availH / bh)));
     const nextPanX = leftPad + (availW - bw * nextZoom) / 2 - minX * nextZoom;
-    const nextPanY = 48 + (availH - bh * nextZoom) / 2 - minY * nextZoom;
+    const nextPanY = 64 + (availH - bh * nextZoom) / 2 - minY * nextZoom;
     setZoom(Number(nextZoom.toFixed(2)));
     setPan({ x: Math.round(nextPanX), y: Math.round(nextPanY) });
   };
 
   const focusNode = (id: string) => {
-    setSelectedId(id);
+    selectNode(id);
     const n = doc.nodes.find((x) => x.id === id);
     if (!n) return;
     const b = measureNodeBox(n);
@@ -449,7 +476,6 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     fitAll(branchIds);
   };
 
-  // 键盘快捷键（Tab 子级，Enter 同级，F2 编辑，Delete 删除，Ctrl+Z 撤销）
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -460,7 +486,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         else handleUndo();
         return;
       }
-      if (mode !== 'select' || !selectedId) return;
+      if (!selectedId) return;
       if (e.key === 'Tab') {
         e.preventDefault();
         addChildCard(selectedId);
@@ -474,7 +500,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
         deleteSelection();
-      } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      } else if (isHand && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         setEditingId(selectedId);
         setEditingText((selectedNode?.title ?? '') + e.key);
@@ -484,7 +510,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
-  // 批注笔迹 Canvas 重绘
+  // 实时渲染同画布 perfect-freehand 墨迹与套索圈选高亮
   const redrawOverlayStrokes = () => {
     const canvas = inkCanvasRef.current;
     if (!canvas) return;
@@ -504,10 +530,44 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     ctx.save();
     ctx.translate(pan.x, pan.y);
     ctx.scale(zoom, zoom);
-    doc.strokes.forEach((s) => drawInkStroke(ctx, s));
+
+    doc.strokes.forEach((s) => {
+      drawInkStroke(ctx, s, false);
+      if (lassoIds.includes(s.id)) {
+        const xs = s.points.map((p) => p.x);
+        const ys = s.points.map((p) => p.y);
+        const minX = Math.min(...xs) - 8;
+        const maxX = Math.max(...xs) + 8;
+        const minY = Math.min(...ys) - 8;
+        const maxY = Math.max(...ys) + 8;
+        ctx.save();
+        ctx.strokeStyle = dark ? '#689BFF' : '#2351C6';
+        ctx.setLineDash([5 / zoom, 4 / zoom]);
+        ctx.lineWidth = 1.5 / zoom;
+        ctx.strokeRect(minX, minY, maxX - minX, maxY - minY);
+        ctx.restore();
+      }
+    });
+
     if (activeStrokeRef.current) {
-      drawInkStroke(ctx, activeStrokeRef.current);
+      drawInkStroke(ctx, activeStrokeRef.current, true);
     }
+
+    if (lassoPoly.length > 1) {
+      ctx.save();
+      ctx.strokeStyle = dark ? '#689BFF' : '#2351C6';
+      ctx.fillStyle = dark ? 'rgba(104,155,255,0.12)' : 'rgba(35,81,198,0.08)';
+      ctx.setLineDash([6 / zoom, 4 / zoom]);
+      ctx.lineWidth = 1.6 / zoom;
+      ctx.beginPath();
+      ctx.moveTo(lassoPoly[0].x, lassoPoly[0].y);
+      lassoPoly.slice(1).forEach((pt) => ctx.lineTo(pt.x, pt.y));
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
     ctx.restore();
   };
 
@@ -518,51 +578,91 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const handleViewportPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     setCtxMoreOpen(false);
     setTopMoreOpen(false);
-    if (mode === 'annotate') {
+    setLayoutOpen(false);
+    setExportOpen(false);
+
+    // 中键或 Alt 永远支持拖动画布视野
+    if (e.button === 1 || e.altKey) {
+      setDragState({ kind: 'pan', startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y });
+      return;
+    }
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const wx = (e.clientX - rect.left - pan.x) / zoom;
+    const wy = (e.clientY - rect.top - pan.y) / zoom;
+    const wp = e.pressure && e.pressure > 0 ? e.pressure : 0.6;
+
+    // 橡皮擦
+    if (isEraser) {
       e.currentTarget.setPointerCapture(e.pointerId);
-      const rect = e.currentTarget.getBoundingClientRect();
-      const wx = (e.clientX - rect.left - pan.x) / zoom;
-      const wy = (e.clientY - rect.top - pan.y) / zoom;
-      const wp = e.pressure && e.pressure > 0 ? e.pressure : 0.6;
-      if (inkTool === 'eraser') {
-        const rem = doc.strokes.filter((s) => !hitTestStroke(s, wx, wy, 18 / zoom));
-        if (rem.length !== doc.strokes.length) {
-          commitDoc({ ...doc, strokes: rem });
-        }
-        return;
+      const rem = doc.strokes.filter((s) => !hitTestStroke(s, wx, wy, 18 / zoom));
+      if (rem.length !== doc.strokes.length) {
+        commitDoc({ ...doc, strokes: rem });
       }
+      return;
+    }
+
+    // 套索框选笔迹
+    if (isLasso) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setLassoIds([]);
+      setOcrStatusMsg('');
+      setLassoPoly([{ x: wx, y: wy }]);
+      return;
+    }
+
+    // 手写笔或触控笔在空白区自动落笔（无需任何模式切换！）
+    const shouldInk = isPenToolActive || (isHand && e.pointerType === 'pen');
+    if (shouldInk) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setLassoIds([]);
+      const toolToUse: StrokeTool = isPenToolActive ? (activeBrush.tool as StrokeTool) : activeBrush.lastPen;
       activeStrokeRef.current = {
         id: uid('mk'),
-        tool: inkTool,
-        color: inkColor,
-        width: inkTool === 'highlighter' ? Math.max(18, inkWidth * 4.5) : inkWidth,
+        tool: toolToUse,
+        color: activeBrush.color,
+        width: activeBrush.size,
+        thinning: activeBrush.thinning,
+        streamline: activeBrush.streamline,
+        opacity: activeBrush.opacity,
         points: [{ x: wx, y: wy, p: wp }]
       };
       redrawOverlayStrokes();
       return;
     }
 
-    setSelectedId(null);
+    selectNode(null);
     setSelectedRelId(null);
     setSelectedFrameId(null);
     setLinkFromId(null);
+    setLassoIds([]);
     setDragState({ kind: 'pan', startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y });
   };
 
   const handleViewportPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (mode === 'annotate') {
-      const rect = e.currentTarget.getBoundingClientRect();
-      const wx = (e.clientX - rect.left - pan.x) / zoom;
-      const wy = (e.clientY - rect.top - pan.y) / zoom;
-      if (inkTool === 'eraser' && e.buttons > 0) {
-        const rem = doc.strokes.filter((s) => !hitTestStroke(s, wx, wy, 18 / zoom));
-        if (rem.length !== doc.strokes.length) {
-          commitDoc({ ...doc, strokes: rem });
-        }
-        return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const wx = (e.clientX - rect.left - pan.x) / zoom;
+    const wy = (e.clientY - rect.top - pan.y) / zoom;
+
+    if (isEraser && e.buttons > 0) {
+      const rem = doc.strokes.filter((s) => !hitTestStroke(s, wx, wy, 18 / zoom));
+      if (rem.length !== doc.strokes.length) {
+        commitDoc({ ...doc, strokes: rem });
       }
-      if (!activeStrokeRef.current) return;
-      activeStrokeRef.current.points.push({ x: wx, y: wy, p: e.pressure && e.pressure > 0 ? e.pressure : 0.6 });
+      return;
+    }
+
+    if (isLasso && lassoPoly.length > 0 && e.buttons > 0) {
+      setLassoPoly((prev) => [...prev, { x: wx, y: wy }]);
+      return;
+    }
+
+    if (activeStrokeRef.current) {
+      activeStrokeRef.current.points.push({
+        x: wx,
+        y: wy,
+        p: e.pressure && e.pressure > 0 ? e.pressure : 0.6
+      });
       redrawOverlayStrokes();
       return;
     }
@@ -574,11 +674,14 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         y: dragState.origY + (e.clientY - dragState.startY)
       });
     } else if (dragState.kind === 'node') {
+      const dist = Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY);
+      if (!dragState.moved && dist < 4) return;
       const dx = (e.clientX - dragState.startX) / zoom;
       const dy = (e.clientY - dragState.startY) / zoom;
       const snap = (val: number) => (gridSnap ? Math.round(val / 8) * 8 : Math.round(val));
       const nx = snap(dragState.origX + dx);
       const ny = snap(dragState.origY + dy);
+      setDragState({ ...dragState, moved: true });
       setDoc((prev) => ({
         ...prev,
         nodes: prev.nodes.map((n) => (n.id === dragState.nodeId ? { ...n, x: nx, y: ny } : n))
@@ -589,219 +692,107 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       setDoc((prev) => ({
         ...prev,
         frames: prev.frames.map((f) =>
-          f.id === dragState.frameId ? { ...f, x: Math.round(dragState.origX + dx), y: Math.round(dragState.origY + dy) } : f
+          f.id === dragState.frameId
+            ? { ...f, x: Math.round(dragState.origX + dx), y: Math.round(dragState.origY + dy) }
+            : f
         )
       }));
     }
   };
 
   const handleViewportPointerUp = () => {
-    if (mode === 'annotate') {
-      if (activeStrokeRef.current) {
-        const s = activeStrokeRef.current;
-        activeStrokeRef.current = null;
-        commitDoc({ ...doc, strokes: [...doc.strokes, s] });
-      }
+    if (isLasso && lassoPoly.length > 2) {
+      const xs = lassoPoly.map((p) => p.x);
+      const ys = lassoPoly.map((p) => p.y);
+      const minX = Math.min(...xs);
+      const maxX = Math.max(...xs);
+      const minY = Math.min(...ys);
+      const maxY = Math.max(...ys);
+      const picked = doc.strokes
+        .filter((s) => s.points.some((p) => p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY))
+        .map((s) => s.id);
+      setLassoIds(picked);
+      setLassoPoly([]);
       return;
     }
-    if (dragState && (dragState.kind === 'node' || dragState.kind === 'frame')) {
+
+    if (activeStrokeRef.current) {
+      const s = activeStrokeRef.current;
+      activeStrokeRef.current = null;
+      commitDoc({ ...doc, strokes: [...doc.strokes, s] });
+      return;
+    }
+
+    if (dragState && ((dragState.kind === 'node' && dragState.moved) || dragState.kind === 'frame')) {
       onUpdateNote({ mapDoc: doc, updatedAt: Date.now() });
     }
     setDragState(null);
   };
 
-  // 计算近场悬浮条坐标
+  // 套索选中的笔迹识别为 LaTeX 公式导图卡
+  const handleRecognizeLassoToCard = async () => {
+    const picked = doc.strokes.filter((s) => lassoIds.includes(s.id));
+    if (picked.length === 0) return;
+    setOcrBusy(true);
+    setOcrStatusMsg('正在识别手写公式...');
+    try {
+      const res = await recognizeStrokesFormula(picked, aiVision, (p) => setOcrStatusMsg(p.message));
+      const allPts = picked.flatMap((s) => s.points);
+      const cx = (Math.min(...allPts.map((p) => p.x)) + Math.max(...allPts.map((p) => p.x))) / 2 - 90;
+      const cy = (Math.min(...allPts.map((p) => p.y)) + Math.max(...allPts.map((p) => p.y))) / 2 - 28;
+      const parentId = selectedId ?? doc.nodes[0]?.id ?? null;
+      const newCard: MindNode = {
+        id: uid('node'),
+        parentId,
+        title: '',
+        formula: res.latex,
+        flashcard: true,
+        x: Math.round(cx),
+        y: Math.round(cy),
+        color: 'sky'
+      };
+      commitDoc({
+        ...doc,
+        nodes: [...doc.nodes, newCard],
+        strokes: doc.strokes.filter((s) => !lassoIds.includes(s.id))
+      });
+      selectNode(newCard.id);
+      setLassoIds([]);
+      setOcrStatusMsg('');
+    } catch (err) {
+      setOcrStatusMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setOcrBusy(false);
+    }
+  };
+
   const contextBarPos = useMemo(() => {
-    if (!selectedNode || editingId || mode !== 'select' || linkFromId) return null;
+    if (!selectedNode || editingId || !isHand || linkFromId) return null;
     const b = boxMap.get(selectedNode.id);
     if (!b) return null;
     const sx = b.x * zoom + pan.x + (b.w * zoom) / 2;
     const sy = b.y * zoom + pan.y;
-    const barW = 368;
+    const barW = 340;
     const left = Math.max(14, Math.min(vpSize.w - barW - 14, sx - barW / 2));
-    const top = sy < 72 ? sy + b.h * zoom + 16 : sy - 54;
-    return { left: Math.round(left), top: Math.max(12, Math.min(vpSize.h - 60, Math.round(top))) };
-  }, [selectedNode, editingId, mode, linkFromId, boxMap, zoom, pan, vpSize]);
+    const top = sy < 118 ? sy + b.h * zoom + 14 : sy - 52;
+    return { left: Math.round(left), top: Math.max(66, Math.min(vpSize.h - 96, Math.round(top))) };
+  }, [selectedNode, editingId, isHand, linkFromId, boxMap, zoom, pan, vpSize]);
 
-  const canvasBg = themeVariant?.canvas.background ?? (dark ? '#151820' : '#F7F6F2');
-  const canvasDot = themeVariant?.canvas.patternColor ?? (dark ? '#262C3A' : '#D9D5C9');
+  const canvasBg = themeVariant?.canvas.background ?? (dark ? '#16181D' : '#F6F3EB');
+  const canvasDot = themeVariant?.canvas.patternColor ?? (dark ? '#292D38' : '#D6D0C2');
   const dotGap = (themeVariant?.canvas.patternGap ?? 24) * zoom;
 
   return (
-    <div className="editor-shell">
-      {/* ★ 唯一单行 50px 顶部控制栏 */}
-      <header className="editor-topbar">
-        <div className="editor-left">
-          {!embedded && (
-            <button className="icon-round-btn" onClick={onBack} title="返回首页">
-              <ChevronLeft size={20} />
-            </button>
-          )}
-          <GitBranch size={17} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-          {!embedded ? (
-            <input
-              className="editor-title-input"
-              value={titleDraft}
-              placeholder="未命名导图"
-              onChange={(e) => setTitleDraft(e.target.value)}
-              onBlur={() => onUpdateNote({ title: titleDraft.trim() })}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  onUpdateNote({ title: titleDraft.trim() });
-                  e.currentTarget.blur();
-                }
-              }}
-            />
-          ) : (
-            <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
-              思维导图
-            </span>
-          )}
-          {!embedded && <span className="saved-chip">已自动保存</span>}
-        </div>
-
-        {/* 居中 [导图 | 批注] 模式分段胶囊 */}
-        <div className="seg-capsule">
-          <button className={mode === 'select' ? 'active' : ''} onClick={() => setMode('select')}>
-            导图
-          </button>
-          <button className={mode === 'annotate' ? 'active' : ''} onClick={() => { setMode('annotate'); setEditingId(null); }}>
-            批注
-          </button>
-        </div>
-
-        <div className="editor-right">
-          <button className="icon-round-btn" disabled={undoStack.length === 0} onClick={handleUndo} title="撤销 (Ctrl+Z)">
-            <Undo2 size={17} />
-          </button>
-          <button className="icon-round-btn" disabled={redoStack.length === 0} onClick={handleRedo} title="重做 (Ctrl+Shift+Z)">
-            <Redo2 size={17} />
-          </button>
-          <button
-            className={`icon-round-btn ${searchOpen ? 'active' : ''}`}
-            onClick={() => setSearchOpen((v) => !v)}
-            title="节点搜索"
-          >
-            <Search size={16} />
-          </button>
-          <div style={{ position: 'relative' }}>
-            <button
-              className={`top-label-btn ${layoutOpen ? 'active' : ''}`}
-              onClick={() => setLayoutOpen((o) => !o)}
-              title="切换导图布局结构"
-            >
-              <LayoutGrid size={15} />
-              <span>布局</span>
-            </button>
-            {layoutOpen && (
-              <div className="popover-menu" style={{ top: 44, right: 160, position: 'fixed' }} onPointerDown={(e) => e.stopPropagation()}>
-                {(
-                  [
-                    ['logic-right', '右向逻辑图'],
-                    ['mind-bi', '双侧平衡脑图'],
-                    ['org-down', '向下组织结构图'],
-                    ['free', '自由摆布模式']
-                  ] as Array<[MapLayout, string]>
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    onClick={() => {
-                      const laid = autoLayoutNodes(doc.nodes, key);
-                      commitDoc({ ...doc, layout: key, nodes: laid });
-                      setLayoutOpen(false);
-                    }}
-                  >
-                    <span>{(doc.layout ?? 'logic-right') === key ? `✓ ${label}` : label}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          <button
-            className={`top-label-btn ${detailOpen ? 'active' : ''}`}
-            onClick={() => { setDetailOpen((d) => !d); setShapesOpen(false); }}
-            title="卡片详情、公式与学习进度"
-          >
-            <PanelRight size={15} />
-            <span>详情</span>
-          </button>
-          {shapesCatalog.length > 0 && (
-            <button
-              className={`icon-round-btn ${shapesOpen ? 'active' : ''}`}
-              onClick={() => { setShapesOpen((s) => !s); setDetailOpen(false); }}
-              title="标准矢量图形库"
-            >
-              <Shapes size={16} />
-            </button>
-          )}
-          {onStartReview && (
-            <button className="top-label-btn" onClick={onStartReview} title="挖空记忆与闪卡复习">
-              <GraduationCap size={15} />
-              <span>复习</span>
-            </button>
-          )}
-          <button className={`top-label-btn ${outlineOpen ? 'active' : ''}`} onClick={() => setOutlineOpen((o) => !o)}>
-            <ListTree size={15} />
-            <span>大纲</span>
-          </button>
-          <button className="top-label-btn" onClick={() => setThemeOpen(true)}>
-            <Palette size={15} />
-            <span>主题</span>
-          </button>
-          <div style={{ position: 'relative' }}>
-            <button
-              className={`icon-round-btn ${exportOpen ? 'active' : ''}`}
-              onClick={() => setExportOpen((o) => !o)}
-              title="导出导图 (.png / .svg / .opml / .md)"
-            >
-              <Download size={17} />
-            </button>
-            {exportOpen && (
-              <div className="popover-menu" style={{ top: 44, right: 48, position: 'fixed' }} onPointerDown={(e) => e.stopPropagation()}>
-                <button onClick={() => { exportMindMapPng(titleDraft || '墨图导图', doc, themeVariant, dark); setExportOpen(false); }}>
-                  <span>导出高清 PNG 位图</span>
-                </button>
-                <button onClick={() => { exportMindMapSvg(titleDraft || '墨图导图', doc, themeVariant, dark); setExportOpen(false); }}>
-                  <span>导出矢量 SVG</span>
-                </button>
-                <button onClick={() => { downloadText(`${titleDraft || '墨图导图'}.opml`, mindMapToOpml(titleDraft, doc.nodes)); setExportOpen(false); }}>
-                  <span>导出 OPML 2.0 大纲</span>
-                </button>
-                <button onClick={() => { downloadText(`${titleDraft || '墨图导图'}.md`, mindMapToMarkdown(titleDraft, doc.nodes)); setExportOpen(false); }}>
-                  <span>导出 Markdown 大纲</span>
-                </button>
-              </div>
-            )}
-          </div>
-          <div style={{ position: 'relative' }}>
-            <button className="icon-round-btn" onClick={() => setTopMoreOpen((o) => !o)} title="画布选项">
-              <MoreHorizontal size={17} />
-            </button>
-            {topMoreOpen && (
-              <div className="popover-menu" style={{ top: 44, right: 14, position: 'fixed' }} onPointerDown={(e) => e.stopPropagation()}>
-                <button onClick={() => { setGridSnap((g) => !g); setTopMoreOpen(false); }}>
-                  <Grid size={14} />
-                  <span>{gridSnap ? '✓ 网格吸附：开' : '网格吸附：关'}</span>
-                </button>
-                <button onClick={() => { setShowStrokes((s) => !s); setTopMoreOpen(false); }}>
-                  <Eye size={14} />
-                  <span>{showStrokes ? '✓ 显示手写批注层' : '显示手写批注层'}</span>
-                </button>
-                <button onClick={() => { fitAll(); setTopMoreOpen(false); }}>
-                  <Maximize2 size={14} />
-                  <span>适应全图视图</span>
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      </header>
-
-      {/* 无边界视口 */}
+    <div className="editor-shell" style={{ background: canvasBg }}>
+      {/* 无边界统一交互视口（直接承接节点交互 + 真实压感涂鸦） */}
       <div
         ref={viewportRef}
         className="map-viewport"
-        style={{ backgroundColor: canvasBg, cursor: mode === 'annotate' ? 'crosshair' : dragState?.kind === 'pan' ? 'grabbing' : 'default' }}
+        style={{
+          backgroundColor: canvasBg,
+          touchAction: 'none',
+          cursor: isPenToolActive || isLasso ? 'crosshair' : isEraser ? 'cell' : dragState?.kind === 'pan' ? 'grabbing' : 'default'
+        }}
         onWheel={(e) => {
           if (e.ctrlKey || e.metaKey) {
             e.preventDefault();
@@ -815,7 +806,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         onPointerMove={handleViewportPointerMove}
         onPointerUp={handleViewportPointerUp}
       >
-        {/* 缩放跟随点阵底纹 */}
+        {/* 点阵底纹 */}
         <div
           className="map-grid-bg"
           style={{
@@ -835,7 +826,6 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`
           }}
         >
-          {/* 分组容器 */}
           {doc.frames.map((f) => {
             const c = nodeAccentHex({ id: f.id, parentId: null, title: '', x: 0, y: 0, color: f.color }, themeVariant, dark);
             const isSel = selectedFrameId === f.id;
@@ -843,10 +833,10 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
               <div
                 key={f.id}
                 onPointerDown={(e) => {
-                  if (mode !== 'select') return;
+                  if (!isHand) return;
                   e.stopPropagation();
                   setSelectedFrameId(f.id);
-                  setSelectedId(null);
+                  selectNode(null);
                   setDragState({ kind: 'frame', frameId: f.id, startX: e.clientX, startY: e.clientY, origX: f.x, origY: f.y });
                 }}
                 style={{
@@ -857,7 +847,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   height: f.h,
                   borderRadius: 16,
                   border: `${isSel ? 2 : 1.2}px dashed ${c}`,
-                  background: dark ? 'rgba(96,165,250,0.07)' : 'rgba(36,91,219,0.05)',
+                  background: dark ? 'rgba(104,155,255,0.07)' : 'rgba(35,81,198,0.045)',
                   padding: '8px 12px'
                 }}
               >
@@ -866,7 +856,6 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             );
           })}
 
-          {/* SVG 贝塞尔树线与关系线 */}
           <svg
             width={6000}
             height={4000}
@@ -900,26 +889,25 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 if (!a || !b) return null;
                 const { d, lx, ly, x2, y2 } = buildRelationPath(a, b);
                 const sel = selectedRelId === rel.id;
-                const col = sel ? (dark ? '#60A5FA' : '#245BDB') : dark ? '#64748B' : '#94A3B8';
+                const col = sel ? (dark ? '#689BFF' : '#2351C6') : dark ? '#64748B' : '#94A3B8';
                 return (
                   <g
                     key={rel.id}
-                    style={{ pointerEvents: 'auto', cursor: 'pointer' }}
+                    style={{ pointerEvents: isHand ? 'auto' : 'none', cursor: 'pointer' }}
                     onPointerDown={(e) => {
+                      if (!isHand) return;
                       e.stopPropagation();
                       setSelectedRelId(rel.id);
-                      setSelectedId(null);
+                      selectNode(null);
                     }}
                   >
                     <path d={d} stroke="transparent" strokeWidth={14} fill="none" />
                     <path d={d} stroke={col} strokeWidth={sel ? 2.4 : 1.7} strokeDasharray="6 5" fill="none" />
-                    {(rel.arrow === 'to' || rel.arrow === 'both') && (
-                      <circle cx={x2} cy={y2} r={3.5} fill={col} />
-                    )}
+                    {(rel.arrow === 'to' || rel.arrow === 'both') && <circle cx={x2} cy={y2} r={3.5} fill={col} />}
                     {rel.label && (
                       <g transform={`translate(${lx}, ${ly})`}>
-                        <rect x={-38} y={-11} width={76} height={22} rx={11} fill={dark ? '#1E232D' : '#FFFFFF'} stroke={col} />
-                        <text x={0} y={4} textAnchor="middle" fontSize={11.5} fill={dark ? '#EDF0F5' : '#475569'}>
+                        <rect x={-38} y={-11} width={76} height={22} rx={11} fill={dark ? '#1E2128' : '#FFFFFF'} stroke={col} />
+                        <text x={0} y={4} textAnchor="middle" fontSize={11.5} fill={dark ? '#EFEDE8' : '#5C5850'}>
                           {rel.label}
                         </text>
                       </g>
@@ -927,11 +915,12 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   </g>
                 );
               })}
+
               {(doc.shapes ?? []).map((shp) => (
                 <g
                   key={shp.id}
                   transform={`translate(${shp.x}, ${shp.y})`}
-                  style={{ pointerEvents: 'auto', cursor: 'pointer' }}
+                  style={{ pointerEvents: isHand ? 'auto' : 'none', cursor: 'pointer' }}
                   onDoubleClick={(e) => {
                     e.stopPropagation();
                     commitDoc({ ...doc, shapes: (doc.shapes ?? []).filter((x) => x.id !== shp.id) });
@@ -942,7 +931,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                       <path
                         key={idx}
                         d={p.d}
-                        fill={dark ? 'rgba(96,165,250,0.12)' : 'rgba(36,91,219,0.08)'}
+                        fill={dark ? 'rgba(104,155,255,0.12)' : 'rgba(35,81,198,0.08)'}
                         stroke={shp.color}
                         strokeWidth={2}
                       />
@@ -955,7 +944,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                       textAnchor="middle"
                       fontSize={12}
                       fontWeight={600}
-                      fill={dark ? '#EDF0F5' : '#17191E'}
+                      fill={dark ? '#EFEDE8' : '#1C1B19'}
                     >
                       {shp.label}
                     </text>
@@ -965,11 +954,10 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             </g>
           </svg>
 
-          {/* 导图卡片列表 */}
           {visibleNodes.map((n) => {
             const box = boxMap.get(n.id)!;
             const isRoot = n.parentId === null;
-            const isSel = selectedId === n.id && mode === 'select';
+            const isSel = selectedId === n.id && isHand;
             const isEdit = editingId === n.id;
             const foldCount = hiddenCounts.get(n.id) ?? 0;
             const accent = nodeAccentHex(n, themeVariant, dark);
@@ -985,34 +973,44 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   : n.fill === 'soft'
                     ? soft
                     : dark
-                      ? '#1E232D'
+                      ? '#1E2128'
                       : '#FFFFFF';
 
-            const borderColor = isSel ? 'var(--accent)' : solid ? accent : accent;
-            const bw = n.borderW ?? (isRoot ? 0 : 1.4);
+            const borderColor = isSel ? 'var(--accent)' : accent;
+            const bw = n.borderW ?? (isRoot ? 0 : 1.25);
 
             return (
               <div
                 key={n.id}
                 className="map-node"
                 onPointerDown={(e) => {
-                  if (mode !== 'select') return;
+                  // 当选中画笔/套索/橡皮或手写笔直书时，事件透传给画布，直接在卡片上方或周围涂鸦！
+                  if (!isHand || e.pointerType === 'pen') return;
                   e.stopPropagation();
                   setCtxMoreOpen(false);
                   if (linkFromId && linkFromId !== n.id) {
                     const rel = { id: uid('rel'), fromId: linkFromId, toId: n.id, label: '关联', arrow: 'to' as const };
                     commitDoc({ ...doc, relations: [...doc.relations, rel] });
                     setLinkFromId(null);
-                    setSelectedId(n.id);
+                    selectNode(n.id);
                     return;
                   }
-                  setSelectedId(n.id);
-                  onSelectNodeId?.(n.id);
+                  selectNode(n.id);
                   setSelectedRelId(null);
                   setSelectedFrameId(null);
+                  if (!isEdit) {
+                    setDragState({
+                      kind: 'node',
+                      nodeId: n.id,
+                      startX: e.clientX,
+                      startY: e.clientY,
+                      origX: n.x,
+                      origY: n.y,
+                      moved: false
+                    });
+                  }
                 }}
                 onDoubleClick={(e) => {
-                  if (mode !== 'select') return;
                   e.stopPropagation();
                   setEditingId(n.id);
                   setEditingText(n.title);
@@ -1030,42 +1028,22 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                         ? '2px solid var(--accent)'
                         : 'none'
                       : `${isSel ? 2 : bw}px solid ${borderColor}`,
-                  borderBottom: shape === 'underline' && !isSel ? `2.5px solid ${accent}` : undefined,
-                  padding: isRoot ? '11px 20px' : '9px 16px 9px 18px',
+                  borderBottom: shape === 'underline' && !isSel ? `2px solid ${accent}` : undefined,
+                  padding: isRoot ? '11px 18px' : '9px 15px',
                   boxShadow: isSel
-                    ? '0 0 0 5px rgba(36,91,219,0.16), 0 8px 22px rgba(36,91,219,0.16)'
+                    ? '0 0 0 4px rgba(35,81,198,0.16), var(--shadow-card)'
                     : isRoot
-                      ? '0 10px 26px rgba(36,91,219,0.24)'
+                      ? '0 10px 24px rgba(35,81,198,0.22)'
                       : 'var(--shadow-card)',
-                  color: n.textColor ?? (solid ? '#FFFFFF' : 'var(--text-primary)')
+                  color: n.textColor ?? (solid ? '#FFFFFF' : 'var(--text-primary)'),
+                  pointerEvents: isHand || isPenToolActive ? 'auto' : 'none'
                 }}
               >
-                {/* 非实心非下划线卡片左侧色条 */}
-                {!solid && shape !== 'underline' && shape !== 'none' && (
-                  <span
-                    style={{
-                      position: 'absolute',
-                      left: 2,
-                      top: 8,
-                      bottom: 8,
-                      width: 3.5,
-                      borderRadius: 2,
-                      background: accent
-                    }}
-                  />
-                )}
-
                 {n.imageUrl && (
                   <img
                     src={n.imageUrl}
                     alt=""
-                    style={{
-                      width: '100%',
-                      height: 82,
-                      objectFit: 'cover',
-                      borderRadius: 8,
-                      marginBottom: 6
-                    }}
+                    style={{ width: '100%', height: 82, objectFit: 'cover', borderRadius: 8, marginBottom: 6 }}
                   />
                 )}
 
@@ -1102,7 +1080,6 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                       wordBreak: 'break-word'
                     }}
                   >
-                    {/* 空卡片选中时显示细光标提示可输入，彻底无默认占位字；支持行内 $LaTeX$、卡内公式与 PDF 跳回胶囊 */}
                     {n.title.length > 0 ? (
                       n.title.includes('$') ? <RichInlineText text={n.title} /> : n.title
                     ) : isSel ? (
@@ -1120,12 +1097,24 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 {(n.priority || n.progress !== undefined || n.pdfPage || n.flashcard) && (
                   <div className="node-meta-chips">
                     {n.priority && (
-                      <span className="node-meta-pill" style={{ background: solid ? 'rgba(255,255,255,0.22)' : 'rgba(224,68,87,0.14)', color: solid ? '#fff' : '#e04457' }}>
+                      <span
+                        className="node-meta-pill"
+                        style={{
+                          background: solid ? 'rgba(255,255,255,0.22)' : 'rgba(214,62,73,0.12)',
+                          color: solid ? '#fff' : '#d63e49'
+                        }}
+                      >
                         P{n.priority}
                       </span>
                     )}
                     {n.progress !== undefined && (
-                      <span className="node-meta-pill" style={{ background: solid ? 'rgba(255,255,255,0.22)' : 'rgba(28,168,114,0.14)', color: solid ? '#fff' : '#1ca872' }}>
+                      <span
+                        className="node-meta-pill"
+                        style={{
+                          background: solid ? 'rgba(255,255,255,0.22)' : 'rgba(29,154,108,0.12)',
+                          color: solid ? '#fff' : '#1d9a6c'
+                        }}
+                      >
                         {n.progress}%
                       </span>
                     )}
@@ -1148,14 +1137,20 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                       </button>
                     )}
                     {n.flashcard && (
-                      <span className="node-meta-pill" style={{ background: solid ? 'rgba(255,255,255,0.22)' : 'rgba(229,153,23,0.16)', color: solid ? '#fff' : 'var(--star-gold)' }}>
-                        ★ 闪卡
+                      <span
+                        className="node-meta-pill"
+                        style={{
+                          background: solid ? 'rgba(255,255,255,0.22)' : 'rgba(217,136,22,0.14)',
+                          color: solid ? '#fff' : 'var(--star-gold)'
+                        }}
+                      >
+                        <Star size={10} weight="fill" />
+                        <span>闪卡</span>
                       </span>
                     )}
                   </div>
                 )}
 
-                {/* 折叠子孙计数气泡 */}
                 {foldCount > 0 && (
                   <button
                     className="fold-count-pill"
@@ -1174,28 +1169,8 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   </button>
                 )}
 
-                {/* 选中态操作把手：左侧 3 点细胶囊拖动手柄 + 右 + 子级 + 底 + 同级 */}
                 {isSel && !isEdit && (
                   <>
-                    <div
-                      className="map-grip-pill"
-                      title="拖动调整节点位置"
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        setDragState({
-                          kind: 'node',
-                          nodeId: n.id,
-                          startX: e.clientX,
-                          startY: e.clientY,
-                          origX: n.x,
-                          origY: n.y
-                        });
-                      }}
-                    >
-                      <span />
-                      <span />
-                      <span />
-                    </div>
                     <button
                       className="map-port-btn right"
                       title="新增空白子卡片 (Tab)"
@@ -1225,7 +1200,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           })}
         </div>
 
-        {/* 手写批注叠层 Canvas */}
+        {/* 统一同画布 perfect-freehand 手写墨迹叠层 */}
         <canvas
           ref={inkCanvasRef}
           style={{
@@ -1237,13 +1212,199 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           }}
         />
 
-        {/* 连线引导提示胶囊 */}
+        {/* 顶部双悬浮玻璃岛（替代 AI 后台式双层长条顶栏） */}
+        <div className="float-island-left" onPointerDown={(e) => e.stopPropagation()}>
+          {!embedded && (
+            <button className="icon-round-btn" style={{ width: 32, height: 32 }} onClick={onBack} title="返回书案">
+              <ArrowLeft size={17} />
+            </button>
+          )}
+          {!embedded && (
+            <input
+              className="editor-title-input"
+              style={{ maxWidth: 168 }}
+              value={titleDraft}
+              placeholder="未命名导图"
+              onChange={(e) => setTitleDraft(e.target.value)}
+              onBlur={() => onUpdateNote({ title: titleDraft.trim() })}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  onUpdateNote({ title: titleDraft.trim() });
+                  e.currentTarget.blur();
+                }
+              }}
+            />
+          )}
+          <button
+            className="pencase-action-btn"
+            style={{ color: 'var(--accent)', fontWeight: 700 }}
+            onClick={() => addFreeCard()}
+            title="新增独立空白卡片"
+          >
+            <Plus size={15} weight="bold" />
+            <span>空白卡</span>
+          </button>
+          <button
+            className="pencase-action-btn"
+            onClick={() => commitDoc({ ...doc, nodes: autoLayoutNodes(doc.nodes, doc.layout ?? 'logic-right') })}
+            title="按当前结构重新排版"
+          >
+            <MagicWand size={15} />
+            <span>整理</span>
+          </button>
+        </div>
+
+        <div className="float-island-right" onPointerDown={(e) => e.stopPropagation()}>
+          <button
+            className={`icon-round-btn ${searchOpen ? 'active' : ''}`}
+            style={{ width: 32, height: 32 }}
+            onClick={() => setSearchOpen((v) => !v)}
+            title="节点搜索"
+          >
+            <MagnifyingGlass size={16} />
+          </button>
+          <button
+            className={`icon-round-btn ${layoutOpen ? 'active' : ''}`}
+            style={{ width: 32, height: 32 }}
+            onClick={() => setLayoutOpen((o) => !o)}
+            title="切换导图布局"
+          >
+            <Graph size={16} />
+          </button>
+          <button
+            className={`icon-round-btn ${outlineOpen ? 'active' : ''}`}
+            style={{ width: 32, height: 32 }}
+            onClick={() => setOutlineOpen((o) => !o)}
+            title="目录大纲"
+          >
+            <TreeStructure size={16} />
+          </button>
+          {shapesCatalog.length > 0 && (
+            <button
+              className={`icon-round-btn ${shapesOpen ? 'active' : ''}`}
+              style={{ width: 32, height: 32 }}
+              onClick={() => {
+                setShapesOpen((s) => !s);
+                setDetailOpen(false);
+              }}
+              title="标准图形库"
+            >
+              <Shapes size={16} />
+            </button>
+          )}
+          <button
+            className={`icon-round-btn ${detailOpen ? 'active' : ''}`}
+            style={{ width: 32, height: 32 }}
+            onClick={() => {
+              setDetailOpen((d) => !d);
+              setShapesOpen(false);
+            }}
+            title="卡片详情与公式进度"
+          >
+            <SlidersHorizontal size={16} />
+          </button>
+          <button className="icon-round-btn" style={{ width: 32, height: 32 }} onClick={() => setThemeOpen(true)} title="纸纹配色主题">
+            <Palette size={16} />
+          </button>
+          {onStartReview && (
+            <button className="icon-round-btn" style={{ width: 32, height: 32 }} onClick={onStartReview} title="FSRS 闪卡复习">
+              <GraduationCap size={16} />
+            </button>
+          )}
+          <button
+            className={`icon-round-btn ${exportOpen ? 'active' : ''}`}
+            style={{ width: 32, height: 32 }}
+            onClick={() => setExportOpen((o) => !o)}
+            title="导出 PNG / SVG / OPML / Markdown"
+          >
+            <DownloadSimple size={16} />
+          </button>
+          <button
+            className="icon-round-btn"
+            style={{ width: 32, height: 32 }}
+            onClick={() => setTopMoreOpen((o) => !o)}
+            title="画布选项"
+          >
+            <DotsThree size={18} weight="bold" />
+          </button>
+        </div>
+
+        {/* 顶部弹出菜单群 */}
+        {layoutOpen && (
+          <div className="popover-menu" style={{ top: 62, right: 170, position: 'fixed' }} onPointerDown={(e) => e.stopPropagation()}>
+            {(
+              [
+                ['logic-right', '右向逻辑图'],
+                ['mind-bi', '双侧平衡脑图'],
+                ['org-down', '向下组织结构图'],
+                ['free', '自由摆布模式']
+              ] as Array<[MapLayout, string]>
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                onClick={() => {
+                  const laid = autoLayoutNodes(doc.nodes, key);
+                  commitDoc({ ...doc, layout: key, nodes: laid });
+                  setLayoutOpen(false);
+                }}
+              >
+                <span>{(doc.layout ?? 'logic-right') === key ? `✓ ${label}` : label}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {exportOpen && (
+          <div className="popover-menu" style={{ top: 62, right: 48, position: 'fixed' }} onPointerDown={(e) => e.stopPropagation()}>
+            <button onClick={() => { exportMindMapPng(titleDraft || '墨图导图', doc, themeVariant, dark); setExportOpen(false); }}>
+              <span>导出高清 PNG</span>
+            </button>
+            <button onClick={() => { exportMindMapSvg(titleDraft || '墨图导图', doc, themeVariant, dark); setExportOpen(false); }}>
+              <span>导出无损 SVG</span>
+            </button>
+            <button onClick={() => { downloadText(`${titleDraft || '墨图导图'}.opml`, mindMapToOpml(titleDraft, doc.nodes)); setExportOpen(false); }}>
+              <span>导出 OPML 大纲</span>
+            </button>
+            <button onClick={() => { downloadText(`${titleDraft || '墨图导图'}.md`, mindMapToMarkdown(titleDraft, doc.nodes)); setExportOpen(false); }}>
+              <span>导出 Markdown</span>
+            </button>
+          </div>
+        )}
+
+        {topMoreOpen && (
+          <div className="popover-menu" style={{ top: 62, right: 14, position: 'fixed' }} onPointerDown={(e) => e.stopPropagation()}>
+            <button onClick={() => { addFrame(); setTopMoreOpen(false); }}>
+              <Plus size={14} />
+              <span>新增概念分组框</span>
+            </button>
+            <button onClick={() => { setGridSnap((g) => !g); setTopMoreOpen(false); }}>
+              <GridFour size={14} />
+              <span>{gridSnap ? '✓ 网格吸附：开' : '网格吸附：关'}</span>
+            </button>
+            <button onClick={() => { setShowStrokes((s) => !s); setTopMoreOpen(false); }}>
+              <Eye size={14} />
+              <span>{showStrokes ? '✓ 显示手写笔迹' : '显示手写笔迹'}</span>
+            </button>
+            <button onClick={() => { fitAll(); setTopMoreOpen(false); }}>
+              <CornersOut size={14} />
+              <span>适应全图视野</span>
+            </button>
+            {doc.strokes.length > 0 && (
+              <button className="danger" onClick={() => { commitDoc({ ...doc, strokes: [] }); setTopMoreOpen(false); }}>
+                <Trash size={14} />
+                <span>清空全部画布墨迹</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* 连线引导胶囊 */}
         {linkFromId && (
           <div
             style={{
               position: 'absolute',
               left: '50%',
-              top: 16,
+              top: 66,
               transform: 'translateX(-50%)',
               padding: '7px 14px',
               borderRadius: 999,
@@ -1260,23 +1421,16 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             onPointerDown={(e) => e.stopPropagation()}
           >
             <ArrowRight size={15} />
-            <span>请点击另一张卡片以建立关系连线</span>
-            <button
-              onClick={() => setLinkFromId(null)}
-              style={{ padding: '2px 8px', borderRadius: 999, background: 'rgba(255,255,255,0.22)', fontSize: 12 }}
-            >
+            <span>请点选目标卡片完成关联</span>
+            <button onClick={() => setLinkFromId(null)} style={{ padding: '2px 8px', borderRadius: 999, background: 'rgba(255,255,255,0.22)', fontSize: 12 }}>
               取消
             </button>
           </div>
         )}
 
-        {/* 选中关系线快捷条 */}
-        {selectedRelId && mode === 'select' && (
-          <div
-            className="ctx-float-bar"
-            style={{ left: '50%', top: 18, transform: 'translateX(-50%)' }}
-            onPointerDown={(e) => e.stopPropagation()}
-          >
+        {/* 关系线编辑 bar */}
+        {selectedRelId && isHand && (
+          <div className="ctx-float-bar" style={{ left: '50%', top: 68, transform: 'translateX(-50%)' }} onPointerDown={(e) => e.stopPropagation()}>
             <button
               onClick={() => {
                 const cur = doc.relations.find((r) => r.id === selectedRelId);
@@ -1296,9 +1450,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 commitDoc({
                   ...doc,
                   relations: doc.relations.map((r) =>
-                    r.id === selectedRelId
-                      ? { ...r, arrow: r.arrow === 'to' ? 'both' : r.arrow === 'both' ? 'none' : 'to' }
-                      : r
+                    r.id === selectedRelId ? { ...r, arrow: r.arrow === 'to' ? 'both' : r.arrow === 'both' ? 'none' : 'to' } : r
                   )
                 });
               }}
@@ -1306,13 +1458,13 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
               切换箭头
             </button>
             <button style={{ color: 'var(--danger)' }} onClick={deleteSelection}>
-              <Trash2 size={14} />
+              <Trash size={14} />
               <span>删除连线</span>
             </button>
           </div>
         )}
 
-        {/* ★ 6 项精简近场浮条（不遮挡周围分支） */}
+        {/* 精简近场浮条（纯 Phosphor 图标，无 Unicode 符号） */}
         {contextBarPos && selectedNode && (
           <div
             className="ctx-float-bar"
@@ -1333,14 +1485,27 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             </button>
             <span style={{ width: 1, height: 16, background: 'var(--line-subtle)', margin: '0 2px' }} />
             <button onClick={() => { setEditingId(selectedNode.id); setEditingText(selectedNode.title); }}>
-              <span>✎ 编辑</span>
+              <PencilSimple size={14} />
+              <span>编辑</span>
             </button>
             <button onClick={() => setLinkFromId(selectedNode.id)}>
-              <span>↗ 连线</span>
+              <ArrowBendUpRight size={14} />
+              <span>连线</span>
             </button>
-            <button onClick={() => setMode('annotate')}>
-              <span>✍ 批注</span>
-            </button>
+            {onOpenFormulaStudio && (
+              <button
+                onClick={() =>
+                  onOpenFormulaStudio({
+                    initialLatex: selectedNode.formula ?? '',
+                    initialTab: 'handwrite',
+                    onApply: (latex) => patchNode(selectedNode.id, { formula: latex || undefined })
+                  })
+                }
+              >
+                <FunctionIcon size={14} />
+                <span>公式</span>
+              </button>
+            )}
             <button onClick={() => fileInputRef.current?.click()} title="插入图片到卡片">
               <ImageIcon size={14} />
               <span>图片</span>
@@ -1348,7 +1513,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             <span style={{ width: 1, height: 16, background: 'var(--line-subtle)', margin: '0 2px' }} />
             <div style={{ position: 'relative' }}>
               <button onClick={() => setCtxMoreOpen((o) => !o)} style={{ padding: '0 7px' }}>
-                <MoreHorizontal size={15} />
+                <DotsThree size={16} weight="bold" />
               </button>
               {ctxMoreOpen && (
                 <div className="popover-menu" style={{ position: 'absolute', right: 0, bottom: 40, top: 'auto' }}>
@@ -1359,41 +1524,26 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                       setCtxMoreOpen(false);
                     }}
                   >
-                    <PanelRight size={14} />
-                    <span>卡片详情与进度</span>
+                    <SlidersHorizontal size={14} />
+                    <span>详情与闪卡进度</span>
                   </button>
-                  {onOpenFormulaStudio && (
-                    <button
-                      onClick={() => {
-                        setCtxMoreOpen(false);
-                        onOpenFormulaStudio({
-                          initialLatex: selectedNode.formula ?? '',
-                          initialTab: 'handwrite',
-                          onApply: (latex) => patchNode(selectedNode.id, { formula: latex || undefined })
-                        });
-                      }}
-                    >
-                      <Sigma size={14} />
-                      <span>编辑 / 手写识别公式</span>
-                    </button>
-                  )}
                   <button onClick={() => { duplicateSelected(); setCtxMoreOpen(false); }}>
                     <Copy size={14} />
                     <span>复制卡片</span>
                   </button>
                   {doc.nodes.some((n) => n.parentId === selectedNode.id) && (
                     <button onClick={() => { patchNode(selectedNode.id, { collapsed: !selectedNode.collapsed }); setCtxMoreOpen(false); }}>
-                      <FoldHorizontal size={14} />
+                      <TreeStructure size={14} />
                       <span>{selectedNode.collapsed ? '展开子树' : '折叠子树'}</span>
                     </button>
                   )}
                   <button onClick={() => { focusBranch(selectedNode.id); setCtxMoreOpen(false); }}>
-                    <Maximize2 size={14} />
+                    <CornersOut size={14} />
                     <span>聚焦当前分支</span>
                   </button>
                   <button className="danger" onClick={() => { deleteSelection(); setCtxMoreOpen(false); }}>
-                    <Trash2 size={14} />
-                    <span>删除</span>
+                    <Trash size={14} />
+                    <span>删除卡片</span>
                   </button>
                 </div>
               )}
@@ -1401,7 +1551,60 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           </div>
         )}
 
-        {/* 左侧悬浮圆角大纲 */}
+        {/* 套索圈选笔迹 -> 转公式卡 / 建空白卡 / 清除悬浮条 */}
+        {(lassoIds.length > 0 || ocrStatusMsg) && (
+          <div className="lasso-float-pill" onPointerDown={(e) => e.stopPropagation()}>
+            {lassoIds.length > 0 && (
+              <>
+                <span style={{ fontSize: 12, fontWeight: 700, padding: '0 6px' }}>已圈选 {lassoIds.length} 笔</span>
+                <button className="btn-primary" style={{ height: 28, fontSize: 12, padding: '0 10px' }} disabled={ocrBusy} onClick={() => void handleRecognizeLassoToCard()}>
+                  <FunctionIcon size={13} weight="bold" />
+                  <span>{ocrBusy ? '识别中...' : '识为公式卡'}</span>
+                </button>
+                <button
+                  className="btn-secondary"
+                  style={{ height: 28, fontSize: 12, padding: '0 10px' }}
+                  onClick={() => {
+                    const picked = doc.strokes.filter((s) => lassoIds.includes(s.id));
+                    const pts = picked.flatMap((s) => s.points);
+                    const cx = pts.length ? (Math.min(...pts.map((p) => p.x)) + Math.max(...pts.map((p) => p.x))) / 2 - 60 : 200;
+                    const cy = pts.length ? (Math.min(...pts.map((p) => p.y)) + Math.max(...pts.map((p) => p.y))) / 2 - 20 : 200;
+                    addFreeCard(cx, cy);
+                    setLassoIds([]);
+                  }}
+                >
+                  <Plus size={12} />
+                  <span>转空白卡</span>
+                </button>
+                <button
+                  className="btn-secondary"
+                  style={{ height: 28, fontSize: 12, padding: '0 10px' }}
+                  onClick={() =>
+                    commitDoc({
+                      ...doc,
+                      strokes: doc.strokes.map((s) => (lassoIds.includes(s.id) ? { ...s, color: '#2351C6' } : s))
+                    })
+                  }
+                >
+                  群青墨
+                </button>
+                <button
+                  className="btn-secondary"
+                  style={{ height: 28, fontSize: 12, padding: '0 10px', color: 'var(--danger)' }}
+                  onClick={() => {
+                    commitDoc({ ...doc, strokes: doc.strokes.filter((s) => !lassoIds.includes(s.id)) });
+                    setLassoIds([]);
+                  }}
+                >
+                  删除
+                </button>
+              </>
+            )}
+            {ocrStatusMsg && <span style={{ fontSize: 12, color: 'var(--accent)', padding: '0 6px' }}>{ocrStatusMsg}</span>}
+          </div>
+        )}
+
+        {/* 左侧悬浮大纲 */}
         {outlineOpen && (
           <OutlineFloatPanel
             nodes={doc.nodes}
@@ -1415,13 +1618,9 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
 
         {/* 悬浮节点检索框 */}
         {searchOpen && (
-          <div
-            className="map-detail-drawer"
-            style={{ top: 14, right: 14, bottom: 'auto', width: 290, maxHeight: 320 }}
-            onPointerDown={(e) => e.stopPropagation()}
-          >
+          <div className="map-detail-drawer" style={{ top: 64, right: 14, bottom: 'auto', width: 290, maxHeight: 320 }} onPointerDown={(e) => e.stopPropagation()}>
             <div className="drawer-head">
-              <span>搜索导图卡片 ({doc.nodes.length})</span>
+              <span>检索卡片 ({doc.nodes.length})</span>
               <button className="icon-round-btn" style={{ width: 26, height: 26 }} onClick={() => setSearchOpen(false)}>
                 <X size={14} />
               </button>
@@ -1456,19 +1655,9 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   })
                   .slice(0, 18)
                   .map((n) => (
-                    <button
-                      key={n.id}
-                      type="button"
-                      className="tree-row"
-                      onClick={() => {
-                        selectNode(n.id);
-                        focusNode(n.id);
-                      }}
-                    >
+                    <button key={n.id} type="button" className="tree-row" onClick={() => { selectNode(n.id); focusNode(n.id); }}>
                       <span style={{ width: 7, height: 7, borderRadius: 99, background: nodeAccentHex(n, themeVariant, dark), flexShrink: 0 }} />
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {n.title || '(空白卡片)'}
-                      </span>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{n.title || '(空白卡片)'}</span>
                     </button>
                   ))}
               </div>
@@ -1476,7 +1665,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           </div>
         )}
 
-        {/* 右侧卡片详情、公式与学习属性抽屉 */}
+        {/* 右侧卡片详情抽屉 */}
         {detailOpen && selectedNode && (
           <aside className="map-detail-drawer" onPointerDown={(e) => e.stopPropagation()}>
             <div className="drawer-head">
@@ -1548,7 +1737,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 )}
                 <input
                   value={selectedNode.formula ?? ''}
-                  placeholder="输入 LaTeX 或点击上方符号盘/手写识别"
+                  placeholder="输入 LaTeX 或使用上方公式工坊"
                   onChange={(e) => patchNode(selectedNode.id, { formula: e.target.value || undefined })}
                   style={{
                     width: '100%',
@@ -1586,7 +1775,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                 <div>
-                  <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)', marginBottom: 4 }}>优先级标签</div>
+                  <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)', marginBottom: 4 }}>优先级</div>
                   <select
                     value={selectedNode.priority ?? ''}
                     onChange={(e) =>
@@ -1606,15 +1795,15 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                     }}
                   >
                     <option value="">无优先级</option>
-                    <option value="1">P1 · 必考/极高</option>
-                    <option value="2">P2 · 重点</option>
+                    <option value="1">P1 · 核心重点</option>
+                    <option value="2">P2 · 重要</option>
                     <option value="3">P3 · 常规</option>
                     <option value="4">P4 · 拓展</option>
                   </select>
                 </div>
                 <div>
                   <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)', marginBottom: 4 }}>
-                    掌握进度 ({selectedNode.progress ?? 0}%)
+                    掌握度 ({selectedNode.progress ?? 0}%)
                   </div>
                   <input
                     type="range"
@@ -1634,24 +1823,15 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   checked={Boolean(selectedNode.flashcard)}
                   onChange={(e) => patchNode(selectedNode.id, { flashcard: e.target.checked })}
                 />
-                <span>加入 FSRS 间隔复习闪卡队列</span>
+                <span>加入 FSRS 间隔复习队列</span>
               </label>
 
               {selectedNode.pdfPage && (
                 <div style={{ padding: 10, borderRadius: 10, background: 'var(--accent-soft)', fontSize: 12 }}>
-                  <div style={{ fontWeight: 700, color: 'var(--accent)', marginBottom: 4 }}>
-                    关联 PDF 第 {selectedNode.pdfPage} 页
-                  </div>
-                  {selectedNode.pdfQuote && (
-                    <div style={{ color: 'var(--text-secondary)', marginBottom: 6 }}>{selectedNode.pdfQuote}</div>
-                  )}
+                  <div style={{ fontWeight: 700, color: 'var(--accent)', marginBottom: 4 }}>关联 PDF 第 {selectedNode.pdfPage} 页</div>
+                  {selectedNode.pdfQuote && <div style={{ color: 'var(--text-secondary)', marginBottom: 6 }}>{selectedNode.pdfQuote}</div>}
                   {onJumpToPdfPage && (
-                    <button
-                      type="button"
-                      className="btn-primary"
-                      style={{ height: 28, fontSize: 11.5, padding: '0 10px' }}
-                      onClick={() => onJumpToPdfPage(selectedNode.pdfPage!)}
-                    >
+                    <button type="button" className="btn-primary" style={{ height: 28, fontSize: 11.5, padding: '0 10px' }} onClick={() => onJumpToPdfPage(selectedNode.pdfPage!)}>
                       跳回 PDF 第 {selectedNode.pdfPage} 页
                     </button>
                   )}
@@ -1661,11 +1841,11 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           </aside>
         )}
 
-        {/* 右侧 96 款学科标准矢量图形库抽屉 */}
+        {/* 右侧矢量图形库抽屉 */}
         {shapesOpen && shapesCatalog.length > 0 && (
           <aside className="map-detail-drawer" onPointerDown={(e) => e.stopPropagation()}>
             <div className="drawer-head">
-              <span>矢量图形库 ({shapesCatalog.length})</span>
+              <span>标准图形库 ({shapesCatalog.length})</span>
               <button className="icon-round-btn" style={{ width: 26, height: 26 }} onClick={() => setShapesOpen(false)}>
                 <X size={15} />
               </button>
@@ -1690,7 +1870,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                         y: cy,
                         w: shp.defaultSize?.w ? Math.min(130, shp.defaultSize.w) : 110,
                         h: shp.defaultSize?.h ? Math.min(84, shp.defaultSize.h) : 70,
-                        color: dark ? '#60A5FA' : '#245BDB',
+                        color: dark ? '#689BFF' : '#2351C6',
                         label: shp.name
                       };
                       commitDoc({ ...doc, shapes: [...(doc.shapes ?? []), item] });
@@ -1701,9 +1881,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                         <path key={idx} d={p.d} fill="none" stroke="currentColor" strokeWidth={2} />
                       ))}
                     </svg>
-                    <span style={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {shp.name}
-                    </span>
+                    <span style={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shp.name}</span>
                   </button>
                 ))}
               </div>
@@ -1711,30 +1889,8 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           </aside>
         )}
 
-        {/* 底部居中悬浮创作岛 */}
-        {mode === 'select' && (
-          <div className="bottom-dock-pill" onPointerDown={(e) => e.stopPropagation()}>
-            <button className="primary" onClick={addFreeCard}>
-              <Plus size={14} />
-              <span>自由卡片</span>
-            </button>
-            <button onClick={addFrame}>
-              <SquareDashed size={14} />
-              <span>加容器</span>
-            </button>
-            <button onClick={() => commitDoc({ ...doc, nodes: autoLayoutNodes(doc.nodes, doc.layout ?? 'logic-right') })}>
-              <Sparkles size={14} />
-              <span>自动整理</span>
-            </button>
-            <button onClick={() => fitAll()}>
-              <Maximize2 size={14} />
-              <span>适应全图</span>
-            </button>
-          </div>
-        )}
-
-        {/* 右下角缩略图 + 缩放 */}
-        {mode === 'select' && (
+        {/* 底部右下角缩略图（双分屏时隐藏避免挤占笔盒） */}
+        {!embedded && (
           <div className="minimap-box" onPointerDown={(e) => e.stopPropagation()}>
             <div className="seg-capsule" style={{ padding: '2px 4px', fontSize: 11.5 }}>
               <button onClick={() => setZoom((z) => Math.max(0.35, Number((z - 0.15).toFixed(2))))}>−</button>
@@ -1754,72 +1910,35 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           </div>
         )}
 
-        {/* 批注态右侧 Pen Kit 笔栏 */}
-        {mode === 'annotate' && (
-          <div className="ink-dock" onPointerDown={(e) => e.stopPropagation()}>
-            <button
-              className={`ink-nib-btn ${inkTool === 'fountain' ? 'active' : ''}`}
-              onClick={() => setInkTool('fountain')}
-              title="钢笔圈注"
-            >
-              <PenTool size={18} />
-            </button>
-            <button
-              className={`ink-nib-btn ${inkTool === 'highlighter' ? 'active' : ''}`}
-              onClick={() => setInkTool('highlighter')}
-              title="荧光笔高亮"
-            >
-              <Highlighter size={18} />
-            </button>
-            <button
-              className={`ink-nib-btn ${inkTool === 'eraser' ? 'active' : ''}`}
-              onClick={() => setInkTool('eraser')}
-              title="擦除批注"
-            >
-              <Eraser size={18} />
-            </button>
-            <div style={{ width: 28, height: 1, background: 'var(--line-subtle)' }} />
-            {[2.5, 4, 6].map((w) => (
-              <button
-                key={w}
-                onClick={() => setInkWidth(w)}
-                style={{
-                  width: 24,
-                  height: 24,
-                  borderRadius: '50%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  background: Math.abs(inkWidth - w) < 0.8 ? 'var(--accent-soft)' : 'transparent'
-                }}
-              >
-                <span style={{ width: w * 2, height: w * 2, borderRadius: '50%', background: 'var(--text-primary)' }} />
-              </button>
-            ))}
-            <div style={{ width: 28, height: 1, background: 'var(--line-subtle)' }} />
-            {TEXT_INK_COLORS.slice(0, 5).map((c) => {
-              const actual = c === '#17191E' && dark ? '#EDF0F5' : c;
-              return (
-                <button
-                  key={c}
-                  className={`color-swatch-dot ${inkColor === actual ? 'active' : ''}`}
-                  style={{ background: actual }}
-                  onClick={() => setInkColor(actual)}
-                />
-              );
-            })}
-            {doc.strokes.length > 0 && (
-              <button
-                className="ink-nib-btn"
-                style={{ color: 'var(--danger)' }}
-                onClick={() => commitDoc({ ...doc, strokes: [] })}
-                title="清空所有批注笔迹"
-              >
-                <Layers size={16} />
-              </button>
-            )}
-          </div>
-        )}
+        {/* 底部常驻 Apple PencilKit 拟真立体笔盒（导图与手写合一核心） */}
+        <PenCaseDock
+          settings={activeBrush}
+          onChange={(next) => setBrush(next)}
+          canUndo={undoStack.length > 0}
+          canRedo={redoStack.length > 0}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onOpenFormula={
+            onOpenFormulaStudio
+              ? () =>
+                  onOpenFormulaStudio({
+                    initialLatex: selectedNode?.formula ?? '',
+                    initialTab: 'handwrite',
+                    onApply: (latex) => {
+                      if (!latex) return;
+                      if (selectedNode) {
+                        patchNode(selectedNode.id, { formula: latex, flashcard: true });
+                      } else {
+                        addFreeCard(undefined, undefined, latex);
+                      }
+                    }
+                  })
+              : undefined
+          }
+          dark={dark}
+          compact={embedded}
+          initialPopoverOpen={initialPenPopoverOpen}
+        />
 
         <input
           ref={fileInputRef}
@@ -1841,7 +1960,6 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         />
       </div>
 
-      {/* 样式抽屉 & 主题色卡弹窗 */}
       {styleOpen && selectedNode && (
         <CardStyleModal
           node={selectedNode}
