@@ -9,7 +9,6 @@ import {
   GearSix,
   GraduationCap,
   House,
-  Notebook as NotebookIcon,
   Plus,
   SidebarSimple,
   Star,
@@ -134,14 +133,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <BookmarkSimple size={16} weight={section === 'tags' ? 'duotone' : 'regular'} />
           <span>标签管理</span>
           {tags.length > 0 && <span className="count-pill">{tags.length}</span>}
-        </button>
-        <button
-          type="button"
-          className={`nav-row ${section === 'templates' ? 'active' : ''}`}
-          onClick={() => onNavigate('templates')}
-        >
-          <NotebookIcon size={16} weight={section === 'templates' ? 'duotone' : 'regular'} />
-          <span>纸模与示例库</span>
         </button>
         <button type="button" className="nav-row" onClick={onOpenReview}>
           <GraduationCap size={16} />

@@ -17,6 +17,8 @@ import {
   PenNib,
   Plus,
   PushPin,
+  Rows,
+  SquaresFour,
   Star,
   Tag as TagIcon,
   Trash,
@@ -42,6 +44,7 @@ interface HomeViewProps {
   notebookId: string;
   folderId: string;
   tagFilter: string;
+  searchQuery?: string;
   notebooks: Notebook[];
   folders: Folder[];
   tags: Tag[];
@@ -267,6 +270,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   notebookId,
   folderId,
   tagFilter,
+  searchQuery: externalSearch,
   notebooks,
   folders,
   tags,
@@ -297,7 +301,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onQuickCreate
 }) => {
   const [kindFilter, setKindFilter] = useState<'all' | NoteKind>('all');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [localSearch, setLocalSearch] = useState('');
+  const [viewLayout, setViewLayout] = useState<'grid' | 'list'>(() => {
+    try {
+      return localStorage.getItem('motu_home_layout') === 'list' ? 'list' : 'grid';
+    } catch {
+      return 'grid';
+    }
+  });
+  const searchQuery = externalSearch !== undefined ? externalSearch : localSearch;
+  const setSearchQuery = setLocalSearch;
   const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -317,24 +330,26 @@ export const HomeView: React.FC<HomeViewProps> = ({
       base = activeNotes.filter((n) => n.notebookId === notebookId && (!folderId || n.folderId === folderId));
     } else if (section === 'tags') {
       base = tagFilter ? activeNotes.filter((n) => n.tagIds.includes(tagFilter)) : [...activeNotes];
-    } else if (section === 'search') {
-      const q = searchQuery.trim().toLowerCase();
-      if (!q) base = [...activeNotes];
-      else {
-        base = activeNotes.filter((n) => {
-          if (n.title.toLowerCase().includes(q)) return true;
-          const mapHit = n.mapDoc?.nodes?.some(
-            (nd) => nd.title.toLowerCase().includes(q) || (nd.formula ?? '').toLowerCase().includes(q) || (nd.body ?? '').toLowerCase().includes(q)
-          );
-          if (mapHit) return true;
-          const docHit = n.docDoc?.blocks?.some((b) => JSON.stringify(b).toLowerCase().includes(q));
-          if (docHit) return true;
-          if ((n.studyDoc?.pdfName ?? '').toLowerCase().includes(q)) return true;
-          return n.tagIds.some((tid) => tags.find((t) => t.id === tid)?.name.toLowerCase().includes(q));
-        });
-      }
     } else {
       base = [...activeNotes];
+    }
+
+    const q = searchQuery.trim().toLowerCase();
+    if (q) {
+      base = base.filter((n) => {
+        if (n.title.toLowerCase().includes(q)) return true;
+        const mapHit = n.mapDoc?.nodes?.some(
+          (nd) => nd.title.toLowerCase().includes(q) || (nd.formula ?? '').toLowerCase().includes(q) || (nd.body ?? '').toLowerCase().includes(q)
+        );
+        if (mapHit) return true;
+        if (n.mapDoc?.formulas?.some((f) => f.latex.toLowerCase().includes(q))) return true;
+        const docHit = n.docDoc?.blocks?.some((b) => JSON.stringify(b).toLowerCase().includes(q));
+        if (docHit) return true;
+        if (n.docDoc?.formulas?.some((f) => f.latex.toLowerCase().includes(q))) return true;
+        if (n.inkDoc?.pages?.some((p) => p.formulas?.some((f) => f.latex.toLowerCase().includes(q)))) return true;
+        if ((n.studyDoc?.pdfName ?? '').toLowerCase().includes(q)) return true;
+        return n.tagIds.some((tid) => tags.find((t) => t.id === tid)?.name.toLowerCase().includes(q));
+      });
     }
 
     if (kindFilter !== 'all') {
@@ -478,64 +493,55 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         )}
 
-        {/* 实体精装布纹书架 */}
+        {/* 紧凑型横排文集带 */}
         {section === 'home' && (
-          <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div className="section-bar">
-              <div className="section-title">手边文集</div>
+              <div className="section-title">手边文集 ({notebooks.length})</div>
             </div>
 
-            <div className="books-scroller" style={{ touchAction: 'pan-x' }}>
-              <div className="book-slot">
-                <button className="book-add-card" onClick={onNewNotebook}>
-                  <span className="book-add-circle">
-                    <Plus size={20} />
-                  </span>
-                  <span>新建文集</span>
-                </button>
-              </div>
-
+            <div className="binder-shelf-grid">
               {notebooks.map((nb) => {
                 const sp = semanticSpec(nb.cover);
+                const accentHex = dark ? sp.darkHex : sp.hex;
                 const cnt = activeNotes.filter((n) => n.notebookId === nb.id).length;
                 return (
-                  <div key={nb.id} className="book-slot">
-                    <div className="book-3d" onClick={() => onNavigate('notebook', nb.id, '')}>
-                      <div className="book-pages-edge" />
-                      <div
-                        className="book-cover-face"
-                        style={{ background: `linear-gradient(155deg, ${sp.hex} 0%, ${sp.hex}CC 100%)` }}
-                      >
-                        <img
-                          className="book-cover-img"
-                          src={`./motu-assets/images/cover_${nb.cover}-light.webp`}
-                          alt=""
-                          onError={(e) => {
-                            e.currentTarget.style.display = 'none';
-                          }}
-                        />
-                        <div className="book-spine-groove" />
-                        <button
-                          className="book-more-btn"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            const r = e.currentTarget.getBoundingClientRect();
-                            setBookMenuTarget({ nb, x: r.left, y: r.bottom + 6 });
-                          }}
-                          title="文集选项"
-                        >
-                          <DotsThree size={16} weight="bold" />
-                        </button>
-                        <div style={{ marginTop: 14, opacity: 0.88, zIndex: 2 }}>
-                          <Graph size={34} weight="duotone" color="rgba(255,255,255,0.85)" />
-                        </div>
-                        <span className="book-count-badge">{cnt} 篇</span>
+                  <div
+                    key={nb.id}
+                    className="binder-card"
+                    onClick={() => onNavigate('notebook', nb.id, '')}
+                  >
+                    <span className="binder-spine-bar" style={{ background: accentHex }} />
+                    <div className="binder-card-body">
+                      <div className="binder-card-title">{nb.name}</div>
+                      <div className="binder-card-meta">
+                        <span>{cnt} 篇书页</span>
                       </div>
                     </div>
-                    <div className="book-name">{nb.name}</div>
+                    <button
+                      type="button"
+                      className="binder-more-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const r = e.currentTarget.getBoundingClientRect();
+                        setBookMenuTarget({
+                          nb,
+                          x: Math.min(window.innerWidth - 170, r.left - 110),
+                          y: Math.min(window.innerHeight - 160, r.bottom + 6)
+                        });
+                      }}
+                      title="文集选项"
+                    >
+                      <DotsThree size={16} weight="bold" />
+                    </button>
                   </div>
                 );
               })}
+
+              <button type="button" className="binder-card add-new" onClick={onNewNotebook}>
+                <Plus size={16} weight="bold" />
+                <span style={{ fontSize: 13, fontWeight: 600 }}>新建文集</span>
+              </button>
             </div>
           </section>
         )}
@@ -621,6 +627,31 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     {lbl}
                   </button>
                 ))}
+              </div>
+
+              <div className="seg-capsule" title="切换排版视图">
+                <button
+                  type="button"
+                  className={viewLayout === 'grid' ? 'active' : ''}
+                  onClick={() => {
+                    setViewLayout('grid');
+                    try { localStorage.setItem('motu_home_layout', 'grid'); } catch { /* ignore */ }
+                  }}
+                  title="卡片网格"
+                >
+                  <SquaresFour size={14} weight={viewLayout === 'grid' ? 'fill' : 'regular'} />
+                </button>
+                <button
+                  type="button"
+                  className={viewLayout === 'list' ? 'active' : ''}
+                  onClick={() => {
+                    setViewLayout('list');
+                    try { localStorage.setItem('motu_home_layout', 'list'); } catch { /* ignore */ }
+                  }}
+                  title="紧凑列表"
+                >
+                  <Rows size={14} weight={viewLayout === 'list' ? 'fill' : 'regular'} />
+                </button>
               </div>
 
               <div style={{ position: 'relative' }}>
@@ -717,6 +748,58 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   </button>
                 </div>
               )}
+            </div>
+          ) : viewLayout === 'list' ? (
+            <div className="notes-list-view">
+              {sortedNotes.map((note) => {
+                const nb = notebooks.find((x) => x.id === note.notebookId);
+                const isSel = selectedIds.includes(note.id);
+                return (
+                  <div
+                    key={note.id}
+                    className={`note-list-row ${isSel ? 'selected' : ''}`}
+                    onClick={() => {
+                      if (selecting) toggleSelect(note.id);
+                      else if (!note.trashed) onOpenNote(note.id);
+                    }}
+                  >
+                    <span className="note-kind-badge">{KIND_LABELS[note.kind]}</span>
+                    <div style={{ minWidth: 0 }}>
+                      <div className="note-title">{note.title || '未命名画布'}</div>
+                      <div className="note-meta">
+                        <span>{nb?.name ?? '散页'}</span>
+                        <span>·</span>
+                        <span>{formatRelativeTime(note.updatedAt)}</span>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      {note.pinned && <PushPin size={14} weight="fill" color="var(--accent)" />}
+                      {note.starred && <Star size={14} weight="fill" color="var(--star-gold)" />}
+                    </div>
+                    <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)', whiteSpace: 'nowrap' }}>
+                      {note.tagIds.length > 0 ? `#${tags.find((t) => t.id === note.tagIds[0])?.name ?? ''}` : ''}
+                    </span>
+                    {!selecting && (
+                      <button
+                        className="icon-round-btn"
+                        style={{ width: 28, height: 28 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const r = e.currentTarget.getBoundingClientRect();
+                          setNoteMenuTarget({
+                            note,
+                            x: Math.min(window.innerWidth - 180, r.left - 120),
+                            y: Math.min(window.innerHeight - 280, r.bottom + 6)
+                          });
+                        }}
+                        title="更多操作"
+                      >
+                        <DotsThree size={16} weight="bold" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <div className="notes-grid">

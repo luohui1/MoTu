@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  ArrowsOutCardinal,
   CaretDown,
   CaretRight,
   ChartBar,
@@ -38,6 +39,7 @@ import {
   Appearance,
   DocBlock,
   DocBlockType,
+  FormulaWidgetItem,
   InkShapeItem,
   InkStroke,
   NoteItem,
@@ -54,6 +56,8 @@ import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModa
 import { SmartAudioPlayer, SmartImage, SmartVideoPlayer } from '../components/MediaRenderer';
 import { ShapeStudioPanel, ShapeStyleConfig } from '../components/ShapeStudioPanel';
 import { CanvasWidgetsOverlay } from '../components/CanvasWidgetsOverlay';
+import { EditableMathBox } from '../formula/EditableMathBox';
+import { FormulaWidgetsLayer } from '../formula/FormulaWidgetsLayer';
 
 interface NoteBlockEditorProps {
   note: NoteItem;
@@ -438,7 +442,31 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   const [tocOpen, setTocOpen] = useState(false);
   const [insertMenuOpen, setInsertMenuOpen] = useState(false);
   const [canvasSel, setCanvasSel] = useState<{ kind: 'shape' | 'media' | 'sticky'; id: string } | null>(null);
+  const [selectedFormulaId, setSelectedFormulaId] = useState<string | null>(null);
   const mdInputRef = useRef<HTMLInputElement>(null);
+
+  const docFormulas = note.docDoc?.formulas ?? [];
+  const updateDocFormulas = (nextFormulas: FormulaWidgetItem[]) => {
+    onUpdateNote((prev) => ({
+      ...prev,
+      updatedAt: Date.now(),
+      docDoc: { ...(prev.docDoc ?? { blocks }), formulas: nextFormulas }
+    }));
+  };
+
+  const addFloatingFormula = (latex: string) => {
+    if (!latex.trim()) return;
+    const count = docFormulas.length;
+    const item: FormulaWidgetItem = {
+      id: uid('fwi'),
+      latex,
+      x: 340 + (count % 3) * 24,
+      y: 110 + (count % 6) * 64,
+      fontSize: 21
+    };
+    updateDocFormulas([...docFormulas, item]);
+    setSelectedFormulaId(item.id);
+  };
 
   const activePaper = useMemo(
     () => papers.find((p) => p.id === note.paperId),
@@ -695,16 +723,13 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
               onOpenFormulaStudio({
                 initialLatex: '',
                 initialTab: 'handwrite',
-                onApply: (latex) => {
-                  if (latex) {
-                    insertBlockAfter(focusedBlockId, { id: uid('blk'), type: 'math', latex });
-                  }
-                }
+                onApply: (latex) => addFloatingFormula(latex)
               })
             }
+            title="手写或套用结构模板，插入可移动、可修改数字的公式组件"
           >
             <FunctionIcon size={14} />
-            <span>公式 / 手写识别</span>
+            <span>插入公式</span>
           </button>
           <button
             type="button"
@@ -811,7 +836,11 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
               : undefined
           }
         >
-          <div className="doc-paper">
+          <div
+            className="doc-paper"
+            style={{ position: 'relative' }}
+            onClick={() => setSelectedFormulaId(null)}
+          >
             <input
               type="text"
               className="doc-title-input"
@@ -1283,23 +1312,9 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
                       <div className="doc-math-card">
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                           <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-tertiary)' }}>
-                            KaTeX 数学公式块
+                            交互公式块（点击数字可直接编辑）
                           </span>
-                          <div style={{ display: 'flex', gap: 6 }}>
-                            <button
-                              type="button"
-                              className="pill-tab"
-                              style={{ fontSize: 11.5, padding: '3px 9px' }}
-                              onClick={() =>
-                                onOpenFormulaStudio({
-                                  initialLatex: block.latex,
-                                  initialTab: 'symbols',
-                                  onApply: (latex) => replaceBlock(block.id, { ...block, latex })
-                                })
-                              }
-                            >
-                              符号盘编辑
-                            </button>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                             <button
                               type="button"
                               className="pill-tab"
@@ -1312,22 +1327,30 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
                                 })
                               }
                             >
-                              <MagicWand size={11} style={{ marginRight: 3, verticalAlign: '-1px' }} />
-                              手写识别覆盖
+                              公式编辑器
+                            </button>
+                            <button
+                              type="button"
+                              className="pill-tab"
+                              style={{ fontSize: 11.5, padding: '3px 9px', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                              onClick={() => {
+                                addFloatingFormula(block.latex);
+                                deleteBlock(block.id);
+                              }}
+                              title="转为可在纸页上任意拖拽的自由公式组件"
+                            >
+                              <ArrowsOutCardinal size={12} />
+                              <span>转为自由移动组件</span>
                             </button>
                           </div>
                         </div>
-                        <div
-                          style={{ cursor: 'pointer', padding: '6px 4px' }}
-                          onClick={() =>
-                            onOpenFormulaStudio({
-                              initialLatex: block.latex,
-                              initialTab: 'symbols',
-                              onApply: (latex) => replaceBlock(block.id, { ...block, latex })
-                            })
-                          }
-                        >
-                          <MathView latex={block.latex} displayMode />
+                        <div style={{ padding: '8px 4px', display: 'flex', justifyContent: 'center' }}>
+                          <EditableMathBox
+                            latex={block.latex}
+                            editable
+                            fontSize={20}
+                            onChangeLatex={(latex) => replaceBlock(block.id, { ...block, latex })}
+                          />
                         </div>
                         {block.caption !== undefined && (
                           <input
@@ -1873,6 +1896,26 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
                 </div>
               )}
             </div>
+
+            <FormulaWidgetsLayer
+              formulas={docFormulas}
+              interactive
+              scale={1}
+              dark={appearance === 'dark'}
+              selectedId={selectedFormulaId}
+              onSelect={setSelectedFormulaId}
+              onChange={updateDocFormulas}
+              onEditWithModal={(fw) =>
+                onOpenFormulaStudio({
+                  initialLatex: fw.latex,
+                  initialTab: 'handwrite',
+                  onApply: (lx) => {
+                    if (!lx) return;
+                    updateDocFormulas(docFormulas.map((x) => (x.id === fw.id ? { ...x, latex: lx } : x)));
+                  }
+                })
+              }
+            />
           </div>
         </div>
       </div>

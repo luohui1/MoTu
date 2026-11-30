@@ -32,6 +32,7 @@ import {
   AiVisionPrefs,
   BrushSettings,
   CanvasMediaItem,
+  FormulaWidgetItem,
   InkShapeItem,
   InkStroke,
   MapDocument,
@@ -72,6 +73,8 @@ import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModa
 import { SmartImage, SmartVideoPlayer } from '../components/MediaRenderer';
 import { ShapeStudioPanel, ShapeStyleConfig } from '../components/ShapeStudioPanel';
 import { CanvasWidgetsOverlay } from '../components/CanvasWidgetsOverlay';
+import { EditableMathBox } from '../formula/EditableMathBox';
+import { FormulaWidgetsLayer } from '../formula/FormulaWidgetsLayer';
 
 interface MindMapEditorProps {
   note: NoteItem;
@@ -170,6 +173,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const [shapesOpen, setShapesOpen] = useState(false);
   const [compMenuOpen, setCompMenuOpen] = useState(false);
   const [selectedWidget, setSelectedWidget] = useState<{ kind: 'shape' | 'media' | 'sticky'; id: string } | null>(null);
+  const [selectedFormulaId, setSelectedFormulaId] = useState<string | null>(null);
   const [newTodoDraft, setNewTodoDraft] = useState('');
   const [newTagDraft, setNewTagDraft] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -655,6 +659,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     setSelectedRelId(null);
     setSelectedFrameId(null);
     setSelectedWidget(null);
+    setSelectedFormulaId(null);
     setCompMenuOpen(false);
     setLinkFromId(null);
     setLassoIds([]);
@@ -847,6 +852,27 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     commitDoc({ ...doc, mediaItems: [...(doc.mediaItems ?? []), item] });
     setBrush({ ...activeBrush, tool: 'hand' });
     setSelectedWidget({ kind: 'media', id: item.id });
+    setSelectedFormulaId(null);
+  };
+
+  const insertMapFormulaWidget = (latex: string) => {
+    if (!latex.trim()) return;
+    const count = doc.formulas?.length ?? 0;
+    const cx = Math.round((vpSize.w / 2 - pan.x) / zoom - 90 + (count % 4) * 24);
+    const cy = Math.round((vpSize.h / 2 - pan.y) / zoom - 32 + (count % 4) * 44);
+    const fw: FormulaWidgetItem = {
+      id: uid('fwi'),
+      latex,
+      x: cx,
+      y: cy,
+      fontSize: 20
+    };
+    commitDoc({ ...doc, formulas: [...(doc.formulas ?? []), fw] });
+    setBrush({ ...activeBrush, tool: 'hand' });
+    selectNode(null);
+    setSelectedWidget(null);
+    setSelectedFormulaId(fw.id);
+    setCompMenuOpen(false);
   };
 
   const insertSummaryBracket = () => {
@@ -1078,7 +1104,10 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             selected={selectedWidget}
             onSelect={(w) => {
               setSelectedWidget(w);
-              if (w) selectNode(null);
+              if (w) {
+                selectNode(null);
+                setSelectedFormulaId(null);
+              }
             }}
             onChangeShapes={(shapes) => {
               setDoc((d) => {
@@ -1101,6 +1130,44 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 return next;
               });
             }}
+          />
+
+          <FormulaWidgetsLayer
+            formulas={doc.formulas ?? []}
+            interactive={isHand}
+            scale={zoom}
+            dark={dark}
+            selectedId={selectedFormulaId}
+            onSelect={(fid) => {
+              setSelectedFormulaId(fid);
+              if (fid) {
+                selectNode(null);
+                setSelectedWidget(null);
+              }
+            }}
+            onChange={(formulas) => {
+              setDoc((d) => {
+                const next = { ...d, formulas };
+                onUpdateNote({ mapDoc: next, updatedAt: Date.now() });
+                return next;
+              });
+            }}
+            onEditWithModal={
+              onOpenFormulaStudio
+                ? (fw) =>
+                    onOpenFormulaStudio({
+                      initialLatex: fw.latex,
+                      initialTab: 'handwrite',
+                      onApply: (lx) => {
+                        if (!lx) return;
+                        commitDoc({
+                          ...doc,
+                          formulas: (doc.formulas ?? []).map((x) => (x.id === fw.id ? { ...x, latex: lx } : x))
+                        });
+                      }
+                    })
+                : undefined
+            }
           />
 
           {visibleNodes.map((n) => {
@@ -1138,6 +1205,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   e.stopPropagation();
                   setCtxMoreOpen(false);
                   setSelectedWidget(null);
+                  setSelectedFormulaId(null);
                   if (linkFromId && linkFromId !== n.id) {
                     const rel = { id: uid('rel'), fromId: linkFromId, toId: n.id, label: '关联', arrow: 'to' as const };
                     commitDoc({ ...doc, relations: [...doc.relations, rel] });
@@ -1248,8 +1316,16 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 )}
 
                 {n.formula && !isEdit && (
-                  <div style={{ marginTop: 4, overflowX: 'auto', fontSize: 13 }}>
-                    <MathView latex={n.formula} />
+                  <div
+                    style={{ marginTop: 4, overflowX: 'auto', fontSize: 13 }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                  >
+                    <EditableMathBox
+                      latex={n.formula}
+                      editable={isHand}
+                      fontSize={14}
+                      onChangeLatex={(lx) => patchNode(n.id, { formula: lx })}
+                    />
                   </div>
                 )}
 
@@ -1445,6 +1521,22 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             <Plus size={15} weight="bold" />
             <span>空白卡</span>
           </button>
+          {onOpenFormulaStudio && (
+            <button
+              className="pencase-action-btn"
+              onClick={() =>
+                onOpenFormulaStudio({
+                  initialLatex: '',
+                  initialTab: 'handwrite',
+                  onApply: (lx) => insertMapFormulaWidget(lx)
+                })
+              }
+              title="手写或结构模板插入可自由移动公式组件"
+            >
+              <FunctionIcon size={15} />
+              <span>插入公式</span>
+            </button>
+          )}
           <button
             className={`pencase-action-btn ${compMenuOpen ? 'active' : ''}`}
             style={{ fontWeight: 600 }}
@@ -1520,6 +1612,21 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
               <NoteIcon size={14} />
               <span>贴入彩色便利贴</span>
             </button>
+            {onOpenFormulaStudio && (
+              <button
+                onClick={() => {
+                  setCompMenuOpen(false);
+                  onOpenFormulaStudio({
+                    initialLatex: '',
+                    initialTab: 'handwrite',
+                    onApply: (lx) => insertMapFormulaWidget(lx)
+                  });
+                }}
+              >
+                <FunctionIcon size={14} />
+                <span>插入自由公式组件</span>
+              </button>
+            )}
             <button
               onClick={() => {
                 addFrame();

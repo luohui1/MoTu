@@ -205,6 +205,15 @@ export interface InkTextItem {
   latex?: string;
 }
 
+export interface FormulaWidgetItem {
+  id: string;
+  latex: string;
+  x: number;
+  y: number;
+  fontSize?: number;
+  color?: string;
+}
+
 export interface MaskTapeItem {
   id: string;
   x: number;
@@ -224,6 +233,7 @@ export interface MapDocument {
   mediaItems?: CanvasMediaItem[];
   stickies?: StickyNoteItem[];
   summaries?: MindSummaryItem[];
+  formulas?: FormulaWidgetItem[];
   layout?: MapLayout;
   view?: {
     panX: number;
@@ -241,6 +251,7 @@ export interface InkPage {
   shapes?: InkShapeItem[];
   media?: CanvasMediaItem[];
   stickies?: StickyNoteItem[];
+  formulas?: FormulaWidgetItem[];
 }
 
 export interface InkDocument {
@@ -290,6 +301,7 @@ export type DocBlock =
 export interface DocDocument {
   blocks: DocBlock[];
   linkedNoteIds?: string[];
+  formulas?: FormulaWidgetItem[];
 }
 
 export interface StudyHighlight {
@@ -380,7 +392,6 @@ export type HomeSection =
   | 'starred'
   | 'notebook'
   | 'tags'
-  | 'templates'
   | 'search'
   | 'trash';
 

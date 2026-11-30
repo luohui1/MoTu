@@ -1,500 +1,623 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { motion } from 'motion/react';
 import {
   ArrowCounterClockwise,
+  CaretDown,
+  CaretUp,
   Check,
+  Code,
   Eraser,
   Function as FunctionIcon,
+  Image as ImageIcon,
   PenNib,
-  Scan,
-  UploadSimple,
+  Sparkle,
   X
 } from '@phosphor-icons/react';
 import { AiVisionPrefs, InkStroke, SymbolGroup } from '../types';
-import { MathView } from './MathView';
 import { drawInkStroke } from '../ink/strokeRenderer';
 import {
   HANDWRITE_FORMULA_PRESETS,
-  isMfrModelCached,
-  MfrProgress,
   recognizeFormulaCanvas,
   recognizeFormulaVisionApi,
   recognizeStrokesFormula
 } from './formulaOcr';
+import {
+  insertStructureSnippet,
+  WORD_FORMULA_TEMPLATES,
+  WORD_SYMBOL_PALETTE
+} from './formulaAst';
+import { EditableMathBox } from './EditableMathBox';
 
 interface FormulaStudioModalProps {
   open: boolean;
-  initialLatex?: string;
+  initialLatex: string;
   initialTab?: 'symbols' | 'handwrite';
-  symbolGroups: SymbolGroup[];
+  symbolGroups?: SymbolGroup[];
   aiVision?: AiVisionPrefs;
   onClose: () => void;
   onConfirm: (latex: string) => void;
 }
 
-const QUICK_FORMULAS: Array<{ label: string; latex: string }> = [
-  { label: '分式', latex: '\\frac{a}{b}' },
-  { label: '定积分', latex: '\\int_{a}^{b} f(x)\\,dx' },
-  { label: '求根公式', latex: 'x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}' },
-  { label: '级数和', latex: '\\sum_{n=1}^{\\infty} \\frac{1}{n^2} = \\frac{\\pi^2}{6}' },
-  { label: '矩阵', latex: '\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}' },
-  { label: '极限定义', latex: '\\lim_{x \\to 0} \\frac{\\sin x}{x} = 1' }
-];
+const PAD_W = 580;
+const PAD_H = 185;
 
 export const FormulaStudioModal: React.FC<FormulaStudioModalProps> = ({
   open,
-  initialLatex = '',
-  initialTab = 'symbols',
-  symbolGroups,
+  initialLatex,
+  initialTab,
+  symbolGroups = [],
   aiVision,
   onClose,
   onConfirm
 }) => {
-  const [tab, setTab] = useState<'symbols' | 'handwrite'>(initialTab);
-  const [latex, setLatex] = useState(initialLatex);
-  const [activeGroupId, setActiveGroupId] = useState(symbolGroups[0]?.id ?? 'common');
+  const [latex, setLatex] = useState(initialLatex || '');
+  const [activeSlotId, setActiveSlotId] = useState<string | null>(null);
   const [strokes, setStrokes] = useState<InkStroke[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState<MfrProgress | null>(null);
-  const [statusNote, setStatusNote] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
-  const [modelCached, setModelCached] = useState(false);
+  const [recognizing, setRecognizing] = useState(false);
+  const [ocrStatus, setOcrStatus] = useState('');
+  const [showRawLatex, setShowRawLatex] = useState(false);
+  const [showMoreSymbols, setShowMoreSymbols] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const drawingRef = useRef<InkStroke | null>(null);
-  const latexInputRef = useRef<HTMLTextAreaElement>(null);
-  const imgInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const drawingStrokeRef = useRef<InkStroke | null>(null);
+  const debounceRef = useRef<number | null>(null);
+  const dirtyStrokesRef = useRef(false);
+  const inFlightPromiseRef = useRef<Promise<string | null> | null>(null);
 
   useEffect(() => {
-    if (open) {
-      setLatex(initialLatex);
-      setTab(initialTab);
-      setErrorMsg('');
-      setStatusNote('');
-      if (symbolGroups.length > 0 && !symbolGroups.some((g) => g.id === activeGroupId)) {
-        setActiveGroupId(symbolGroups[0].id);
-      }
-      isMfrModelCached().then(setModelCached).catch(() => setModelCached(false));
+    if (!open) return;
+    setLatex(initialLatex || '');
+    setActiveSlotId(null);
+    setStrokes([]);
+    setRecognizing(false);
+    setOcrStatus('');
+    setShowRawLatex(false);
+    setShowMoreSymbols(initialTab === 'symbols');
+    dirtyStrokesRef.current = false;
+    drawingStrokeRef.current = null;
+    if (debounceRef.current) {
+      window.clearTimeout(debounceRef.current);
+      debounceRef.current = null;
     }
-  }, [open, initialLatex, initialTab, symbolGroups, activeGroupId]);
+  }, [open, initialLatex, initialTab]);
 
-  const redrawPad = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
+  const redrawPad = useCallback((list: InkStroke[], activeStroke: InkStroke | null = null) => {
+    const cvs = canvasRef.current;
+    if (!cvs) return;
+    const ctx = cvs.getContext('2d');
     if (!ctx) return;
-    const dpr = Math.max(1, window.devicePixelRatio || 1);
-    const w = canvas.clientWidth || 680;
-    const h = canvas.clientHeight || 230;
-    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-    }
-    ctx.save();
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, w, h);
 
-    // 淡雅辅助参考线
-    ctx.strokeStyle = '#EEF1F6';
+    ctx.clearRect(0, 0, PAD_W, PAD_H);
+
+    // 淡雅信笺横线辅助书写基线
+    ctx.save();
+    ctx.strokeStyle = 'rgba(130, 145, 168, 0.14)';
     ctx.lineWidth = 1;
-    for (let y = 36; y < h; y += 36) {
+    for (let y = 46; y < PAD_H; y += 46) {
       ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(w, y);
+      ctx.moveTo(16, y);
+      ctx.lineTo(PAD_W - 16, y);
       ctx.stroke();
     }
-
-    const all = drawingRef.current ? [...strokes, drawingRef.current] : strokes;
-    for (const s of all) {
-      drawInkStroke(ctx, s);
-    }
     ctx.restore();
-  }, [strokes]);
+
+    list.forEach((st) => drawInkStroke(ctx, st, false));
+    if (activeStroke) drawInkStroke(ctx, activeStroke, true);
+  }, []);
 
   useEffect(() => {
-    if (!open || tab !== 'handwrite') return;
-    redrawPad();
-  }, [open, tab, redrawPad]);
+    if (!open) return;
+    const raf = requestAnimationFrame(() => redrawPad(strokes, null));
+    return () => cancelAnimationFrame(raf);
+  }, [open, strokes, redrawPad]);
+
+  const runAutoRecognize = useCallback(
+    async (strokeList: InkStroke[]): Promise<string | null> => {
+      if (strokeList.length === 0) return null;
+      dirtyStrokesRef.current = false;
+      setRecognizing(true);
+      setOcrStatus('正在识别手写公式…');
+
+    const task = (async (): Promise<string | null> => {
+        try {
+          const res = await recognizeStrokesFormula(strokeList, aiVision, (prog) => {
+            setOcrStatus(
+              prog.percent !== undefined ? `${prog.message} ${Math.round(prog.percent)}%` : prog.message
+            );
+          });
+          if (res.latex) {
+            setLatex(res.latex);
+            setOcrStatus('手写已转成可编辑公式');
+            return res.latex;
+          }
+          setOcrStatus('暂未识别，请补写笔画或直接点上方结构模板');
+          return null;
+        } catch {
+          setOcrStatus('识别服务忙，可直接选用上方结构模板');
+          return null;
+        } finally {
+          setRecognizing(false);
+          inFlightPromiseRef.current = null;
+        }
+      })();
+
+      inFlightPromiseRef.current = task;
+      return task;
+    },
+    [aiVision]
+  );
+
+  const scheduleAutoRecognize = useCallback(
+    (nextList: InkStroke[]) => {
+      if (debounceRef.current) {
+        window.clearTimeout(debounceRef.current);
+        debounceRef.current = null;
+      }
+      if (nextList.length === 0) {
+        dirtyStrokesRef.current = false;
+        setOcrStatus('');
+        return;
+      }
+      dirtyStrokesRef.current = true;
+      setOcrStatus('停笔后自动识别…');
+      debounceRef.current = window.setTimeout(() => {
+        debounceRef.current = null;
+        void runAutoRecognize(nextList);
+      }, 650);
+    },
+    [runAutoRecognize]
+  );
 
   if (!open) return null;
 
-  const currentGroup = symbolGroups.find((g) => g.id === activeGroupId) ?? symbolGroups[0];
-
-  const insertSnippet = (snippet: string) => {
-    const el = latexInputRef.current;
-    if (!el) {
-      setLatex((prev) => (prev ? `${prev} ${snippet}` : snippet));
-      return;
-    }
-    const start = el.selectionStart ?? latex.length;
-    const end = el.selectionEnd ?? latex.length;
-    const next = latex.slice(0, start) + snippet + latex.slice(end);
-    setLatex(next);
-    requestAnimationFrame(() => {
-      el.focus();
-      const pos = start + snippet.length;
-      el.setSelectionRange(pos, pos);
-    });
-  };
-
-  const toCanvasCoords = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
+  const mapPointer = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const cvs = canvasRef.current!;
+    const rect = cvs.getBoundingClientRect();
     return {
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
-      p: e.pressure > 0 ? e.pressure : 0.6
+      x: ((e.clientX - rect.left) * PAD_W) / Math.max(1, rect.width),
+      y: ((e.clientY - rect.top) * PAD_H) / Math.max(1, rect.height),
+      p: e.pressure > 0 && e.pressure !== 0.5 ? e.pressure : 0.65
     };
   };
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.button === 2) return;
+  const handlePadDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
-    const pt = toCanvasCoords(e);
-    drawingRef.current = {
-      id: `fw_${Date.now()}`,
+    if (debounceRef.current) {
+      window.clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+    const pt = mapPointer(e);
+    const stroke: InkStroke = {
+      id: `fw_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       tool: 'fountain',
-      color: '#1C1B19',
-      width: 3.8,
-      thinning: 0.62,
-      streamline: 0.5,
-      opacity: 1,
-      points: [pt]
+      color: '#1E293B',
+      width: 3.4,
+      points: [{ x: pt.x, y: pt.y, p: pt.p }]
     };
-    redrawPad();
+    drawingStrokeRef.current = stroke;
+    redrawPad(strokes, stroke);
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!drawingRef.current) return;
-    drawingRef.current.points.push(toCanvasCoords(e));
-    redrawPad();
+  const handlePadMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const cur = drawingStrokeRef.current;
+    if (!cur) return;
+    const pt = mapPointer(e);
+    const prev = cur.points[cur.points.length - 1];
+    if (prev && Math.hypot(pt.x - prev.x, pt.y - prev.y) < 1.5) return;
+    cur.points.push({ x: pt.x, y: pt.y, p: pt.p });
+    redrawPad(strokes, cur);
   };
 
-  const handlePointerUp = () => {
-    if (!drawingRef.current) return;
-    const finished = drawingRef.current;
-    drawingRef.current = null;
-    if (finished.points.length >= 1) {
-      setStrokes((prev) => [...prev, finished]);
+  const handlePadUp = () => {
+    const cur = drawingStrokeRef.current;
+    drawingStrokeRef.current = null;
+    if (!cur) return;
+    if (cur.points.length < 2) {
+      cur.points.push({ x: cur.points[0].x + 1, y: cur.points[0].y + 0.5, p: cur.points[0].p });
     }
+    const nextList = [...strokes, cur];
+    setStrokes(nextList);
+    scheduleAutoRecognize(nextList);
   };
 
-  const handleRecognizeStrokes = async () => {
-    setBusy(true);
-    setErrorMsg('');
-    setProgress({ stage: 'preprocess', message: '准备识别画布...' });
-    try {
-      const res = await recognizeStrokesFormula(strokes, aiVision, setProgress);
-      setLatex(res.latex);
-      setStatusNote(`${res.engine === 'vision-api' ? 'Vision API' : 'Pix2Text-MFR ONNX'} · ${res.elapsedMs}ms · ${res.sourceNote}`);
-      setModelCached(true);
-    } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-      setProgress(null);
-    }
+  const handleUndoStroke = () => {
+    const nextList = strokes.slice(0, -1);
+    setStrokes(nextList);
+    scheduleAutoRecognize(nextList);
   };
 
-  const handleUploadImageOcr = async (file: File) => {
-    setBusy(true);
-    setErrorMsg('');
-    setProgress({ stage: 'preprocess', message: '正在读取公式图片并裁边识别...' });
-    try {
-      const url = URL.createObjectURL(file);
-      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const el = new Image();
-        el.onload = () => resolve(el);
-        el.onerror = () => reject(new Error('图片加载失败'));
-        el.src = url;
-      });
-      URL.revokeObjectURL(url);
-      const canvas = document.createElement('canvas');
-      canvas.width = img.width;
-      canvas.height = img.height;
-      const ctx = canvas.getContext('2d')!;
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0);
-
-      const res =
-        aiVision?.enabled && aiVision.apiKey.trim()
-          ? await recognizeFormulaVisionApi(canvas, aiVision)
-          : await recognizeFormulaCanvas(canvas, setProgress);
-      setLatex(res.latex);
-      setStatusNote(`图片识图成功 · ${res.elapsedMs}ms · ${res.sourceNote}`);
-      setModelCached(true);
-    } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-      setProgress(null);
+  const handleClearPad = () => {
+    if (debounceRef.current) {
+      window.clearTimeout(debounceRef.current);
+      debounceRef.current = null;
     }
+    dirtyStrokesRef.current = false;
+    setStrokes([]);
+    setOcrStatus('');
+  };
+
+  const handleApplyPreset = (presetIdx: number) => {
+    const preset = HANDWRITE_FORMULA_PRESETS[presetIdx];
+    if (!preset) return;
+    if (debounceRef.current) {
+      window.clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+    const scaled = preset.strokes.map((st) => ({
+      ...st,
+      color: '#1E293B',
+      width: Math.min(3.6, st.width),
+      points: st.points.map((pt) => ({ ...pt, x: pt.x * 0.96, y: pt.y * 0.72 }))
+    }));
+    setStrokes(scaled);
+    setLatex(preset.previewFormula);
+    setOcrStatus('已载入手写示例，正在同步识别校验…');
+    void runAutoRecognize(scaled);
+  };
+
+  const handleImageUpload = async (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = async () => {
+        const cvs = document.createElement('canvas');
+        cvs.width = PAD_W;
+        cvs.height = PAD_H;
+        const ctx = cvs.getContext('2d');
+        if (!ctx) return;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, PAD_W, PAD_H);
+        const ratio = Math.min((PAD_W - 24) / img.width, (PAD_H - 20) / img.height);
+        const dw = img.width * ratio;
+        const dh = img.height * ratio;
+        ctx.drawImage(img, (PAD_W - dw) / 2, (PAD_H - dh) / 2, dw, dh);
+        setRecognizing(true);
+        setOcrStatus('正在识别上传图片中的公式…');
+        try {
+          let res;
+          if (aiVision?.enabled && aiVision.apiKey) {
+            try {
+              res = await recognizeFormulaVisionApi(cvs, aiVision);
+            } catch {
+              res = await recognizeFormulaCanvas(cvs, (p) => setOcrStatus(p.message));
+            }
+          } else {
+            res = await recognizeFormulaCanvas(cvs, (p) => setOcrStatus(p.message));
+          }
+          if (res.latex) {
+            setLatex(res.latex);
+            setOcrStatus('图片公式已提取，可直接点选内部数字修改');
+          } else {
+            setOcrStatus('未能从图片识别到明确公式');
+          }
+        } catch {
+          setOcrStatus('图片公式识别失败');
+        } finally {
+          setRecognizing(false);
+        }
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleInsertClick = async () => {
+    if (debounceRef.current) {
+      window.clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+    let finalLatex = latex.trim();
+    // 若用户刚手写完且尚未有可读公式结果，才等待本次识别完成；若已有公式内容则立刻插入不阻塞
+    if (!finalLatex && inFlightPromiseRef.current) {
+      const awaited = await Promise.race([
+        inFlightPromiseRef.current,
+        new Promise<null>((r) => setTimeout(() => r(null), 6000))
+      ]);
+      if (awaited) finalLatex = awaited.trim();
+    } else if (!finalLatex && dirtyStrokesRef.current && strokes.length > 0) {
+      const recognized = await Promise.race([
+        runAutoRecognize(strokes),
+        new Promise<null>((r) => setTimeout(() => r(null), 6000))
+      ]);
+      if (recognized) finalLatex = recognized.trim();
+    }
+    if (!finalLatex) {
+      finalLatex = '\\square';
+    }
+    onConfirm(finalLatex);
+    onClose();
   };
 
   return (
-    <motion.div
-      className="modal-backdrop"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.16 }}
-      onClick={onClose}
-    >
-      <motion.div
-        className="formula-modal-card"
-        initial={{ opacity: 0, scale: 0.96, y: 12 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+    <div className="modal-backdrop" style={{ zIndex: 180 }} onClick={onClose}>
+      <div
+        className="modal-card"
+        style={{ width: 'min(680px, 95vw)', padding: 20, gap: 14, maxHeight: '92vh', overflowY: 'auto' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="modal-head">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div className="desk-brand-mark" style={{ width: 32, height: 32, borderRadius: 10 }}>
-              <FunctionIcon size={17} weight="bold" />
-            </div>
-            <div>
-              <div style={{ fontSize: 15, fontWeight: 700 }}>公式工坊与 AI 手写公式识别</div>
-              <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>
-                KaTeX 实时排版 · Pix2Text-MFR 本地神经网络识别 {modelCached ? '· 模型已缓存' : ''}
-              </div>
-            </div>
+        {/* 头部 */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <FunctionIcon size={20} weight="duotone" style={{ color: 'var(--accent)' }} />
+            <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>
+              公式编辑器 · 手写直插
+            </span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {ocrStatus && (
+              <span
+                style={{
+                  fontSize: 11,
+                  padding: '3px 9px',
+                  borderRadius: 999,
+                  background: recognizing ? 'var(--accent-soft)' : 'var(--bg-pill)',
+                  color: recognizing ? 'var(--accent)' : 'var(--text-secondary)',
+                  fontWeight: 600,
+                  whiteSpace: 'nowrap',
+                  maxWidth: 185,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis'
+                }}
+              >
+                {ocrStatus}
+              </span>
+            )}
             <button
               type="button"
-              className={`pill-tab ${tab === 'symbols' ? 'active' : ''}`}
-              onClick={() => setTab('symbols')}
+              className="chip-action"
+              onClick={() => fileInputRef.current?.click()}
+              title="从本地公式截图导入识别"
             >
-              结构化与符号盘
+              <ImageIcon size={14} />
+              <span>传图识别</span>
             </button>
-            <button
-              type="button"
-              className={`pill-tab ${tab === 'handwrite' ? 'active' : ''}`}
-              onClick={() => setTab('handwrite')}
-            >
-              <PenNib size={13} weight="duotone" style={{ marginRight: 4, verticalAlign: '-2px' }} />
-              手写 / 截图识别
-            </button>
-            <button type="button" className="icon-round-btn" onClick={onClose} aria-label="关闭">
-              <X size={18} />
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) void handleImageUpload(file);
+              }}
+            />
+            <button type="button" className="icon-round-btn" style={{ width: 30, height: 30 }} onClick={onClose}>
+              <X size={16} />
             </button>
           </div>
         </div>
 
-        <div className="modal-body" style={{ gap: 12 }}>
-          {/* 实时 KaTeX 渲染预览区 */}
-          <div className="formula-preview-stage">
-            <MathView latex={latex} displayMode />
-          </div>
+        {/* 第一层：类 Word 结构模板带 */}
+        <div className="word-formula-ribbon">
+          {WORD_FORMULA_TEMPLATES.map((tpl) => (
+            <button
+              key={tpl.id}
+              type="button"
+              className="word-tpl-btn"
+              title={tpl.desc}
+              onClick={() => {
+                setLatex((cur) => insertStructureSnippet(cur, tpl.latex, activeSlotId));
+                setActiveSlotId(null);
+              }}
+            >
+              <span style={{ fontFamily: 'Cambria Math, serif', fontSize: 13.5, fontWeight: 700 }}>
+                {tpl.preview}
+              </span>
+              <span style={{ fontSize: 10.5, color: 'var(--text-tertiary)' }}>{tpl.label}</span>
+            </button>
+          ))}
+        </div>
 
-          {tab === 'symbols' ? (
-            <>
-              <div className="symbol-group-tabs">
-                {symbolGroups.map((g) => (
-                  <button
-                    key={g.id}
-                    type="button"
-                    className={`pill-tab ${currentGroup?.id === g.id ? 'active' : ''}`}
-                    onClick={() => setActiveGroupId(g.id)}
-                    style={{ whiteSpace: 'nowrap' }}
-                  >
-                    {g.name}
-                  </button>
-                ))}
-              </div>
-              <div className="symbol-grid">
-                {(currentGroup?.items ?? []).map((it, idx) => (
-                  <button
-                    key={`${it.latex}_${idx}`}
-                    type="button"
-                    className="symbol-key-btn"
-                    onClick={() => insertSnippet(it.latex)}
-                    title={it.latex}
-                  >
-                    <span>{it.glyph ?? it.latex}</span>
-                    <span className="symbol-key-sub">{it.label ?? it.latex}</span>
-                  </button>
-                ))}
-              </div>
-            </>
-          ) : (
-            <>
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                  <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>一键载入手写测试样：</span>
-                  {HANDWRITE_FORMULA_PRESETS.map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      className="btn-secondary"
-                      style={{ height: 28, fontSize: 12, padding: '0 10px' }}
-                      onClick={() => {
-                        setStrokes(preset.strokes.map((s) => ({ ...s, points: [...s.points] })));
-                        setErrorMsg('');
-                      }}
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
-                </div>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    style={{ height: 28, fontSize: 12, padding: '0 10px' }}
-                    onClick={() => setStrokes((prev) => prev.slice(0, -1))}
-                    disabled={strokes.length === 0 || busy}
-                  >
-                    <ArrowCounterClockwise size={12} style={{ marginRight: 4 }} />
-                    撤销一笔
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    style={{ height: 28, fontSize: 12, padding: '0 10px' }}
-                    onClick={() => setStrokes([])}
-                    disabled={strokes.length === 0 || busy}
-                  >
-                    <Eraser size={12} style={{ marginRight: 4 }} />
-                    清空画板
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    style={{ height: 28, fontSize: 12, padding: '0 10px' }}
-                    onClick={() => imgInputRef.current?.click()}
-                    disabled={busy}
-                  >
-                    <UploadSimple size={12} style={{ marginRight: 4 }} />
-                    上传公式图
-                  </button>
-                  <input
-                    ref={imgInputRef}
-                    type="file"
-                    accept="image/*"
-                    style={{ display: 'none' }}
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = '';
-                      if (f) void handleUploadImageOcr(f);
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div className="ocr-pad-wrap">
-                <canvas
-                  ref={canvasRef}
-                  style={{ width: '100%', height: 215, display: 'block', touchAction: 'none', cursor: 'crosshair' }}
-                  onPointerDown={handlePointerDown}
-                  onPointerMove={handlePointerMove}
-                  onPointerUp={handlePointerUp}
-                  onPointerCancel={handlePointerUp}
-                />
-                {strokes.length === 0 && (
-                  <div
-                    style={{
-                      position: 'absolute',
-                      inset: 0,
-                      pointerEvents: 'none',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: '#9ca3af',
-                      fontSize: 13
-                    }}
-                  >
-                    使用触控笔或鼠标在此手写数学公式，或点击上方「一键载入手写测试样」实测 Pix2Text ONNX 识别
-                  </div>
-                )}
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                <div style={{ fontSize: 12, color: errorMsg ? 'var(--danger)' : 'var(--text-secondary)' }}>
-                  {busy && progress ? (
-                    <span>
-                      {progress.message}
-                      {progress.percent !== undefined ? ` (${progress.percent}%)` : ''}
-                    </span>
-                  ) : errorMsg ? (
-                    errorMsg
-                  ) : statusNote ? (
-                    <span style={{ color: '#1ca872', fontWeight: 600 }}>已识别：{statusNote}</span>
-                  ) : aiVision?.enabled ? (
-                    `已启用视觉接口识别 (${aiVision.model})`
-                  ) : (
-                    '默认使用浏览器端 Pix2Text-MFR 量化 ONNX 模型（首次约 50MB，之后离线缓存秒开）'
-                  )}
-                </div>
-                <button
-                  type="button"
-                  className="btn-primary"
-                  style={{ height: 34, padding: '0 14px', flexShrink: 0 }}
-                  onClick={() => void handleRecognizeStrokes()}
-                  disabled={busy || strokes.length === 0}
-                >
-                  <Scan size={14} />
-                  <span>{busy ? '正在推理识别...' : 'AI 识别手写公式'}</span>
-                </button>
-              </div>
-            </>
+        {/* 常用符号快捷键与可选扩展符号 */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          {WORD_SYMBOL_PALETTE.map((sym) => (
+            <button
+              key={sym.latex}
+              type="button"
+              className="chip-action"
+              style={{ height: 28, padding: '0 9px', fontFamily: 'Cambria Math, serif', fontSize: 14 }}
+              title={sym.title}
+              onClick={() => {
+                setLatex((cur) => insertStructureSnippet(cur, sym.latex, activeSlotId));
+                setActiveSlotId(null);
+              }}
+            >
+              {sym.display}
+            </button>
+          ))}
+          {symbolGroups.length > 0 && (
+            <button
+              type="button"
+              className="chip-action"
+              style={{ height: 28, fontSize: 11.5 }}
+              onClick={() => setShowMoreSymbols((v) => !v)}
+            >
+              <span>更多符号</span>
+              {showMoreSymbols ? <CaretUp size={12} /> : <CaretDown size={12} />}
+            </button>
           )}
+        </div>
 
-          {/* LaTeX 源码微调与常见模板 */}
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>LaTeX 源码（可直接微调）</span>
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {QUICK_FORMULAS.map((q) => (
+        {showMoreSymbols && symbolGroups.length > 0 && (
+          <div
+            style={{
+              padding: 10,
+              borderRadius: 12,
+              background: 'var(--bg-paper)',
+              border: '1px solid var(--line-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+              maxHeight: 130,
+              overflowY: 'auto'
+            }}
+          >
+            {symbolGroups.map((grp) => (
+              <div key={grp.id} style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 11, color: 'var(--text-tertiary)', minWidth: 52 }}>{grp.name}</span>
+                {grp.items.map((item) => (
                   <button
-                    key={q.label}
+                    key={`${grp.id}_${item.latex}`}
                     type="button"
                     className="pill-tab"
-                    style={{ fontSize: 11.5, padding: '3px 8px' }}
-                    onClick={() => setLatex(q.latex)}
+                    style={{ padding: '2px 7px', fontSize: 12.5 }}
+                    onClick={() => setLatex((cur) => insertStructureSnippet(cur, item.latex, activeSlotId))}
+                    title={item.label || item.latex}
                   >
-                    {q.label}
+                    {item.glyph || item.label || item.latex}
                   </button>
                 ))}
               </div>
-            </div>
-            <textarea
-              ref={latexInputRef}
-              className="doc-code-textarea"
-              rows={2}
-              value={latex}
-              placeholder="输入或识别生成 LaTeX，例如 \\int_{-\\infty}^{+\\infty} e^{-x^2}\\,dx = \\sqrt{\\pi}"
-              onChange={(e) => setLatex(e.target.value)}
-              style={{
-                borderRadius: 12,
-                border: '1px solid var(--line-strong)',
-                padding: '9px 12px',
-                background: 'var(--bg-paper)'
-              }}
-            />
+            ))}
+          </div>
+        )}
+
+        {/* 第二层：类 Word 可点改数字公式预览框 */}
+        <div
+          style={{
+            minHeight: 88,
+            padding: '16px 18px',
+            borderRadius: 16,
+            background: 'var(--bg-content)',
+            border: '1.5px solid var(--line-strong)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
+            position: 'relative'
+          }}
+        >
+          <EditableMathBox
+            latex={latex}
+            editable
+            fontSize={25}
+            onChangeLatex={setLatex}
+            onActiveSlotChange={setActiveSlotId}
+          />
+
+          <div
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'flex-end',
+              gap: 6,
+              borderTop: '1px dashed var(--line-subtle)',
+              paddingTop: 8
+            }}
+          >
+            <button
+              type="button"
+              className="pill-tab"
+              style={{ fontSize: 11, padding: '2px 8px', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+              onClick={() => setShowRawLatex((v) => !v)}
+            >
+              <Code size={12} />
+              <span>{showRawLatex ? '收起源码' : 'LaTeX 源码'}</span>
+            </button>
+            <button
+              type="button"
+              className="pill-tab"
+              style={{ fontSize: 11, padding: '2px 8px' }}
+              onClick={() => setLatex('')}
+            >
+              清空公式
+            </button>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, paddingTop: 4 }}>
-            <button type="button" className="btn-secondary" onClick={() => setLatex('')}>
-              清空源码
-            </button>
+          {showRawLatex && (
+            <input
+              type="text"
+              value={latex}
+              onChange={(e) => setLatex(e.target.value)}
+              placeholder="如：\frac{-b \pm \sqrt{b^2 - 4ac}}{2a}"
+              style={{
+                width: '100%',
+                padding: '7px 10px',
+                borderRadius: 9,
+                border: '1px solid var(--line-subtle)',
+                background: 'var(--bg-paper)',
+                color: 'var(--text-primary)',
+                fontFamily: 'ui-monospace, Consolas, monospace',
+                fontSize: 12.5,
+                outline: 'none'
+              }}
+            />
+          )}
+        </div>
+
+        {/* 第三层：即写即插手写板（停笔自动识别） */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700, color: 'var(--text-secondary)' }}>
+              <PenNib size={15} weight="duotone" style={{ color: 'var(--accent)' }} />
+              <span>手写公式区（停笔即转公式，直接点插入即可）</span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              {HANDWRITE_FORMULA_PRESETS.slice(0, 3).map((p, i) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className="pill-tab"
+                  style={{ fontSize: 11, padding: '3px 8px', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                  onClick={() => handleApplyPreset(i)}
+                  title="写入示例手写笔画测试识别"
+                >
+                  <Sparkle size={11} />
+                  <span>{p.label.split(' ')[0]}</span>
+                </button>
+              ))}
+              <button type="button" className="chip-action" style={{ height: 26, fontSize: 11.5 }} onClick={handleUndoStroke}>
+                <ArrowCounterClockwise size={12} />
+                <span>撤销</span>
+              </button>
+              <button type="button" className="chip-action" style={{ height: 26, fontSize: 11.5 }} onClick={handleClearPad}>
+                <Eraser size={12} />
+                <span>清空笔迹</span>
+              </button>
+            </div>
+          </div>
+
+          <canvas
+            ref={canvasRef}
+            width={PAD_W}
+            height={PAD_H}
+            onPointerDown={handlePadDown}
+            onPointerMove={handlePadMove}
+            onPointerUp={handlePadUp}
+            onPointerCancel={handlePadUp}
+            style={{
+              width: '100%',
+              height: 170,
+              borderRadius: 14,
+              border: '1.5px solid var(--line-subtle)',
+              background: '#FFFDF7',
+              touchAction: 'none',
+              cursor: 'crosshair'
+            }}
+          />
+        </div>
+
+        {/* 底部操作条 */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+          <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
+            点击任意数字或虚线框 □ 可直接编辑，支持 Tab 切换槽位
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <button type="button" className="btn-secondary" onClick={onClose}>
               取消
             </button>
-            <button
-              type="button"
-              className="btn-primary"
-              onClick={() => {
-                onConfirm(latex.trim());
-                onClose();
-              }}
-            >
-              <Check size={15} />
-              <span>确认插入公式</span>
+            <button type="button" className="btn-primary" onClick={() => void handleInsertClick()}>
+              <Check size={15} weight="bold" />
+              <span>{initialLatex.trim() ? '保存公式' : '插入公式'}</span>
             </button>
           </div>
         </div>
-      </motion.div>
-    </motion.div>
+      </div>
+    </div>
   );
 };

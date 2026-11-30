@@ -21,11 +21,11 @@ import {
   AiVisionPrefs,
   BrushSettings,
   CanvasMediaItem,
+  FormulaWidgetItem,
   InkDocument,
   InkPage,
   InkShapeItem,
   InkStroke,
-  InkTextItem,
   MaskTapeItem,
   NoteItem,
   PaperCatalogItem,
@@ -41,6 +41,7 @@ import { recognizeStrokesFormula } from '../formula/formulaOcr';
 import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
 import { ShapeStudioPanel, ShapeStyleConfig } from '../components/ShapeStudioPanel';
 import { CanvasWidgetsOverlay } from '../components/CanvasWidgetsOverlay';
+import { FormulaWidgetsLayer } from '../formula/FormulaWidgetsLayer';
 
 interface InkNoteEditorProps {
   note: NoteItem;
@@ -112,6 +113,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     | { kind: 'sticky'; id: string }
     | null
   >(null);
+  const [selectedFormulaId, setSelectedFormulaId] = useState<string | null>(null);
   const [pageScale, setPageScale] = useState(1);
 
   const [titleDraft, setTitleDraft] = useState(note.title);
@@ -483,6 +485,23 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     setSelectedWidget({ kind: 'sticky', id: st.id });
   };
 
+  const insertFormulaWidgetToPage = (latex: string, x?: number, y?: number) => {
+    if (!latex) return;
+    const count = curPage.formulas?.length ?? 0;
+    const fw: FormulaWidgetItem = {
+      id: uid('fwi'),
+      latex,
+      x: x ?? 150 + (count % 3) * 32,
+      y: y ?? 130 + (count % 6) * 68,
+      fontSize: 20,
+      color: activeBrush.color
+    };
+    patchCurPage((p) => ({ ...p, formulas: [...(p.formulas ?? []), fw] }));
+    setBrush({ ...activeBrush, tool: 'hand' });
+    setSelectedWidget(null);
+    setSelectedFormulaId(fw.id);
+  };
+
   const handleRecognizeLasso = async () => {
     const selectedStrokes = curPage.strokes.filter((s) => lassoIds.includes(s.id));
     if (selectedStrokes.length === 0) return;
@@ -493,17 +512,12 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
       const allPts = selectedStrokes.flatMap((s) => s.points);
       const maxY = Math.max(...allPts.map((p) => p.y));
       const minX = Math.min(...allPts.map((p) => p.x));
-      const sticker: InkTextItem = {
-        id: uid('itx'),
-        x: Math.max(40, Math.min(PAGE_W - 260, minX)),
-        y: Math.min(PAGE_H - 90, maxY + 18),
-        text: '识别公式',
-        latex: res.latex,
-        color: '#2351C6',
-        fontSize: 18
-      };
-      patchCurPage((p) => ({ ...p, texts: [...(p.texts ?? []), sticker] }));
-      setOcrMsg(`已识别公式 (${res.elapsedMs}ms)`);
+      insertFormulaWidgetToPage(
+        res.latex,
+        Math.round(Math.max(40, Math.min(PAGE_W - 260, minX))),
+        Math.round(Math.min(PAGE_H - 90, maxY + 18))
+      );
+      setOcrMsg(`已转为可编辑公式 (${res.elapsedMs}ms)`);
       setLassoIds([]);
     } catch (e) {
       setOcrMsg(e instanceof Error ? e.message : String(e));
@@ -608,25 +622,13 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
               onOpenFormulaStudio({
                 initialLatex: '',
                 initialTab: 'handwrite',
-                onApply: (latex) => {
-                  if (!latex) return;
-                  const sticker: InkTextItem = {
-                    id: uid('itx'),
-                    x: 160,
-                    y: 120 + (curPage.texts?.length ?? 0) * 68,
-                    text: '公式贴纸',
-                    latex,
-                    color: activeBrush.color,
-                    fontSize: 18
-                  };
-                  patchCurPage((p) => ({ ...p, texts: [...(p.texts ?? []), sticker] }));
-                }
+                onApply: (latex) => insertFormulaWidgetToPage(latex)
               })
             }
-            title="插入 KaTeX 公式贴纸或手写识图"
+            title="插入可移动且可修改数字的公式组件"
           >
             <FunctionIcon size={15} />
-            <span>公式</span>
+            <span>插入公式</span>
           </button>
         )}
         <button type="button" className="top-label-btn" onClick={() => setPaperModal(true)} title="切换手写底纸">
@@ -764,6 +766,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                 height: PAGE_H,
                 transformOrigin: '0 0',
                 transform: `scale(${pageScale})`,
+                zIndex: isHandMode ? 6 : 2,
                 pointerEvents: isHandMode ? 'auto' : 'none'
               }}
             >
@@ -775,10 +778,40 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                 interactive={isHandMode}
                 scale={pageScale}
                 selected={selectedWidget}
-                onSelect={setSelectedWidget}
+                onSelect={(w) => {
+                  setSelectedWidget(w);
+                  if (w) setSelectedFormulaId(null);
+                }}
                 onChangeShapes={(shapes) => patchCurPage((p) => ({ ...p, shapes }), false)}
                 onChangeMedia={(media) => patchCurPage((p) => ({ ...p, media }), false)}
                 onChangeStickies={(stickies) => patchCurPage((p) => ({ ...p, stickies }), false)}
+              />
+              <FormulaWidgetsLayer
+                formulas={curPage.formulas ?? []}
+                interactive={isHandMode}
+                scale={pageScale}
+                dark={dark}
+                selectedId={selectedFormulaId}
+                onSelect={(fid) => {
+                  setSelectedFormulaId(fid);
+                  if (fid) setSelectedWidget(null);
+                }}
+                onChange={(formulas) => patchCurPage((p) => ({ ...p, formulas }), false)}
+                onEditWithModal={
+                  onOpenFormulaStudio
+                    ? (fw) =>
+                        onOpenFormulaStudio({
+                          initialLatex: fw.latex,
+                          onApply: (lx) => {
+                            if (!lx) return;
+                            patchCurPage((p) => ({
+                              ...p,
+                              formulas: (p.formulas ?? []).map((x) => (x.id === fw.id ? { ...x, latex: lx } : x))
+                            }));
+                          }
+                        })
+                    : undefined
+                }
               />
             </div>
 
@@ -981,19 +1014,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                 onOpenFormulaStudio({
                   initialLatex: '',
                   initialTab: 'handwrite',
-                  onApply: (latex) => {
-                    if (!latex) return;
-                    const sticker: InkTextItem = {
-                      id: uid('itx'),
-                      x: 160,
-                      y: 120 + (curPage.texts?.length ?? 0) * 68,
-                      text: '公式贴纸',
-                      latex,
-                      color: activeBrush.color,
-                      fontSize: 18
-                    };
-                    patchCurPage((p) => ({ ...p, texts: [...(p.texts ?? []), sticker] }));
-                  }
+                  onApply: (latex) => insertFormulaWidgetToPage(latex)
                 })
             : undefined
         }

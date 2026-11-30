@@ -17,7 +17,8 @@ import {
   Star,
   Sun,
   Tag as TagIcon,
-  Trash
+  Trash,
+  X
 } from '@phosphor-icons/react';
 import {
   Appearance,
@@ -27,16 +28,13 @@ import {
   Notebook,
   NoteItem,
   NoteKind,
-  NoteTemplateCatalogItem,
   PaperCatalogItem,
   ReviewCardState,
-  SampleDocCatalogItem,
   SemanticColor,
   semanticSpec,
   ShapeCatalogItem,
   SortMode,
   SymbolGroup,
-  TemplateCatalogItem,
   ThemeCatalogItem,
   WorkspaceData
 } from './types';
@@ -49,16 +47,9 @@ import {
   saveWorkspace,
   uid
 } from './store/storage';
-import {
-  buildMapFromTemplate,
-  convertNoteTemplateToBlocks,
-  createSeedWorkspace,
-  markdownToDocBlocks
-} from './store/seed';
-import { autoLayoutNodes } from './mindmap/layout';
+import { createSeedWorkspace } from './store/seed';
 import { Sidebar } from './components/Sidebar';
 import { HomeView } from './components/HomeView';
-import { TemplatesView } from './components/TemplatesView';
 import { MindMapEditor } from './mindmap/MindMapEditor';
 import { InkNoteEditor } from './ink/InkNoteEditor';
 import { NoteBlockEditor } from './doc/NoteBlockEditor';
@@ -77,17 +68,15 @@ import {
 export const App: React.FC = () => {
   const [ws, setWs] = useState<WorkspaceData>(() => loadWorkspaceSync());
   const [themes, setThemes] = useState<ThemeCatalogItem[]>([]);
-  const [templates, setTemplates] = useState<TemplateCatalogItem[]>([]);
-  const [noteTemplates, setNoteTemplates] = useState<NoteTemplateCatalogItem[]>([]);
   const [papers, setPapers] = useState<PaperCatalogItem[]>([]);
   const [symbolGroups, setSymbolGroups] = useState<SymbolGroup[]>([]);
   const [shapesCatalog, setShapesCatalog] = useState<ShapeCatalogItem[]>([]);
-  const [samples, setSamples] = useState<SampleDocCatalogItem[]>([]);
 
   const [section, setSection] = useState<HomeSection>('home');
   const [notebookId, setNotebookId] = useState('');
   const [folderId, setFolderId] = useState('');
   const [tagFilter, setTagFilter] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [openedId, setOpenedId] = useState<string | null>(() => {
     const qNote = new URLSearchParams(window.location.search).get('note');
     return qNote || null;
@@ -172,12 +161,9 @@ export const App: React.FC = () => {
     });
     loadAssetCatalogs().then((cat) => {
       setThemes(cat.themes);
-      setTemplates(cat.templates);
-      setNoteTemplates(cat.noteTemplates);
       setPapers(cat.papers);
       setSymbolGroups(cat.symbols);
       setShapesCatalog(cat.shapes);
-      setSamples(cat.samples);
     });
   }, []);
 
@@ -323,79 +309,6 @@ export const App: React.FC = () => {
     setOpenedId(id);
   };
 
-  const createFromTemplate = (tpl: TemplateCatalogItem) => {
-    const now = Date.now();
-    const id = uid('note');
-    const nodes = autoLayoutNodes(buildMapFromTemplate(tpl.root));
-    const note: NoteItem = {
-      id,
-      kind: 'map',
-      title: tpl.name,
-      notebookId: ws.notebooks[0]?.id ?? '',
-      folderId: '',
-      tagIds: [],
-      starred: false,
-      pinned: false,
-      trashed: false,
-      themeId: dark ? 'dark-night' : 'default-fresh',
-      paperId: 'ruled-7mm',
-      createdAt: now,
-      updatedAt: now,
-      mapDoc: { nodes, relations: [], frames: [], strokes: [] }
-    };
-    commitWs((prev) => ({ ...prev, notes: [note, ...prev.notes] }));
-    setOpenedId(id);
-  };
-
-  const createFromNoteTemplate = (tpl: NoteTemplateCatalogItem) => {
-    const now = Date.now();
-    const id = uid('note');
-    const dateStr = new Date().toISOString().slice(0, 10);
-    const blocks = convertNoteTemplateToBlocks(tpl.blocks, { title: tpl.name, date: dateStr });
-    const note: NoteItem = {
-      id,
-      kind: 'doc',
-      title: tpl.name,
-      notebookId: ws.notebooks[0]?.id ?? '',
-      folderId: '',
-      tagIds: [],
-      starred: false,
-      pinned: false,
-      trashed: false,
-      themeId: dark ? 'dark-night' : 'default-fresh',
-      paperId: tpl.paper || 'ruled-7mm',
-      createdAt: now,
-      updatedAt: now,
-      docDoc: { blocks }
-    };
-    commitWs((prev) => ({ ...prev, notes: [note, ...prev.notes] }));
-    setOpenedId(id);
-  };
-
-  const createFromSampleDoc = (sample: SampleDocCatalogItem) => {
-    const now = Date.now();
-    const id = uid('note');
-    const blocks = markdownToDocBlocks(sample.markdown);
-    const note: NoteItem = {
-      id,
-      kind: 'doc',
-      title: sample.title,
-      notebookId: ws.notebooks[0]?.id ?? '',
-      folderId: '',
-      tagIds: [],
-      starred: false,
-      pinned: false,
-      trashed: false,
-      themeId: dark ? 'dark-night' : 'default-fresh',
-      paperId: 'ruled-8mm',
-      createdAt: now,
-      updatedAt: now,
-      docDoc: { blocks }
-    };
-    commitWs((prev) => ({ ...prev, notes: [note, ...prev.notes] }));
-    setOpenedId(id);
-  };
-
   const openOrCreateWikiNote = (targetTitle: string) => {
     const clean = targetTitle.trim().toLowerCase();
     const found = ws.notes.find(
@@ -458,8 +371,6 @@ export const App: React.FC = () => {
         return '星标收藏';
       case 'tags':
         return '文集标签';
-      case 'templates':
-        return '纸模示例库';
       case 'search':
         return '全局搜索';
       case 'trash':
@@ -581,8 +492,6 @@ export const App: React.FC = () => {
       );
     }
 
-    const isTemplatesTab = section === 'templates';
-
     return (
       <div className="app-shell">
         {ws.prefs.sidebarOpen && (
@@ -678,47 +587,37 @@ export const App: React.FC = () => {
               </button>
             </div>
 
-            {/* 中央书案 / 纸模 / 温习 分段控制器 */}
-            <nav className="ipad-seg-control" aria-label="主视图切换">
+            {/* 中央实时检索输入框 */}
+            <div className="topbar-search-box" role="search">
+              <MagnifyingGlass size={15} />
+              <input
+                className="topbar-search-input"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="实时搜索标题、思维导图、公式…"
+                aria-label="实时搜索"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  className="icon-round-btn"
+                  style={{ width: 22, height: 22 }}
+                  onClick={() => setSearchQuery('')}
+                  title="清空搜索"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+
+            <div className="ipad-topbar-right">
               <button
                 type="button"
-                className={`ipad-seg-btn ${!isTemplatesTab ? 'active' : ''}`}
-                onClick={() => {
-                  setSection('home');
-                  setNotebookId('');
-                  setFolderId('');
-                }}
-              >
-                {!isTemplatesTab && (
-                  <motion.span
-                    layoutId="desk-nav-pill"
-                    className="ipad-seg-pill-bg"
-                    transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                  />
-                )}
-                <span>书案</span>
-              </button>
-              <button
-                type="button"
-                className={`ipad-seg-btn ${isTemplatesTab ? 'active' : ''}`}
-                onClick={() => setSection('templates')}
-              >
-                {isTemplatesTab && (
-                  <motion.span
-                    layoutId="desk-nav-pill"
-                    className="ipad-seg-pill-bg"
-                    transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                  />
-                )}
-                <span>纸模</span>
-              </button>
-              <button
-                type="button"
-                className="ipad-seg-btn"
+                className="nb-filter-btn"
                 onClick={() => setReviewModal({ open: true, scopeNoteId: null })}
                 title="FSRS 间隔重复闪卡温习"
               >
-                <GraduationCap size={14} weight="duotone" />
+                <GraduationCap size={15} weight="duotone" style={{ color: 'var(--accent)' }} />
                 <span>温习</span>
                 {dueReviewCount > 0 && (
                   <span
@@ -735,17 +634,6 @@ export const App: React.FC = () => {
                     {dueReviewCount}
                   </span>
                 )}
-              </button>
-            </nav>
-
-            <div className="ipad-topbar-right">
-              <button
-                type="button"
-                className={`icon-round-btn ${section === 'search' ? 'active' : ''}`}
-                onClick={() => setSection((s) => (s === 'search' ? 'home' : 'search'))}
-                title="全局检索标题、公式、导图与摘录"
-              >
-                <MagnifyingGlass size={17} />
               </button>
 
               <button
@@ -937,24 +825,12 @@ export const App: React.FC = () => {
             )}
           </AnimatePresence>
 
-          {isTemplatesTab ? (
-            <TemplatesView
-              templates={templates}
-              noteTemplates={noteTemplates}
-              papers={papers}
-              samples={samples}
-              dark={dark}
-              onUseTemplate={createFromTemplate}
-              onUseNoteTemplate={createFromNoteTemplate}
-              onUsePaper={(p) => createBlankNote('ink', p.id)}
-              onUseSampleDoc={createFromSampleDoc}
-            />
-          ) : (
-            <HomeView
-              section={section}
+          <HomeView
+            section={section}
               notebookId={notebookId}
               folderId={folderId}
               tagFilter={tagFilter}
+              searchQuery={searchQuery}
               notebooks={ws.notebooks}
               folders={ws.folders}
               tags={ws.tags}
@@ -1039,7 +915,6 @@ export const App: React.FC = () => {
               }
               onQuickCreate={(kind) => createBlankNote(kind)}
             />
-          )}
         </div>
 
         {/* 对话框集合 */}
