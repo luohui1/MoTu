@@ -861,7 +861,7 @@ export function createSeedWorkspace(): WorkspaceData {
       appearance: 'light',
       sortMode: 'updated',
       sidebarOpen: true,
-      openTabIds: ['note_doc_lagrange', 'note_ux_brainstorm', 'note_math_int'],
+      openTabIds: [],
       activeTabId: null,
       splitTabId: null,
       aiVision: {

@@ -48,6 +48,7 @@ interface HomeViewProps {
   folderId: string;
   tagFilter: string;
   searchQuery?: string;
+  sidebarOpen?: boolean;
   notebooks: Notebook[];
   folders: Folder[];
   tags: Tag[];
@@ -274,6 +275,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   folderId,
   tagFilter,
   searchQuery: externalSearch,
+  sidebarOpen = true,
   notebooks,
   folders,
   tags,
@@ -506,8 +508,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         )}
 
-        {/* 静谧文集快切条（目录树已在左栏管理，右侧保持清爽纯内容） */}
-        {section === 'home' && (
+        {/* 侧栏收起时显示文集快切条；侧栏展开时避免与左树重复 */}
+        {section === 'home' && !sidebarOpen && (
           <section className="collection-shelf" aria-label="文集快切">
             {notebooks.map((nb) => {
               const sp = semanticSpec(nb.cover);
@@ -689,13 +691,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <div style={{ position: 'relative' }}>
                 <button
                   className="chip-action"
+                  style={{ width: 32, padding: 0, justifyContent: 'center' }}
+                  title={SORT_NAMES[sortMode]}
+                  aria-label={SORT_NAMES[sortMode]}
                   onClick={(e) => {
                     e.stopPropagation();
                     setSortMenuOpen((o) => !o);
                   }}
                 >
-                  <ArrowsDownUp size={13} />
-                  <span>{SORT_NAMES[sortMode]}</span>
+                  <ArrowsDownUp size={14} />
                 </button>
                 {sortMenuOpen && (
                   <div className="popover-menu" style={{ position: 'absolute', right: 0, top: 38 }}>

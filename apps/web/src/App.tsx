@@ -919,6 +919,7 @@ const AuthenticatedWorkspace: React.FC<{
               folderId={folderId}
               tagFilter={tagFilter}
               searchQuery={searchQuery}
+              sidebarOpen={ws.prefs.sidebarOpen}
               notebooks={ws.notebooks}
               folders={ws.folders}
               tags={ws.tags}
@@ -1198,22 +1199,24 @@ const AuthenticatedWorkspace: React.FC<{
 
   return (
     <div className="motu-app-frame">
-      <WorkspaceTabBar
-        notes={ws.notes}
-        openTabIds={openTabIds}
-        activeTabId={activeNote?.id ?? null}
-        splitTabId={splitNote?.id ?? null}
-        onSelectDesk={() => {
-          setFocusedSplitSide('left');
-          commitTabPrefs(openTabIds, null, null);
-        }}
-        onActivateTab={openNoteInTab}
-        onCloseTab={closeTab}
-        onOpenNote={openNoteInTab}
-        onToggleSplitForNote={toggleSplitForNote}
-        onQuickToggleSplit={quickToggleSplit}
-        onCreateBlankNote={(kind) => createBlankNote(kind)}
-      />
+      {openTabIds.length > 0 && (
+        <WorkspaceTabBar
+          notes={ws.notes}
+          openTabIds={openTabIds}
+          activeTabId={activeNote?.id ?? null}
+          splitTabId={splitNote?.id ?? null}
+          onSelectDesk={() => {
+            setFocusedSplitSide('left');
+            commitTabPrefs(openTabIds, null, null);
+          }}
+          onActivateTab={openNoteInTab}
+          onCloseTab={closeTab}
+          onOpenNote={openNoteInTab}
+          onToggleSplitForNote={toggleSplitForNote}
+          onQuickToggleSplit={quickToggleSplit}
+          onCreateBlankNote={(kind) => createBlankNote(kind)}
+        />
+      )}
 
       <div className="motu-workspace-stage" ref={splitHostRef}>
         {renderWorkspaceContent()}
@@ -1271,37 +1274,31 @@ const AuthenticatedWorkspace: React.FC<{
 
 export const App: React.FC = () => {
   const [authUser, setAuthUser] = useState<AuthUser | null>(() => loadCurrentSession());
-  const [authScreen, setAuthScreen] = useState<{ open: boolean; mode: 'login' | 'register' }>(() => ({
-    open: new URLSearchParams(window.location.search).get('view') === 'auth',
-    mode: 'login'
-  }));
   const [landingPreviewOpen, setLandingPreviewOpen] = useState<boolean>(
     () => new URLSearchParams(window.location.search).get('view') === 'landing'
   );
+  const authOnlyMode = new URLSearchParams(window.location.search).get('view') === 'auth';
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', 'light');
   }, []);
 
   if (!authUser) {
-    if (authScreen.open) {
+    if (authOnlyMode) {
       return (
         <AuthView
-          key={authScreen.mode}
-          initialMode={authScreen.mode}
           onAuthenticated={(user) => {
             setAuthUser(user);
-            setAuthScreen({ open: false, mode: 'login' });
             setLandingPreviewOpen(false);
           }}
-          onBackToLanding={() => setAuthScreen({ open: false, mode: 'login' })}
         />
       );
     }
     return (
       <LandingPage
-        onOpenAuth={(mode) => {
-          setAuthScreen({ open: true, mode });
+        onAuthenticated={(user) => {
+          setAuthUser(user);
+          setLandingPreviewOpen(false);
         }}
       />
     );
@@ -1311,8 +1308,8 @@ export const App: React.FC = () => {
     return (
       <LandingPage
         currentUser={authUser}
+        onAuthenticated={setAuthUser}
         onEnterWorkspace={() => setLandingPreviewOpen(false)}
-        onOpenAuth={() => setLandingPreviewOpen(false)}
       />
     );
   }
@@ -1325,7 +1322,6 @@ export const App: React.FC = () => {
       onLogout={() => {
         logoutSession();
         setAuthUser(null);
-        setAuthScreen({ open: false, mode: 'login' });
         setLandingPreviewOpen(false);
       }}
     />
