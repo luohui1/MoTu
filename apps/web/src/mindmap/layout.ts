@@ -17,9 +17,22 @@ const CHAR_WIDTH_EN = 9.0;
 
 export function estimateTextWidth(text: string, fontSize: number): number {
   const scale = fontSize / 15;
+  const parts = text.split(/(\$\$[^$]+\$\$|\$[^$]+\$)/g);
   let total = 0;
-  for (const ch of text) {
-    total += ch.charCodeAt(0) > 127 ? CHAR_WIDTH_CN : CHAR_WIDTH_EN;
+  for (const part of parts) {
+    if (!part) continue;
+    if ((part.startsWith('$') && part.endsWith('$')) || (part.startsWith('$$') && part.endsWith('$$'))) {
+      const inner = part.replace(/^\$\$?|\$\$?$/g, '');
+      const stripped = inner
+        .replace(/\\(frac|sqrt|sum|int|lim|prod|binom|text|left|right)/g, '')
+        .replace(/[{}^_]/g, '');
+      const est = Math.min(180, Math.max(38, stripped.length * 8.5 + 18));
+      total += est * scale;
+      continue;
+    }
+    for (const ch of part) {
+      total += ch.charCodeAt(0) > 127 ? CHAR_WIDTH_CN : CHAR_WIDTH_EN;
+    }
   }
   return total * scale;
 }
@@ -36,6 +49,9 @@ export function measureNodeBox(node: MindNode): NodeBox {
   const w = node.w ?? Math.max(minW, Math.min(maxW, Math.round(Math.max(rawW, formulaW))));
   const lines = node.title.length > 0 ? Math.max(1, Math.ceil(rawW / maxW)) : 1;
   let h = node.h ?? Math.max(minH, lines * Math.round(fs * 1.4) + (isRoot ? 20 : 16));
+  if (/\\frac|\\sqrt|\\int|\\sum|\\begin/.test(node.title)) {
+    h += 24;
+  }
   if (node.formula && node.formula.trim().length > 0) {
     const fracMatches = node.formula.match(/\\frac/g)?.length ?? 0;
     const extraH =

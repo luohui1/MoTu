@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import katex from 'katex';
+import { EditableMathBox } from './EditableMathBox';
 
 interface MathViewProps {
   latex: string;
@@ -39,13 +40,22 @@ export const MathView: React.FC<MathViewProps> = ({ latex, displayMode = false, 
 interface RichInlineTextProps {
   text: string;
   onWikiLinkClick?: (targetTitle: string) => void;
+  onChangeText?: (nextText: string) => void;
+  fontSize?: number;
   className?: string;
 }
 
 /**
- * 行内富文本解析器：支持 $行内公式$、[[双向笔记链接]]、**加粗** 与 `行内代码`
+ * 行内富文本解析器：支持 $行内公式$、[[双向笔记链接]]、**加粗** 与 `行内代码`；
+ * 当传入 onChangeText 时，$公式$ 自动渲染为可点击原地修改数字的 EditableMathBox。
  */
-export const RichInlineText: React.FC<RichInlineTextProps> = ({ text, onWikiLinkClick, className = '' }) => {
+export const RichInlineText: React.FC<RichInlineTextProps> = ({
+  text,
+  onWikiLinkClick,
+  onChangeText,
+  fontSize = 14.5,
+  className = ''
+}) => {
   const tokens = useMemo(() => {
     const out: React.ReactNode[] = [];
     // 按序匹配 $$...$$ / $...$ / [[...]] / **...** / `...`
@@ -58,11 +68,55 @@ export const RichInlineText: React.FC<RichInlineTextProps> = ({ text, onWikiLink
       if (match.index > last) {
         out.push(<React.Fragment key={`t_${k++}`}>{text.slice(last, match.index)}</React.Fragment>);
       }
+      const matchStart = match.index;
       const raw = match[0];
+      const matchLen = raw.length;
       if (raw.startsWith('$$') && raw.endsWith('$$')) {
-        out.push(<MathView key={`mb_${k++}`} latex={raw.slice(2, -2)} displayMode />);
+        const inner = raw.slice(2, -2);
+        if (onChangeText) {
+          out.push(
+            <span
+              key={`mb_${k++}`}
+              style={{ display: 'inline-flex', verticalAlign: 'middle', margin: '0 3px' }}
+              onClick={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+            >
+              <EditableMathBox
+                latex={inner}
+                editable
+                fontSize={Math.round(fontSize * 1.1)}
+                onChangeLatex={(nextLx) => {
+                  onChangeText(`${text.slice(0, matchStart)}$$${nextLx}$$${text.slice(matchStart + matchLen)}`);
+                }}
+              />
+            </span>
+          );
+        } else {
+          out.push(<MathView key={`mb_${k++}`} latex={inner} displayMode />);
+        }
       } else if (raw.startsWith('$') && raw.endsWith('$')) {
-        out.push(<MathView key={`m_${k++}`} latex={raw.slice(1, -1)} />);
+        const inner = raw.slice(1, -1);
+        if (onChangeText) {
+          out.push(
+            <span
+              key={`m_${k++}`}
+              style={{ display: 'inline-flex', verticalAlign: 'middle', margin: '0 2px' }}
+              onClick={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+            >
+              <EditableMathBox
+                latex={inner}
+                editable
+                fontSize={fontSize}
+                onChangeLatex={(nextLx) => {
+                  onChangeText(`${text.slice(0, matchStart)}$${nextLx}$${text.slice(matchStart + matchLen)}`);
+                }}
+              />
+            </span>
+          );
+        } else {
+          out.push(<MathView key={`m_${k++}`} latex={inner} />);
+        }
       } else if (raw.startsWith('[[') && raw.endsWith(']]')) {
         const title = raw.slice(2, -2).trim();
         out.push(
@@ -103,7 +157,7 @@ export const RichInlineText: React.FC<RichInlineTextProps> = ({ text, onWikiLink
       out.push(<React.Fragment key={`t_${k++}`}>{text.slice(last)}</React.Fragment>);
     }
     return out;
-  }, [text, onWikiLinkClick]);
+  }, [text, onWikiLinkClick, onChangeText, fontSize]);
 
   return <span className={className}>{tokens}</span>;
 };

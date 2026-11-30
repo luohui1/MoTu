@@ -31,10 +31,12 @@ interface FormulaStudioModalProps {
   open: boolean;
   initialLatex: string;
   initialTab?: 'symbols' | 'handwrite';
+  inlineTargetLabel?: string;
   symbolGroups?: SymbolGroup[];
   aiVision?: AiVisionPrefs;
   onClose: () => void;
   onConfirm: (latex: string) => void;
+  onConfirmFloating?: (latex: string) => void;
 }
 
 const PAD_W = 580;
@@ -44,10 +46,12 @@ export const FormulaStudioModal: React.FC<FormulaStudioModalProps> = ({
   open,
   initialLatex,
   initialTab,
+  inlineTargetLabel,
   symbolGroups = [],
   aiVision,
   onClose,
-  onConfirm
+  onConfirm,
+  onConfirmFloating
 }) => {
   const [latex, setLatex] = useState(initialLatex || '');
   const [activeSlotId, setActiveSlotId] = useState<string | null>(null);
@@ -302,7 +306,7 @@ export const FormulaStudioModal: React.FC<FormulaStudioModalProps> = ({
     reader.readAsDataURL(file);
   };
 
-  const handleInsertClick = async () => {
+  const handleInsertClick = async (asFloating = false) => {
     if (debounceRef.current) {
       window.clearTimeout(debounceRef.current);
       debounceRef.current = null;
@@ -325,7 +329,11 @@ export const FormulaStudioModal: React.FC<FormulaStudioModalProps> = ({
     if (!finalLatex) {
       finalLatex = '\\square';
     }
-    onConfirm(finalLatex);
+    if (asFloating && onConfirmFloating) {
+      onConfirmFloating(finalLatex);
+    } else {
+      onConfirm(finalLatex);
+    }
     onClose();
   };
 
@@ -607,13 +615,29 @@ export const FormulaStudioModal: React.FC<FormulaStudioModalProps> = ({
           <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
             点击任意数字或虚线框 □ 可直接编辑，支持 Tab 切换槽位
           </span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <button type="button" className="btn-secondary" onClick={onClose}>
               取消
             </button>
-            <button type="button" className="btn-primary" onClick={() => void handleInsertClick()}>
+            {inlineTargetLabel && onConfirmFloating && (
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => void handleInsertClick(true)}
+                title="作为独立可拖拽公式组件摆放在画布空白处"
+              >
+                放为独立浮动公式
+              </button>
+            )}
+            <button type="button" className="btn-primary" onClick={() => void handleInsertClick(false)}>
               <Check size={15} weight="bold" />
-              <span>{initialLatex.trim() ? '保存公式' : '插入公式'}</span>
+              <span>
+                {inlineTargetLabel
+                  ? `插入到${inlineTargetLabel}`
+                  : initialLatex.trim()
+                    ? '保存公式'
+                    : '插入公式'}
+              </span>
             </button>
           </div>
         </div>

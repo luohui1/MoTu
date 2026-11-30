@@ -79,6 +79,7 @@ export interface MindNode {
   title: string;
   body?: string;
   formula?: string;
+  edgeLabel?: string;
   x: number;
   y: number;
   w?: number;
@@ -142,6 +143,43 @@ export interface InkStroke {
   opacity?: number;
 }
 
+export type ParametricKind =
+  | 'cuboid'
+  | 'cube'
+  | 'cylinder'
+  | 'cone'
+  | 'prism3'
+  | 'pyramid4'
+  | 'sphere'
+  | 'axes3d'
+  | 'axes2d'
+  | 'triangle'
+  | 'parallelogram'
+  | 'sector';
+
+export type ProjectionView = '3d' | 'front' | 'side' | 'top' | 'net';
+
+export interface ParametricFaceColors {
+  top?: string;
+  front?: string;
+  side?: string;
+  base?: string;
+}
+
+export interface ParametricShapeSpec {
+  kind: ParametricKind;
+  view: ProjectionView;
+  length: number;
+  width: number;
+  height: number;
+  angleDeg?: number;
+  apexRatio?: number;
+  showHiddenEdges: boolean;
+  showDimensions: boolean;
+  faceColors: ParametricFaceColors;
+  faceOpacity?: number;
+}
+
 export interface ShapePathItem {
   d: string;
   role?: string;
@@ -163,6 +201,7 @@ export interface InkShapeItem {
   strokeStyle?: 'solid' | 'dashed';
   strokeWidth?: number;
   label?: string;
+  parametric?: ParametricShapeSpec;
 }
 
 export interface CanvasMediaItem {
@@ -506,6 +545,37 @@ export interface SampleDocCatalogItem {
   id: string;
   title: string;
   markdown: string;
+}
+
+export function collectDescendantFolderIds(folders: Folder[], rootFolderId: string): Set<string> {
+  const result = new Set<string>();
+  if (!rootFolderId) return result;
+  result.add(rootFolderId);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const f of folders) {
+      if (f.parentId && result.has(f.parentId) && !result.has(f.id)) {
+        result.add(f.id);
+        changed = true;
+      }
+    }
+  }
+  return result;
+}
+
+export function buildFolderBreadcrumb(folders: Folder[], folderId: string): Folder[] {
+  const trail: Folder[] = [];
+  const visited = new Set<string>();
+  let curId = folderId;
+  while (curId && !visited.has(curId)) {
+    visited.add(curId);
+    const f = folders.find((x) => x.id === curId);
+    if (!f) break;
+    trail.unshift(f);
+    curId = f.parentId;
+  }
+  return trail;
 }
 
 export function formatRelativeTime(ts: number): string {

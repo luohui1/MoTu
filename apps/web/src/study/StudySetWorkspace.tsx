@@ -51,7 +51,13 @@ interface StudySetWorkspaceProps {
   onUpdateNote: (patch: Partial<NoteItem>) => void;
   onBack: () => void;
   onToggleAppearance: () => void;
-  onOpenFormulaStudio: (opts: { initialLatex: string; initialTab?: 'symbols' | 'handwrite'; onApply: (latex: string) => void }) => void;
+  onOpenFormulaStudio: (opts: {
+    initialLatex: string;
+    initialTab?: 'symbols' | 'handwrite';
+    inlineTargetLabel?: string;
+    onApply: (latex: string) => void;
+    onConfirmFloating?: (latex: string) => void;
+  }) => void;
   onOpenMediaModal?: (opts: { mode: MediaModalMode; title?: string; onApply: (res: MediaInsertResult) => void }) => void;
   onStartReview: () => void;
 }

@@ -4,10 +4,12 @@ import {
   ArrowCounterClockwise,
   ArrowsDownUp,
   BookOpenText,
+  CaretRight,
   CheckSquare,
   DotsThree,
   DownloadSimple,
   Folder as FolderIcon,
+  FolderOpen,
   FolderPlus,
   FolderSimple,
   Graph,
@@ -25,6 +27,7 @@ import {
   X
 } from '@phosphor-icons/react';
 import {
+  collectDescendantFolderIds,
   Folder,
   formatRelativeTime,
   HomeSection,
@@ -58,7 +61,7 @@ interface HomeViewProps {
   onNewNotebook: () => void;
   onEditNotebook: (nb: Notebook) => void;
   onDeleteNotebook: (nbId: string) => void;
-  onNewFolder: (nbId: string) => void;
+  onNewFolder: (nbId: string, parentId?: string) => void;
   onRenameFolder: (f: Folder) => void;
   onDeleteFolder: (fId: string) => void;
   onRenameNote: (note: NoteItem) => void;
@@ -327,7 +330,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
     } else if (section === 'starred') {
       base = activeNotes.filter((n) => n.starred);
     } else if (section === 'notebook') {
-      base = activeNotes.filter((n) => n.notebookId === notebookId && (!folderId || n.folderId === folderId));
+      if (folderId) {
+        const subTree = collectDescendantFolderIds(folders, folderId);
+        base = activeNotes.filter((n) => n.notebookId === notebookId && subTree.has(n.folderId));
+      } else {
+        base = activeNotes.filter((n) => n.notebookId === notebookId);
+      }
     } else if (section === 'tags') {
       base = tagFilter ? activeNotes.filter((n) => n.tagIds.includes(tagFilter)) : [...activeNotes];
     } else {
@@ -365,11 +373,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
     if (section === 'home') return base.slice(0, 12);
     return base;
-  }, [section, notebookId, folderId, tagFilter, searchQuery, kindFilter, sortMode, activeNotes, trashedNotes, tags]);
+  }, [section, notebookId, folderId, tagFilter, searchQuery, kindFilter, sortMode, activeNotes, trashedNotes, tags, folders]);
+
+  const curNotebook = useMemo(() => notebooks.find((n) => n.id === notebookId), [notebooks, notebookId]);
+  const curFolder = useMemo(() => folders.find((f) => f.id === folderId), [folders, folderId]);
 
   const curFolders = useMemo(() => {
     if (section !== 'notebook') return [];
-    return folders.filter((f) => f.notebookId === notebookId && f.parentId === folderId);
+    return folders.filter((f) => f.notebookId === notebookId && (f.parentId || '') === (folderId || ''));
   }, [section, folders, notebookId, folderId]);
 
   const toggleSelect = (id: string) => {
@@ -493,52 +504,103 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         )}
 
-        {/* 紧凑型横排文集带 */}
+        {/* 我的文集（文集 -> 文件夹 -> 多级目录入口） */}
         {section === 'home' && (
-          <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div className="section-bar">
-              <div className="section-title">手边文集 ({notebooks.length})</div>
+              <div className="section-title">我的文集 ({notebooks.length})</div>
             </div>
 
-            <div className="binder-shelf-grid">
+            <div className="collection-grid">
               {notebooks.map((nb) => {
                 const sp = semanticSpec(nb.cover);
                 const accentHex = dark ? sp.darkHex : sp.hex;
-                const cnt = activeNotes.filter((n) => n.notebookId === nb.id).length;
+                const nbNotes = activeNotes.filter((n) => n.notebookId === nb.id);
+                const topFolders = folders.filter((f) => f.notebookId === nb.id && !f.parentId);
+                const totalFolderCount = folders.filter((f) => f.notebookId === nb.id).length;
+
                 return (
                   <div
                     key={nb.id}
-                    className="binder-card"
+                    className="collection-card"
                     onClick={() => onNavigate('notebook', nb.id, '')}
                   >
-                    <span className="binder-spine-bar" style={{ background: accentHex }} />
-                    <div className="binder-card-body">
-                      <div className="binder-card-title">{nb.name}</div>
-                      <div className="binder-card-meta">
-                        <span>{cnt} 篇书页</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <span
+                        style={{
+                          width: 10,
+                          height: 10,
+                          borderRadius: 4,
+                          background: accentHex,
+                          flexShrink: 0
+                        }}
+                      />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div className="binder-card-title">{nb.name}</div>
+                        <div className="binder-card-meta">
+                          <span>{nbNotes.length} 篇笔记</span>
+                          <span>·</span>
+                          <span>{totalFolderCount} 个文件夹</span>
+                        </div>
                       </div>
+                      <button
+                        type="button"
+                        className="binder-more-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const r = e.currentTarget.getBoundingClientRect();
+                          setBookMenuTarget({
+                            nb,
+                            x: Math.min(window.innerWidth - 170, r.left - 110),
+                            y: Math.min(window.innerHeight - 160, r.bottom + 6)
+                          });
+                        }}
+                        title="文集选项"
+                      >
+                        <DotsThree size={16} weight="bold" />
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      className="binder-more-btn"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        const r = e.currentTarget.getBoundingClientRect();
-                        setBookMenuTarget({
-                          nb,
-                          x: Math.min(window.innerWidth - 170, r.left - 110),
-                          y: Math.min(window.innerHeight - 160, r.bottom + 6)
-                        });
-                      }}
-                      title="文集选项"
-                    >
-                      <DotsThree size={16} weight="bold" />
-                    </button>
+
+                    <div className="collection-folder-pills">
+                      {topFolders.slice(0, 3).map((fld) => (
+                        <button
+                          key={fld.id}
+                          type="button"
+                          className="collection-folder-pill"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onNavigate('notebook', nb.id, fld.id);
+                          }}
+                          title={`进入文件夹：${fld.name}`}
+                        >
+                          <FolderSimple size={11} style={{ flexShrink: 0 }} />
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{fld.name}</span>
+                        </button>
+                      ))}
+                      {topFolders.length > 3 && (
+                        <span style={{ fontSize: 11, color: 'var(--text-tertiary)', alignSelf: 'center' }}>
+                          +{topFolders.length - 3}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        className="collection-folder-pill"
+                        style={{ color: 'var(--accent)', borderStyle: 'dashed' }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onNewFolder(nb.id, '');
+                        }}
+                        title={`在「${nb.name}」下新建文件夹`}
+                      >
+                        <Plus size={10} weight="bold" />
+                        <span>建文件夹</span>
+                      </button>
+                    </div>
                   </div>
                 );
               })}
 
-              <button type="button" className="binder-card add-new" onClick={onNewNotebook}>
+              <button type="button" className="collection-card add-new" onClick={onNewNotebook}>
                 <Plus size={16} weight="bold" />
                 <span style={{ fontSize: 13, fontWeight: 600 }}>新建文集</span>
               </button>
@@ -546,56 +608,106 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </section>
         )}
 
-        {section === 'notebook' && curFolders.length > 0 && (
-          <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {section === 'notebook' && curNotebook && (
+          <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div className="section-bar">
-              <div className="section-title">分卷文件夹 ({curFolders.length})</div>
-            </div>
-            <div className="folders-grid">
-              {curFolders.map((f) => {
-                const cnt = activeNotes.filter((n) => n.folderId === f.id).length;
-                return (
-                  <div
-                    key={f.id}
-                    className="folder-card"
-                    style={{ cursor: 'pointer' }}
-                    onClick={() => onNavigate('notebook', notebookId, f.id)}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                <FolderOpen size={18} weight="duotone" style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                <div className="section-title" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <span>{curFolder ? curFolder.name : curNotebook.name}</span>
+                  <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-tertiary)' }}>
+                    ({curFolders.length} 个子文件夹 · {sortedNotes.length} 篇笔记)
+                  </span>
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                {folderId && (
+                  <button
+                    type="button"
+                    className="chip-action"
+                    onClick={() => onNavigate('notebook', notebookId, curFolder?.parentId ?? '')}
                   >
-                    <div className="folder-icon-box">
-                      <FolderIcon size={20} weight="duotone" />
-                    </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {f.name}
-                      </div>
-                      <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>{cnt} 篇</div>
-                    </div>
-                    <button
-                      className="icon-round-btn"
-                      style={{ width: 28, height: 28 }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onRenameFolder(f);
-                      }}
-                      title="重命名文件夹"
-                    >
-                      <PencilSimple size={14} />
-                    </button>
-                    <button
-                      className="icon-round-btn"
-                      style={{ width: 28, height: 28, color: 'var(--danger)' }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDeleteFolder(f.id);
-                      }}
-                      title="删除文件夹"
-                    >
-                      <Trash size={14} />
-                    </button>
-                  </div>
-                );
-              })}
+                    <CaretRight size={12} style={{ transform: 'rotate(180deg)' }} />
+                    <span>返回上一级</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="chip-action"
+                  style={{ color: 'var(--accent)', borderColor: 'var(--accent)' }}
+                  onClick={() => onNewFolder(notebookId, folderId)}
+                >
+                  <FolderPlus size={14} />
+                  <span>新建子文件夹</span>
+                </button>
+              </div>
             </div>
+
+            {curFolders.length > 0 && (
+              <div className="folders-grid">
+                {curFolders.map((f) => {
+                  const treeIds = collectDescendantFolderIds(folders, f.id);
+                  const cnt = activeNotes.filter((n) => treeIds.has(n.folderId)).length;
+                  const childFolderCount = folders.filter((x) => x.parentId === f.id).length;
+                  return (
+                    <div
+                      key={f.id}
+                      className="folder-card"
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => onNavigate('notebook', notebookId, f.id)}
+                    >
+                      <div className="folder-icon-box">
+                        <FolderIcon size={20} weight="duotone" />
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {f.name}
+                        </div>
+                        <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>
+                          {childFolderCount > 0 ? `${childFolderCount} 个子目录 · ` : ''}{cnt} 篇笔记
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="icon-round-btn"
+                        style={{ width: 28, height: 28 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onNewFolder(notebookId, f.id);
+                        }}
+                        title="在此文件夹下新建子文件夹"
+                      >
+                        <FolderPlus size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-round-btn"
+                        style={{ width: 28, height: 28 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onRenameFolder(f);
+                        }}
+                        title="重命名文件夹"
+                      >
+                        <PencilSimple size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-round-btn"
+                        style={{ width: 28, height: 28, color: 'var(--danger)' }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteFolder(f.id);
+                        }}
+                        title="删除文件夹"
+                      >
+                        <Trash size={14} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
         )}
 
@@ -702,7 +814,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <button
                   className="chip-action"
                   style={{ color: 'var(--accent)', borderColor: 'var(--accent)' }}
-                  onClick={() => onNewFolder(notebookId)}
+                  onClick={() => onNewFolder(notebookId, folderId)}
                 >
                   <FolderPlus size={14} />
                   <span>新文件夹</span>

@@ -416,7 +416,11 @@ export function createSeedWorkspace(): WorkspaceData {
     ],
     folders: [
       { id: 'fld_calc', notebookId: 'nb_math', parentId: '', name: '微积分推导' },
-      { id: 'fld_alg', notebookId: 'nb_math', parentId: '', name: '线性代数' }
+      { id: 'fld_calc_lim', notebookId: 'nb_math', parentId: 'fld_calc', name: '极限与连续' },
+      { id: 'fld_calc_diff', notebookId: 'nb_math', parentId: 'fld_calc', name: '中值定理与导数' },
+      { id: 'fld_alg', notebookId: 'nb_math', parentId: '', name: '线性代数' },
+      { id: 'fld_ux', notebookId: 'nb_arch', parentId: '', name: '交互设计体系' },
+      { id: 'fld_ux_prog', notebookId: 'nb_arch', parentId: 'fld_ux', name: '渐进式组件规范' }
     ],
     tags: [
       { id: 'tag_formula', name: '公式手写', color: 'violet' },
@@ -430,7 +434,7 @@ export function createSeedWorkspace(): WorkspaceData {
         kind: 'doc',
         title: '拉格朗日中值定理与泰勒展开推导',
         notebookId: 'nb_math',
-        folderId: 'fld_calc',
+        folderId: 'fld_calc_diff',
         tagIds: ['tag_formula', 'tag_key'],
         starred: true,
         pinned: true,
@@ -684,10 +688,10 @@ export function createSeedWorkspace(): WorkspaceData {
           layout: 'logic-right',
           nodes: [
             { id: 'root', parentId: null, title: '用户体验重构脑暴', x: 80, y: 240, color: 'sky', progress: 100 },
-            { id: 'c1', parentId: 'root', title: '首页书房化升级', x: 350, y: 120, color: 'sky', priority: 1, flashcard: true },
+            { id: 'c1', parentId: 'root', title: '首页书房化升级', edgeLabel: '核心切入', x: 350, y: 120, color: 'sky', priority: 1, flashcard: true },
             { id: 'c1_1', parentId: 'c1', title: '拟真硬壳书脊封面', x: 620, y: 80, color: 'sky' },
             { id: 'c1_2', parentId: 'c1', title: '贝塞尔缩略预览卡', x: 620, y: 154, color: 'sky' },
-            { id: 'c2', parentId: 'root', title: '导图交互减负', x: 350, y: 256, color: 'mint', priority: 2 },
+            { id: 'c2', parentId: 'root', title: '导图交互减负', edgeLabel: '渐进表达', x: 350, y: 256, color: 'mint', priority: 2 },
             { id: 'c2_1', parentId: 'c2', title: '单排悬浮岛取代双顶栏', x: 620, y: 230, color: 'mint' },
             { id: 'c2_2', parentId: 'c2', title: '', x: 620, y: 306, color: 'mint' },
             { id: 'c3', parentId: 'root', title: '手写与公式融合', x: 350, y: 390, color: 'amber', collapsed: true },

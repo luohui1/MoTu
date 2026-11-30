@@ -7,36 +7,37 @@
 :root,
 [data-theme='light'] {
   color-scheme: light;
-  --bg-canvas: #f3efe6;
-  --bg-sidebar: #eae5da;
+  --bg-canvas: #f6f7f9;
+  --bg-sidebar: #fbfbfc;
   --bg-content: #ffffff;
-  --bg-elevated: rgba(255, 255, 255, 0.86);
-  --bg-glass: rgba(248, 245, 238, 0.82);
-  --bg-pill: #e7e1d4;
-  --bg-map: #f6f3eb;
-  --map-dot: #d6d0c2;
-  --bg-paper: #fbf8f1;
-  --paper-rule: #e5decb;
-  --line-subtle: rgba(28, 27, 25, 0.085);
-  --line-strong: rgba(28, 27, 25, 0.16);
+  --bg-elevated: rgba(255, 255, 255, 0.92);
+  --bg-glass: rgba(255, 255, 255, 0.88);
+  --bg-glass-strong: rgba(255, 255, 255, 0.96);
+  --bg-pill: #eff1f5;
+  --bg-map: #fafbfd;
+  --map-dot: #dfe3eb;
+  --bg-paper: #ffffff;
+  --paper-rule: #eaedf3;
+  --line-subtle: rgba(15, 23, 42, 0.075);
+  --line-strong: rgba(15, 23, 42, 0.14);
 
-  --text-primary: #1c1b19;
-  --text-secondary: #5c5850;
-  --text-tertiary: #8c867b;
+  --text-primary: #111827;
+  --text-secondary: #4b5563;
+  --text-tertiary: #8a94a6;
 
-  --accent: #2351c6;
-  --accent-hover: #1b41a6;
-  --accent-soft: rgba(35, 81, 198, 0.11);
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: rgba(37, 99, 235, 0.09);
   --on-accent: #ffffff;
-  --danger: #d63e49;
-  --danger-soft: rgba(214, 62, 73, 0.12);
-  --star-gold: #d98816;
+  --danger: #dc2626;
+  --danger-soft: rgba(220, 38, 38, 0.1);
+  --star-gold: #d97706;
 
-  --shadow-card: 0 8px 24px -6px rgba(32, 26, 16, 0.08), 0 2px 6px rgba(32, 26, 16, 0.03);
-  --shadow-float: 0 18px 42px -10px rgba(28, 23, 14, 0.16), 0 4px 12px rgba(28, 23, 14, 0.06);
-  --shadow-book: 0 14px 26px -6px rgba(28, 23, 14, 0.2), 0 3px 8px rgba(28, 23, 14, 0.09);
-  --badge-frosted: rgba(255, 255, 255, 0.88);
-  --badge-frosted-border: rgba(28, 27, 25, 0.08);
+  --shadow-card: 0 2px 8px rgba(15, 23, 42, 0.04), 0 1px 2px rgba(15, 23, 42, 0.03);
+  --shadow-float: 0 14px 34px -6px rgba(15, 23, 42, 0.12), 0 3px 10px rgba(15, 23, 42, 0.05);
+  --shadow-book: 0 10px 22px -6px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.05);
+  --badge-frosted: rgba(255, 255, 255, 0.9);
+  --badge-frosted-border: rgba(15, 23, 42, 0.08);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 

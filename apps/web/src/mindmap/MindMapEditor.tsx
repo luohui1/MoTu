@@ -72,7 +72,7 @@ import { RichInlineText } from '../formula/MathView';
 import { recognizeStrokesFormula } from '../formula/formulaOcr';
 import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
 import { SmartImage, SmartVideoPlayer } from '../components/MediaRenderer';
-import { ShapeStudioPanel, ShapeStyleConfig } from '../components/ShapeStudioPanel';
+import { ShapeStudioPanel, ShapeStyleConfig, SelectedShapePayload } from '../components/ShapeStudioPanel';
 import { CanvasWidgetsOverlay } from '../components/CanvasWidgetsOverlay';
 import { EditableMathBox } from '../formula/EditableMathBox';
 import { FormulaWidgetsLayer } from '../formula/FormulaWidgetsLayer';
@@ -94,7 +94,9 @@ interface MindMapEditorProps {
   onOpenFormulaStudio?: (opts: {
     initialLatex: string;
     initialTab?: 'symbols' | 'handwrite';
+    inlineTargetLabel?: string;
     onApply: (latex: string) => void;
+    onConfirmFloating?: (latex: string) => void;
   }) => void;
   onOpenMediaModal?: (opts: {
     mode: MediaModalMode;
@@ -177,6 +179,19 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const [compMenuOpen, setCompMenuOpen] = useState(false);
   const [selectedWidget, setSelectedWidget] = useState<{ kind: 'shape' | 'media' | 'sticky'; id: string } | null>(null);
   const [selectedFormulaId, setSelectedFormulaId] = useState<string | null>(null);
+  const [editingEdge, setEditingEdgeState] = useState<{
+    kind: 'tree' | 'rel' | 'sum';
+    id: string;
+    x: number;
+    y: number;
+    draft: string;
+  } | null>(null);
+  const editingEdgeRef = useRef<typeof editingEdge>(null);
+  const setEditingEdge: React.Dispatch<React.SetStateAction<typeof editingEdge>> = (next) => {
+    const resolved = typeof next === 'function' ? next(editingEdgeRef.current) : next;
+    editingEdgeRef.current = resolved;
+    setEditingEdgeState(resolved);
+  };
   const [newTodoDraft, setNewTodoDraft] = useState('');
   const [newTagDraft, setNewTagDraft] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -195,6 +210,8 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const inkCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const activeStrokeRef = useRef<InkStroke | null>(null);
+  const editingInputRef = useRef<HTMLInputElement | null>(null);
+  const editingCursorRef = useRef<{ nodeId: string; start: number; end: number } | null>(null);
 
   const [vpSize, setVpSize] = useState({ w: 1000, h: 660 });
   const [dragState, setDragState] = useState<
@@ -379,8 +396,80 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   };
 
   const patchNode = (id: string, patch: Partial<MindNode>) => {
-    const nextNodes = doc.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n));
-    commitDoc({ ...doc, nodes: nextNodes });
+    const prevNodes = docRef.current.nodes;
+    const oldTarget = prevNodes.find((n) => n.id === id);
+    let nextNodes = prevNodes.map((n) => (n.id === id ? { ...n, ...patch } : n));
+    if (oldTarget && patch.title !== undefined && docRef.current.layout !== 'free') {
+      const oldBox = measureNodeBox(oldTarget);
+      const newTarget = nextNodes.find((n) => n.id === id);
+      if (newTarget) {
+        const newBox = measureNodeBox(newTarget);
+        const dw = Math.round(newBox.w - oldBox.w);
+        if (dw > 4) {
+          const descIds = new Set<string>();
+          const queue = [id];
+          while (queue.length > 0) {
+            const cur = queue.shift()!;
+            for (const cand of nextNodes) {
+              if (cand.parentId === cur && !descIds.has(cand.id)) {
+                descIds.add(cand.id);
+                queue.push(cand.id);
+              }
+            }
+          }
+          if (descIds.size > 0) {
+            nextNodes = nextNodes.map((n) => (descIds.has(n.id) ? { ...n, x: n.x + dw } : n));
+          }
+        }
+      }
+    }
+    commitDoc({ ...docRef.current, nodes: nextNodes });
+  };
+
+  const insertFormulaIntoNodeText = (targetId: string, latex: string) => {
+    const clean = latex.trim();
+    if (!clean) return;
+    const token = `$${clean}$`;
+    if (editingId === targetId) {
+      const curText = editingText;
+      const curPos = editingCursorRef.current?.nodeId === targetId ? editingCursorRef.current : null;
+      const s = curPos ? Math.max(0, Math.min(curText.length, curPos.start)) : curText.length;
+      const e = curPos ? Math.max(s, Math.min(curText.length, curPos.end)) : curText.length;
+      const nextTitle = `${curText.slice(0, s)}${token}${curText.slice(e)}`;
+      setEditingText(nextTitle);
+      editingCursorRef.current = { nodeId: targetId, start: s + token.length, end: s + token.length };
+      patchNode(targetId, { title: nextTitle });
+      requestAnimationFrame(() => editingInputRef.current?.focus());
+    } else {
+      const target = docRef.current.nodes.find((n) => n.id === targetId);
+      if (!target) return;
+      const curTitle = target.title.trim();
+      const nextTitle = curTitle ? `${curTitle} ${token}` : token;
+      patchNode(targetId, { title: nextTitle });
+    }
+  };
+
+  const commitEditingEdge = (cancel = false) => {
+    const cur = editingEdgeRef.current;
+    if (!cur) return;
+    setEditingEdge(null);
+    if (cancel) return;
+    const trimmed = cur.draft.trim();
+    if (cur.kind === 'tree') {
+      patchNode(cur.id, { edgeLabel: trimmed || undefined });
+    } else if (cur.kind === 'rel') {
+      commitDoc({
+        ...docRef.current,
+        relations: docRef.current.relations.map((r) => (r.id === cur.id ? { ...r, label: trimmed } : r))
+      });
+    } else {
+      commitDoc({
+        ...docRef.current,
+        summaries: trimmed
+          ? (docRef.current.summaries ?? []).map((x) => (x.id === cur.id ? { ...x, label: trimmed } : x))
+          : (docRef.current.summaries ?? []).filter((x) => x.id !== cur.id)
+      });
+    }
   };
 
   const commitInlineEdit = () => {
@@ -663,6 +752,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     setSelectedFrameId(null);
     setSelectedWidget(null);
     setSelectedFormulaId(null);
+    setEditingEdge(null);
     setCompMenuOpen(false);
     setLinkFromId(null);
     setLassoIds([]);
@@ -796,7 +886,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     }
   };
 
-  const insertCanvasShape = (shp: ShapeCatalogItem, style: ShapeStyleConfig) => {
+  const insertCanvasShape = (shp: SelectedShapePayload, style: ShapeStyleConfig) => {
     const cx = Math.round((vpSize.w / 2 - pan.x) / zoom - 60);
     const cy = Math.round((vpSize.h / 2 - pan.y) / zoom - 38);
     const item: InkShapeItem = {
@@ -807,15 +897,19 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       paths: shp.paths,
       x: cx,
       y: cy,
-      w: shp.defaultSize?.w ? Math.min(160, shp.defaultSize.w * 1.15) : 120,
-      h: shp.defaultSize?.h ? Math.min(100, shp.defaultSize.h * 1.15) : 76,
+      w: shp.defaultSize?.w ? Math.min(200, shp.defaultSize.w * 1.15) : 132,
+      h: shp.defaultSize?.h ? Math.min(180, shp.defaultSize.h * 1.15) : 96,
       color: style.color,
       fillColor: style.fillColor,
       strokeStyle: style.strokeStyle,
-      label: shp.name
+      label: shp.parametric ? '' : shp.name,
+      parametric: shp.parametric
     };
     commitDoc({ ...doc, shapes: [...(doc.shapes ?? []), item] });
     setBrush({ ...activeBrush, tool: 'hand' });
+    selectNode(null);
+    setEditingId(null);
+    setSelectedFormulaId(null);
     setSelectedWidget({ kind: 'shape', id: item.id });
     setShapesOpen(false);
   };
@@ -834,6 +928,9 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     };
     commitDoc({ ...doc, stickies: [...(doc.stickies ?? []), st] });
     setBrush({ ...activeBrush, tool: 'hand' });
+    selectNode(null);
+    setEditingId(null);
+    setSelectedFormulaId(null);
     setSelectedWidget({ kind: 'sticky', id: st.id });
     setCompMenuOpen(false);
   };
@@ -1074,19 +1171,36 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 const pb = boxMap.get(n.parentId);
                 const cb = boxMap.get(n.id);
                 if (!pb || !cb) return null;
-                const { d } = buildTreeBezierPath(pb, cb, doc.layout);
+                const { d, mx, my } = buildTreeBezierPath(pb, cb, doc.layout);
                 const hex = nodeAccentHex(n, themeVariant, dark);
                 const lw = n.lineW ?? (n.parentId === 'root' ? 2.6 : 2);
+                const canClickEdge = !isPenToolActive && !isEraser && !isLasso;
                 return (
-                  <path
-                    key={`e_${n.id}`}
-                    d={d}
-                    stroke={hex}
-                    strokeWidth={lw}
-                    strokeDasharray={n.lineDash ? '7 5' : undefined}
-                    strokeLinecap="round"
-                    fill="none"
-                  />
+                  <g key={`e_${n.id}`}>
+                    <path
+                      d={d}
+                      stroke={hex}
+                      strokeWidth={lw}
+                      strokeDasharray={n.lineDash ? '7 5' : undefined}
+                      strokeLinecap="round"
+                      fill="none"
+                    />
+                    {canClickEdge && (
+                      <path
+                        d={d}
+                        stroke="transparent"
+                        strokeWidth={18}
+                        fill="none"
+                        style={{ pointerEvents: 'auto', cursor: 'pointer' }}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          setEditingEdge({ kind: 'tree', id: n.id, x: mx, y: my, draft: n.edgeLabel ?? '' });
+                        }}
+                      >
+                        <title>点击连线添加文字或 $公式$</title>
+                      </path>
+                    )}
+                  </g>
                 );
               })}
 
@@ -1100,25 +1214,22 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 return (
                   <g
                     key={rel.id}
-                    style={{ pointerEvents: isHand ? 'auto' : 'none', cursor: 'pointer' }}
+                    style={{ pointerEvents: !isPenToolActive && !isEraser && !isLasso ? 'auto' : 'none', cursor: 'pointer' }}
                     onPointerDown={(e) => {
-                      if (!isHand) return;
+                      if (isPenToolActive || isEraser || isLasso) return;
                       e.stopPropagation();
                       setSelectedRelId(rel.id);
                       selectNode(null);
                     }}
+                    onDoubleClick={(e) => {
+                      if (isPenToolActive || isEraser || isLasso) return;
+                      e.stopPropagation();
+                      setEditingEdge({ kind: 'rel', id: rel.id, x: lx, y: ly, draft: rel.label ?? '' });
+                    }}
                   >
-                    <path d={d} stroke="transparent" strokeWidth={14} fill="none" />
+                    <path d={d} stroke="transparent" strokeWidth={16} fill="none" />
                     <path d={d} stroke={col} strokeWidth={sel ? 2.4 : 1.7} strokeDasharray="6 5" fill="none" />
                     {(rel.arrow === 'to' || rel.arrow === 'both') && <circle cx={x2} cy={y2} r={3.5} fill={col} />}
-                    {rel.label && (
-                      <g transform={`translate(${lx}, ${ly})`}>
-                        <rect x={-38} y={-11} width={76} height={22} rx={11} fill={dark ? '#1E2128' : '#FFFFFF'} stroke={col} />
-                        <text x={0} y={4} textAnchor="middle" fontSize={11.5} fill={dark ? '#EFEDE8' : '#5C5850'}>
-                          {rel.label}
-                        </text>
-                      </g>
-                    )}
                   </g>
                 );
               })}
@@ -1133,21 +1244,13 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 const bracePath = `M ${xRight} ${yTop} Q ${xRight + 14} ${yTop}, ${xRight + 14} ${(yTop + yMid) / 2} Q ${xRight + 14} ${yMid}, ${xRight + 24} ${yMid} Q ${xRight + 14} ${yMid}, ${xRight + 14} ${(yMid + yBot) / 2} Q ${xRight + 14} ${yBot}, ${xRight} ${yBot}`;
                 const strokeCol = dark ? '#EBA329' : '#D98816';
                 return (
-                  <g key={sum.id} style={{ pointerEvents: isHand ? 'auto' : 'none', cursor: 'pointer' }}>
+                  <g key={sum.id} style={{ pointerEvents: !isPenToolActive && !isEraser && !isLasso ? 'auto' : 'none', cursor: 'pointer' }}>
                     <path d={bracePath} fill="none" stroke={strokeCol} strokeWidth={2.2} strokeLinecap="round" />
                     <g
                       transform={`translate(${xRight + 32}, ${yMid - 13})`}
                       onClick={(e) => {
                         e.stopPropagation();
-                        const next = window.prompt('编辑归纳总结文字（输入清空则删除括弧）：', sum.label);
-                        if (next === null) return;
-                        const clean = next.trim();
-                        commitDoc({
-                          ...doc,
-                          summaries: clean
-                            ? (doc.summaries ?? []).map((x) => (x.id === sum.id ? { ...x, label: clean } : x))
-                            : (doc.summaries ?? []).filter((x) => x.id !== sum.id)
-                        });
+                        setEditingEdge({ kind: 'sum', id: sum.id, x: xRight + 68, y: yMid, draft: sum.label });
                       }}
                     >
                       <rect
@@ -1175,6 +1278,123 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
               })}
             </g>
           </svg>
+
+          {/* 树分支连线与关联线内容胶囊（支持文字 + $公式$ 混排且点击编辑） */}
+          {visibleNodes.map((n) => {
+            if (!n.parentId || !n.edgeLabel?.trim()) return null;
+            const pb = boxMap.get(n.parentId);
+            const cb = boxMap.get(n.id);
+            if (!pb || !cb) return null;
+            const { mx, my } = buildTreeBezierPath(pb, cb, doc.layout);
+            return (
+              <div
+                key={`el_${n.id}`}
+                className="map-edge-pill"
+                style={{ left: mx, top: my }}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setEditingEdge({ kind: 'tree', id: n.id, x: mx, y: my, draft: n.edgeLabel ?? '' });
+                }}
+                title="点击编辑连线内容（支持 $公式$）"
+              >
+                <RichInlineText
+                  text={n.edgeLabel}
+                  fontSize={12}
+                  onChangeText={(nextLabel) => patchNode(n.id, { edgeLabel: nextLabel || undefined })}
+                />
+              </div>
+            );
+          })}
+
+          {doc.relations.map((rel) => {
+            if (!rel.label?.trim()) return null;
+            const a = boxMap.get(rel.fromId);
+            const b = boxMap.get(rel.toId);
+            if (!a || !b) return null;
+            const { lx, ly } = buildRelationPath(a, b);
+            return (
+              <div
+                key={`rl_${rel.id}`}
+                className="map-edge-pill"
+                style={{
+                  left: lx,
+                  top: ly,
+                  borderColor: selectedRelId === rel.id ? 'var(--accent)' : undefined
+                }}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSelectedRelId(rel.id);
+                  setEditingEdge({ kind: 'rel', id: rel.id, x: lx, y: ly, draft: rel.label ?? '' });
+                }}
+                title="点击编辑关联连线内容（支持 $公式$）"
+              >
+                <RichInlineText
+                  text={rel.label}
+                  fontSize={12}
+                  onChangeText={(nextLabel) =>
+                    commitDoc({
+                      ...docRef.current,
+                      relations: docRef.current.relations.map((r) => (r.id === rel.id ? { ...r, label: nextLabel } : r))
+                    })
+                  }
+                />
+              </div>
+            );
+          })}
+
+          {/* 连线 / 归纳注记内联浮框 */}
+          {editingEdge && (
+            <div
+              className="map-edge-popover"
+              style={{ left: editingEdge.x, top: editingEdge.y }}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
+            >
+              <input
+                autoFocus
+                value={editingEdge.draft}
+                placeholder="输入连线内容或 $公式$..."
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setEditingEdge((cur) => (cur ? { ...cur, draft: val } : null));
+                }}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    commitEditingEdge(false);
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    commitEditingEdge(true);
+                  }
+                }}
+                onBlur={() => commitEditingEdge(false)}
+                style={{
+                  width: 175,
+                  border: 'none',
+                  outline: 'none',
+                  background: 'transparent',
+                  fontSize: 12.5,
+                  color: 'var(--text-primary)'
+                }}
+              />
+              <button
+                type="button"
+                className="pencase-action-btn active"
+                style={{ height: 24, padding: '0 8px', fontSize: 11.5 }}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  commitEditingEdge(false);
+                }}
+              >
+                确定
+              </button>
+            </div>
+          )}
 
           {/* 自由交互图形 / 媒体视频图片 / 彩色便利贴图层 */}
           <CanvasWidgetsOverlay
@@ -1321,9 +1541,38 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
 
                 {isEdit ? (
                   <input
+                    ref={editingInputRef}
                     autoFocus
                     value={editingText}
-                    onChange={(e) => setEditingText(e.target.value)}
+                    onFocus={(e) => {
+                      editingCursorRef.current = {
+                        nodeId: n.id,
+                        start: e.currentTarget.selectionStart ?? editingText.length,
+                        end: e.currentTarget.selectionEnd ?? editingText.length
+                      };
+                    }}
+                    onSelect={(e) => {
+                      editingCursorRef.current = {
+                        nodeId: n.id,
+                        start: e.currentTarget.selectionStart ?? editingText.length,
+                        end: e.currentTarget.selectionEnd ?? editingText.length
+                      };
+                    }}
+                    onKeyUp={(e) => {
+                      editingCursorRef.current = {
+                        nodeId: n.id,
+                        start: e.currentTarget.selectionStart ?? editingText.length,
+                        end: e.currentTarget.selectionEnd ?? editingText.length
+                      };
+                    }}
+                    onChange={(e) => {
+                      setEditingText(e.target.value);
+                      editingCursorRef.current = {
+                        nodeId: n.id,
+                        start: e.currentTarget.selectionStart ?? e.target.value.length,
+                        end: e.currentTarget.selectionEnd ?? e.target.value.length
+                      };
+                    }}
                     onBlur={commitInlineEdit}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') commitInlineEdit();
@@ -1353,7 +1602,15 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                     }}
                   >
                     {n.title.length > 0 ? (
-                      n.title.includes('$') ? <RichInlineText text={n.title} /> : n.title
+                      n.title.includes('$') ? (
+                        <RichInlineText
+                          text={n.title}
+                          fontSize={n.fontSize ?? (isRoot ? 17 : 14.5)}
+                          onChangeText={(nextTitle) => patchNode(n.id, { title: nextTitle })}
+                        />
+                      ) : (
+                        n.title
+                      )
                     ) : isSel ? (
                       <span style={{ display: 'inline-block', width: 2, height: 18, background: 'var(--accent)', verticalAlign: 'middle' }} />
                     ) : null}
@@ -1647,14 +1904,26 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           {onOpenFormulaStudio && (
             <button
               className="pencase-action-btn"
-              onClick={() =>
-                onOpenFormulaStudio({
-                  initialLatex: '',
-                  initialTab: 'handwrite',
-                  onApply: (lx) => insertMapFormulaWidget(lx)
-                })
-              }
-              title="手写或结构模板插入可自由移动公式组件"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                const targetId = editingId ?? selectedNode?.id ?? null;
+                if (targetId) {
+                  onOpenFormulaStudio({
+                    initialLatex: '',
+                    initialTab: 'handwrite',
+                    inlineTargetLabel: '当前文字框',
+                    onApply: (lx) => insertFormulaIntoNodeText(targetId, lx),
+                    onConfirmFloating: (lx) => insertMapFormulaWidget(lx)
+                  });
+                } else {
+                  onOpenFormulaStudio({
+                    initialLatex: '',
+                    initialTab: 'handwrite',
+                    onApply: (lx) => insertMapFormulaWidget(lx)
+                  });
+                }
+              }}
+              title="将公式直接插入当前文字卡片，或放为画布自由浮动公式"
             >
               <FunctionIcon size={15} />
               <span>插入公式</span>
@@ -1933,16 +2202,15 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             <button
               onClick={() => {
                 const cur = doc.relations.find((r) => r.id === selectedRelId);
-                const nextLabel = window.prompt('关系标签（留空可清除）：', cur?.label ?? '');
-                if (nextLabel !== null) {
-                  commitDoc({
-                    ...doc,
-                    relations: doc.relations.map((r) => (r.id === selectedRelId ? { ...r, label: nextLabel.trim() } : r))
-                  });
-                }
+                if (!cur) return;
+                const a = boxMap.get(cur.fromId);
+                const b = boxMap.get(cur.toId);
+                if (!a || !b) return;
+                const { lx, ly } = buildRelationPath(a, b);
+                setEditingEdge({ kind: 'rel', id: cur.id, x: lx, y: ly, draft: cur.label ?? '' });
               }}
             >
-              编辑标签
+              编辑连线内容
             </button>
             <button
               onClick={() => {
@@ -1991,6 +2259,21 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
               <ArrowBendUpRight size={14} />
               <span>连线</span>
             </button>
+            {selectedNode.parentId && (
+              <button
+                onClick={() => {
+                  const pb = boxMap.get(selectedNode.parentId!);
+                  const cb = boxMap.get(selectedNode.id);
+                  if (!pb || !cb) return;
+                  const { mx, my } = buildTreeBezierPath(pb, cb, doc.layout);
+                  setEditingEdge({ kind: 'tree', id: selectedNode.id, x: mx, y: my, draft: selectedNode.edgeLabel ?? '' });
+                }}
+                title="在连向此卡片的导图分支线上加文字或 $公式$"
+              >
+                <PencilSimple size={14} />
+                <span>连线加字</span>
+              </button>
+            )}
             <button
               onClick={() => {
                 if (onOpenMediaModal) {

@@ -39,7 +39,7 @@ import { uid } from '../store/storage';
 import { MathView } from '../formula/MathView';
 import { recognizeStrokesFormula } from '../formula/formulaOcr';
 import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
-import { ShapeStudioPanel, ShapeStyleConfig } from '../components/ShapeStudioPanel';
+import { ShapeStudioPanel, ShapeStyleConfig, SelectedShapePayload } from '../components/ShapeStudioPanel';
 import { CanvasWidgetsOverlay } from '../components/CanvasWidgetsOverlay';
 import { FormulaWidgetsLayer } from '../formula/FormulaWidgetsLayer';
 
@@ -446,7 +446,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     setPaperModal(false);
   };
 
-  const insertShapeToPage = (shp: ShapeCatalogItem, style: ShapeStyleConfig) => {
+  const insertShapeToPage = (shp: SelectedShapePayload, style: ShapeStyleConfig) => {
     const offset = ((curPage.shapes?.length ?? 0) % 5) * 32;
     const item: InkShapeItem = {
       id: uid('ishp'),
@@ -456,12 +456,13 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
       paths: shp.paths,
       x: 220 + offset,
       y: 240 + offset,
-      w: shp.defaultSize?.w ? Math.min(180, shp.defaultSize.w * 1.2) : 132,
-      h: shp.defaultSize?.h ? Math.min(120, shp.defaultSize.h * 1.2) : 84,
+      w: shp.defaultSize?.w ? Math.min(200, shp.defaultSize.w * 1.2) : 136,
+      h: shp.defaultSize?.h ? Math.min(180, shp.defaultSize.h * 1.2) : 96,
       color: style.color,
       fillColor: style.fillColor,
       strokeStyle: style.strokeStyle,
-      label: shp.name
+      label: shp.parametric ? '' : shp.name,
+      parametric: shp.parametric
     };
     patchCurPage((p) => ({ ...p, shapes: [...(p.shapes ?? []), item] }));
     setBrush({ ...activeBrush, tool: 'hand' });

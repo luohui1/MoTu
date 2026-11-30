@@ -22,13 +22,11 @@ import {
   MagicWand,
   Microphone,
   Minus,
-  Moon,
   PenNib,
   Plus,
   Quotes,
   Shapes,
   SidebarSimple,
-  Sun,
   Table,
   TextHOne,
   Trash,
@@ -55,7 +53,7 @@ import { HANDWRITE_FORMULA_PRESETS, recognizeStrokesFormula } from '../formula/f
 import { drawInkStroke } from '../ink/strokeRenderer';
 import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
 import { SmartAudioPlayer, SmartImage, SmartVideoPlayer } from '../components/MediaRenderer';
-import { ShapeStudioPanel, ShapeStyleConfig } from '../components/ShapeStudioPanel';
+import { SelectedShapePayload, ShapeStudioPanel, ShapeStyleConfig } from '../components/ShapeStudioPanel';
 import { CanvasWidgetsOverlay } from '../components/CanvasWidgetsOverlay';
 import { EditableMathBox } from '../formula/EditableMathBox';
 import { FormulaWidgetsLayer } from '../formula/FormulaWidgetsLayer';
@@ -70,7 +68,13 @@ interface NoteBlockEditorProps {
   onUpdateNote: (updater: (prev: NoteItem) => NoteItem) => void;
   onBack: () => void;
   onToggleAppearance: () => void;
-  onOpenFormulaStudio: (opts: { initialLatex: string; initialTab?: 'symbols' | 'handwrite'; onApply: (latex: string) => void }) => void;
+  onOpenFormulaStudio: (opts: {
+    initialLatex: string;
+    initialTab?: 'symbols' | 'handwrite';
+    inlineTargetLabel?: string;
+    onApply: (latex: string) => void;
+    onConfirmFloating?: (latex: string) => void;
+  }) => void;
   onOpenMediaModal?: (opts: { mode: MediaModalMode; title?: string; onApply: (res: MediaInsertResult) => void }) => void;
   onOpenOrCreateWikiNote: (title: string) => void;
   onExportMarkdown: (filename: string, text: string) => void;
@@ -426,7 +430,6 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   aiVision,
   onUpdateNote,
   onBack,
-  onToggleAppearance,
   onOpenFormulaStudio,
   onOpenMediaModal,
   onOpenOrCreateWikiNote,
@@ -446,6 +449,8 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   const [selectedFormulaId, setSelectedFormulaId] = useState<string | null>(null);
   const mdInputRef = useRef<HTMLInputElement>(null);
   const paperRef = useRef<HTMLDivElement>(null);
+  const textSelectionRef = useRef<{ blockId: string; start: number; end: number } | null>(null);
+  const lastTextBlockIdRef = useRef<string | null>(null);
 
   const docFormulas = note.docDoc?.formulas ?? [];
   const docFormulasRef = useRef(docFormulas);
@@ -511,6 +516,31 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
 
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+  };
+
+  const recordTextSel = (blockId: string, el: HTMLTextAreaElement | HTMLInputElement) => {
+    lastTextBlockIdRef.current = blockId;
+    textSelectionRef.current = {
+      blockId,
+      start: el.selectionStart ?? el.value.length,
+      end: el.selectionEnd ?? el.value.length
+    };
+  };
+
+  const insertInlineFormulaIntoDocBlock = (blockId: string, latex: string): boolean => {
+    const clean = latex.trim();
+    if (!clean) return false;
+    const token = `$${clean}$`;
+    const curBlk = blocks.find((b) => b.id === blockId);
+    if (!curBlk || !('text' in curBlk)) return false;
+    const sel = textSelectionRef.current;
+    const curText = curBlk.text ?? '';
+    const s = sel && sel.blockId === blockId ? Math.max(0, Math.min(curText.length, sel.start)) : curText.length;
+    const e = sel && sel.blockId === blockId ? Math.max(s, Math.min(curText.length, sel.end)) : curText.length;
+    const nextText = `${curText.slice(0, s)}${token}${curText.slice(e)}`;
+    replaceBlock(blockId, { ...curBlk, text: nextText });
+    textSelectionRef.current = { blockId, start: s + token.length, end: s + token.length };
+    return true;
   };
 
   const addFloatingFormula = (latex: string) => {
@@ -674,11 +704,21 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
     }
   };
 
-  const appendShapeToCanvasBlock = (blockId: string, shape: ShapeCatalogItem, style?: ShapeStyleConfig) => {
+  const appendShapeToCanvasBlock = (blockId: string, shape: SelectedShapePayload, style?: ShapeStyleConfig) => {
     setBlocks((prev) =>
       prev.map((b) => {
         if (b.id !== blockId || b.type !== 'canvas') return b;
         const count = b.shapes.length;
+        const defaultW = shape.parametric
+          ? Math.max(120, Math.min(180, shape.defaultSize?.w ?? 160))
+          : shape.defaultSize?.w
+            ? Math.min(126, shape.defaultSize.w)
+            : 112;
+        const defaultH = shape.parametric
+          ? Math.max(96, Math.min(150, shape.defaultSize?.h ?? 120))
+          : shape.defaultSize?.h
+            ? Math.min(76, shape.defaultSize.h)
+            : 68;
         const item: InkShapeItem = {
           id: uid('shp'),
           shapeId: shape.id,
@@ -687,12 +727,13 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
           paths: shape.paths,
           x: 24 + (count % 4) * 145,
           y: 24 + Math.floor(count / 4) * 90,
-          w: shape.defaultSize?.w ? Math.min(126, shape.defaultSize.w) : 112,
-          h: shape.defaultSize?.h ? Math.min(76, shape.defaultSize.h) : 68,
+          w: defaultW,
+          h: defaultH,
           color: style?.color ?? '#2351C6',
           fillColor: style?.fillColor,
           strokeStyle: style?.strokeStyle ?? 'solid',
-          label: shape.name
+          label: shape.parametric ? '' : shape.name,
+          parametric: shape.parametric
         };
         return { ...b, shapes: [...b.shapes, item] };
       })
@@ -778,14 +819,32 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
             type="button"
             className="btn-secondary"
             style={{ height: 32, fontSize: 12.5, padding: '0 11px' }}
-            onClick={() =>
-              onOpenFormulaStudio({
-                initialLatex: '',
-                initialTab: 'handwrite',
-                onApply: (latex) => addFloatingFormula(latex)
-              })
-            }
-            title="手写或套用结构模板，插入可移动、可修改数字的公式组件"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              const targetId = focusedBlockId ?? lastTextBlockIdRef.current;
+              const targetBlk = targetId ? blocks.find((b) => b.id === targetId) : undefined;
+              const isTextTarget = Boolean(targetBlk && 'text' in targetBlk);
+              if (isTextTarget && targetId) {
+                onOpenFormulaStudio({
+                  initialLatex: '',
+                  initialTab: 'handwrite',
+                  inlineTargetLabel: '当前文字段落',
+                  onApply: (latex) => {
+                    if (!insertInlineFormulaIntoDocBlock(targetId, latex)) {
+                      addFloatingFormula(latex);
+                    }
+                  },
+                  onConfirmFloating: (latex) => addFloatingFormula(latex)
+                });
+              } else {
+                onOpenFormulaStudio({
+                  initialLatex: '',
+                  initialTab: 'handwrite',
+                  onApply: (latex) => addFloatingFormula(latex)
+                });
+              }
+            }}
+            title="将公式插入当前文字框，或放为自由浮动公式"
           >
             <FunctionIcon size={14} />
             <span>插入公式</span>
@@ -818,9 +877,6 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
           >
             <DownloadSimple size={14} />
             <span>导出 .md</span>
-          </button>
-          <button type="button" className="icon-round-btn" onClick={onToggleAppearance} title="切换素宣 / 松烟主题">
-            {appearance === 'light' ? <Moon size={16} /> : <Sun size={16} />}
           </button>
         </div>
       </div>
@@ -996,8 +1052,16 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
                           className={`doc-heading-input lvl${block.level}`}
                           value={block.text}
                           placeholder="输入标题..."
-                          onFocus={() => setFocusedBlockId(block.id)}
-                          onChange={(e) => replaceBlock(block.id, { ...block, text: e.target.value })}
+                          onFocus={(e) => {
+                            setFocusedBlockId(block.id);
+                            recordTextSel(block.id, e.currentTarget);
+                          }}
+                          onSelect={(e) => recordTextSel(block.id, e.currentTarget)}
+                          onKeyUp={(e) => recordTextSel(block.id, e.currentTarget)}
+                          onChange={(e) => {
+                            recordTextSel(block.id, e.currentTarget);
+                            replaceBlock(block.id, { ...block, text: e.target.value });
+                          }}
                         />
                       </div>
                     )}
@@ -1011,7 +1075,12 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
                             value={block.text}
                             placeholder={block.placeholder ?? '输入正文、$行内公式$、[[关联笔记]]，或键入 / 插入富媒体块...'}
                             autoFocus={isFocused}
-                            onFocus={() => setFocusedBlockId(block.id)}
+                            onFocus={(e) => {
+                              setFocusedBlockId(block.id);
+                              recordTextSel(block.id, e.currentTarget);
+                            }}
+                            onSelect={(e) => recordTextSel(block.id, e.currentTarget)}
+                            onKeyUp={(e) => recordTextSel(block.id, e.currentTarget)}
                             onBlur={() => {
                               setTimeout(() => {
                                 setFocusedBlockId((cur) => (cur === block.id ? null : cur));
@@ -1048,7 +1117,11 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
                           />
                         ) : (
                           <div className="doc-rich-preview" onClick={() => setFocusedBlockId(block.id)}>
-                            <RichInlineText text={block.text} onWikiLinkClick={onOpenOrCreateWikiNote} />
+                            <RichInlineText
+                              text={block.text}
+                              onWikiLinkClick={onOpenOrCreateWikiNote}
+                              onChangeText={(nextText) => replaceBlock(block.id, { ...block, text: nextText })}
+                            />
                           </div>
                         )}
 
@@ -1117,12 +1190,21 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
                             className="doc-text-area"
                             rows={2}
                             value={block.text}
+                            onFocus={(e) => recordTextSel(block.id, e.currentTarget)}
+                            onSelect={(e) => recordTextSel(block.id, e.currentTarget)}
                             onBlur={() => setTimeout(() => setFocusedBlockId(null), 140)}
-                            onChange={(e) => replaceBlock(block.id, { ...block, text: e.target.value })}
+                            onChange={(e) => {
+                              recordTextSel(block.id, e.currentTarget);
+                              replaceBlock(block.id, { ...block, text: e.target.value });
+                            }}
                           />
                         ) : (
                           <div className="doc-rich-preview" onClick={() => setFocusedBlockId(block.id)}>
-                            <RichInlineText text={block.text} onWikiLinkClick={onOpenOrCreateWikiNote} />
+                            <RichInlineText
+                              text={block.text}
+                              onWikiLinkClick={onOpenOrCreateWikiNote}
+                              onChangeText={(nextText) => replaceBlock(block.id, { ...block, text: nextText })}
+                            />
                           </div>
                         )}
                       </div>
@@ -1504,7 +1586,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
                             style={{
                               borderBottom: '1px solid var(--line-subtle)',
                               background: 'var(--bg-content)',
-                              height: 250
+                              height: 310
                             }}
                           >
                             <ShapeStudioPanel

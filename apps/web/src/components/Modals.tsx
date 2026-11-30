@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Download, Moon, RotateCcw, Sun, Upload, X } from 'lucide-react';
+import { Check, Download, RotateCcw, Sun, Upload, X } from 'lucide-react';
 import {
   AiVisionPrefs,
   Appearance,
@@ -241,19 +241,34 @@ export const MoveNotesModal: React.FC<{
   folders: Folder[];
   onMove: (nbId: string, fldId: string) => void;
   onClose: () => void;
-}> = ({ notebooks, folders, onMove, onClose }) => (
-  <div className="modal-backdrop" onClick={onClose}>
-    <div className="modal-card" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
-      <div className="modal-head">
-        <strong style={{ fontSize: 16 }}>移动到笔记本 / 文件夹</strong>
-        <button className="icon-round-btn" onClick={onClose}>
-          <X size={16} />
+}> = ({ notebooks, folders, onMove, onClose }) => {
+  const renderMoveFolders = (nbId: string, parentId: string, depth: number): React.ReactNode => {
+    const items = folders.filter((f) => f.notebookId === nbId && (f.parentId || '') === parentId);
+    return items.map((f) => (
+      <div key={f.id}>
+        <button
+          className="tree-row sub"
+          style={{ paddingLeft: 20 + depth * 14 }}
+          onClick={() => onMove(nbId, f.id)}
+        >
+          <span>└ {f.name}</span>
         </button>
+        {renderMoveFolders(nbId, f.id, depth + 1)}
       </div>
-      <div className="modal-body" style={{ gap: 6 }}>
-        {notebooks.map((nb) => {
-          const kids = folders.filter((f) => f.notebookId === nb.id);
-          return (
+    ));
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-card" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <strong style={{ fontSize: 16 }}>移动到文集 / 文件夹</strong>
+          <button className="icon-round-btn" onClick={onClose}>
+            <X size={16} />
+          </button>
+        </div>
+        <div className="modal-body" style={{ gap: 6, maxHeight: '62vh', overflowY: 'auto' }}>
+          {notebooks.map((nb) => (
             <div key={nb.id}>
               <button
                 className="tree-row"
@@ -263,18 +278,14 @@ export const MoveNotesModal: React.FC<{
                 <span style={{ width: 8, height: 8, borderRadius: 3, background: semanticSpec(nb.cover).hex }} />
                 <span>{nb.name}</span>
               </button>
-              {kids.map((f) => (
-                <button key={f.id} className="tree-row sub" onClick={() => onMove(nb.id, f.id)}>
-                  <span>└ {f.name}</span>
-                </button>
-              ))}
+              {renderMoveFolders(nb.id, '', 0)}
             </div>
-          );
-        })}
+          ))}
+        </div>
       </div>
     </div>
-  </div>
-);
+  );
+};
 
 export const SettingsModal: React.FC<{
   appearance: Appearance;
@@ -299,50 +310,36 @@ export const SettingsModal: React.FC<{
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
-          <strong style={{ fontSize: 16.5 }}>墨图 Web 3.0 设置</strong>
+          <strong style={{ fontSize: 16.5 }}>墨图 Web 设置</strong>
           <button className="icon-round-btn" onClick={onClose}>
             <X size={16} />
           </button>
         </div>
         <div className="modal-body">
-          <div>
-            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-tertiary)', marginBottom: 8 }}>视觉外观主题</div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <button
-                onClick={() => onToggleAppearance('light')}
-                style={{
-                  padding: 12,
-                  borderRadius: 12,
-                  border: appearance === 'light' ? '2px solid var(--accent)' : '1px solid var(--line-subtle)',
-                  background: '#F6F5F1',
-                  color: '#17191E',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  fontWeight: 600
-                }}
-              >
-                <Sun size={16} />
-                <span>素宣暖纸（浅色）</span>
-              </button>
-              <button
-                onClick={() => onToggleAppearance('dark')}
-                style={{
-                  padding: 12,
-                  borderRadius: 12,
-                  border: appearance === 'dark' ? '2px solid var(--accent)' : '1px solid var(--line-subtle)',
-                  background: '#151820',
-                  color: '#EDF0F5',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  fontWeight: 600
-                }}
-              >
-                <Moon size={16} />
-                <span>松烟护眼（深色）</span>
-              </button>
+          <div
+            style={{
+              padding: '10px 12px',
+              borderRadius: 12,
+              border: '1px solid var(--line-subtle)',
+              background: 'var(--bg-paper)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between'
+            }}
+          >
+            <div>
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)' }}>纯净浅色视觉主题</div>
+              <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>澄明纸面 · 高对比无干扰工作区</div>
             </div>
+            <button
+              type="button"
+              className="pill-tab active"
+              style={{ fontSize: 11.5 }}
+              onClick={() => onToggleAppearance(appearance === 'light' ? 'light' : 'light')}
+            >
+              <Sun size={14} style={{ marginRight: 4, verticalAlign: '-2px' }} />
+              浅色已启用
+            </button>
           </div>
 
           <div

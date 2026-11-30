@@ -2,27 +2,22 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   BookOpenText,
-  CaretDown,
-  Clock,
-  FolderSimple,
+  CaretRight,
   GearSix,
   GraduationCap,
   Graph,
   MagnifyingGlass,
-  Moon,
   Notebook as NotebookIcon,
   PenNib,
   Plus,
   SidebarSimple,
-  Star,
-  Sun,
-  Tag as TagIcon,
-  Trash,
   X
 } from '@phosphor-icons/react';
 import {
   Appearance,
   BrushSettings,
+  buildFolderBreadcrumb,
+  collectDescendantFolderIds,
   Folder,
   HomeSection,
   Notebook,
@@ -31,7 +26,6 @@ import {
   PaperCatalogItem,
   ReviewCardState,
   SemanticColor,
-  semanticSpec,
   ShapeCatalogItem,
   SortMode,
   SymbolGroup,
@@ -102,13 +96,15 @@ export const App: React.FC = () => {
     };
   });
 
-  const [nbMenuOpen, setNbMenuOpen] = useState(false);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [toast, setToast] = useState('');
 
   // 对话框与全局工坊模态状态
   const [nbDialog, setNbDialog] = useState<{ open: boolean; edit?: Notebook }>({ open: false });
-  const [folderDialog, setFolderDialog] = useState<{ open: boolean; nbId: string; edit?: Folder }>({ open: false, nbId: '' });
+  const [folderDialog, setFolderDialog] = useState<{ open: boolean; nbId: string; parentId?: string; edit?: Folder }>({
+    open: false,
+    nbId: ''
+  });
   const [renameNoteTarget, setRenameNoteTarget] = useState<NoteItem | null>(null);
   const [moveTargetIds, setMoveTargetIds] = useState<string[] | null>(null);
   const [tagTargetIds, setTagTargetIds] = useState<string[] | null>(null);
@@ -119,7 +115,9 @@ export const App: React.FC = () => {
     open: boolean;
     initialLatex: string;
     initialTab: 'symbols' | 'handwrite';
+    inlineTargetLabel?: string;
     onApply: (latex: string) => void;
+    onConfirmFloating?: (latex: string) => void;
   }>({
     open: false,
     initialLatex: '',
@@ -140,7 +138,7 @@ export const App: React.FC = () => {
   const dirtyRef = useRef(false);
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', ws.prefs.appearance);
+    document.documentElement.setAttribute('data-theme', 'light');
     const params = new URLSearchParams(window.location.search);
     if (params.get('modal') === 'formula') {
       setFormulaModal({
@@ -153,7 +151,7 @@ export const App: React.FC = () => {
     loadWorkspace().then((data) => {
       if (dirtyRef.current) return;
       setWs(data);
-      document.documentElement.setAttribute('data-theme', data.prefs.appearance);
+      document.documentElement.setAttribute('data-theme', 'light');
       const qNote = params.get('note');
       if (qNote && data.notes.some((n) => n.id === qNote && !n.trashed)) {
         setOpenedId(qNote);
@@ -181,7 +179,7 @@ export const App: React.FC = () => {
     });
   };
 
-  const dark = ws.prefs.appearance === 'dark';
+  const dark = false;
   const openedNote = openedId ? ws.notes.find((n) => n.id === openedId) : undefined;
 
   useEffect(() => {
@@ -204,30 +202,25 @@ export const App: React.FC = () => {
     return count;
   }, [ws.notes]);
 
-  const setAppearance = (next: Appearance) => {
-    document.documentElement.setAttribute('data-theme', next);
-    commitWs((prev) => ({ ...prev, prefs: { ...prev.prefs, appearance: next } }));
-    setBrushSettings((prev) => {
-      if (next === 'dark' && (prev.color === '#1C1B19' || prev.color === '#17191E')) {
-        return { ...prev, color: '#F3F4F6' };
-      }
-      if (next === 'light' && (prev.color === '#F3F4F6' || prev.color === '#EDF0F5')) {
-        return { ...prev, color: '#1C1B19' };
-      }
-      return prev;
-    });
+  const setAppearance = (_next: Appearance) => {
+    document.documentElement.setAttribute('data-theme', 'light');
+    commitWs((prev) => ({ ...prev, prefs: { ...prev.prefs, appearance: 'light' } }));
   };
 
   const openFormulaStudio = (opts: {
     initialLatex: string;
     initialTab?: 'symbols' | 'handwrite';
+    inlineTargetLabel?: string;
     onApply: (latex: string) => void;
+    onConfirmFloating?: (latex: string) => void;
   }) => {
     setFormulaModal({
       open: true,
       initialLatex: opts.initialLatex,
-      initialTab: opts.initialTab ?? 'symbols',
-      onApply: opts.onApply
+      initialTab: opts.initialTab ?? 'handwrite',
+      inlineTargetLabel: opts.inlineTargetLabel,
+      onApply: opts.onApply,
+      onConfirmFloating: opts.onConfirmFloating
     });
   };
 
@@ -385,8 +378,11 @@ export const App: React.FC = () => {
     }
   })();
 
-  const activeNoteCount = ws.notes.filter((n) => !n.trashed).length;
-  const trashedCount = ws.notes.filter((n) => n.trashed).length;
+  const currentNotebook = ws.notebooks.find((n) => n.id === notebookId);
+  const folderTrail = useMemo(
+    () => (folderId ? buildFolderBreadcrumb(ws.folders, folderId) : []),
+    [ws.folders, folderId]
+  );
 
   const renderWorkspaceContent = () => {
     if (openedNote) {
@@ -395,7 +391,7 @@ export const App: React.FC = () => {
           <NoteBlockEditor
             note={openedNote}
             allNotes={ws.notes}
-            appearance={ws.prefs.appearance}
+            appearance="light"
             papers={papers}
             shapesCatalog={shapesCatalog}
             aiVision={ws.prefs.aiVision}
@@ -425,7 +421,7 @@ export const App: React.FC = () => {
             themes={themes}
             shapesCatalog={shapesCatalog}
             symbolGroups={symbolGroups}
-            appearance={ws.prefs.appearance}
+            appearance="light"
             brush={brushSettings}
             onChangeBrush={setBrushSettings}
             aiVision={ws.prefs.aiVision}
@@ -526,24 +522,13 @@ export const App: React.FC = () => {
           }}
           onSelectTagFilter={setTagFilter}
           onNewNotebook={() => setNbDialog({ open: true })}
-          onNewFolder={(nbId) => setFolderDialog({ open: true, nbId })}
+          onNewFolder={(nbId, pId = '') => setFolderDialog({ open: true, nbId, parentId: pId })}
           onOpenReview={() => setReviewModal({ open: true, scopeNoteId: null })}
           onOpenSettings={() => setSettingsOpen(true)}
         />
 
-        {/* 右侧和纸桌面视口 */}
-        <div
-          className="ipad-desk-shell"
-          style={
-            !dark
-              ? {
-                  backgroundImage: 'url("./motu-assets/images/desk_washi_warm.webp")',
-                  backgroundRepeat: 'repeat',
-                  backgroundSize: '360px 360px'
-                }
-              : undefined
-          }
-        >
+        {/* 右侧澄明浅色桌面视口 */}
+        <div className="ipad-desk-shell">
           <header className="ipad-topbar">
             <div className="ipad-topbar-left">
               {!ws.prefs.sidebarOpen && (
@@ -558,33 +543,54 @@ export const App: React.FC = () => {
                   >
                     <SidebarSimple size={18} />
                   </button>
-                  <div className="desk-brand-mark" title="墨图 MoTu 4.5">
+                  <div className="desk-brand-mark" title="墨图 MoTu">
                     墨
                   </div>
                 </>
               )}
-              <button
-                type="button"
-                className="nb-filter-btn"
-                onClick={() => {
-                  setCreateMenuOpen(false);
-                  setNbMenuOpen((o) => !o);
-                }}
-                title="快速筛选文集或状态"
-              >
-                <NotebookIcon size={15} weight="duotone" style={{ color: 'var(--accent)' }} />
-                <span className="nb-label-long">{currentScopeLabel}</span>
-                <span
-                  style={{
-                    fontSize: 11.5,
-                    color: 'var(--text-tertiary)',
-                    fontVariantNumeric: 'tabular-nums'
+              <nav className="topbar-breadcrumbs" aria-label="目录面包屑导航">
+                <button
+                  type="button"
+                  className={`crumb-btn ${section === 'home' ? 'active' : ''}`}
+                  onClick={() => {
+                    setSection('home');
+                    setNotebookId('');
+                    setFolderId('');
                   }}
                 >
-                  {activeNoteCount}
-                </span>
-                <CaretDown size={13} />
-              </button>
+                  <span>全部文集</span>
+                </button>
+
+                {section === 'notebook' && currentNotebook ? (
+                  <>
+                    <span className="crumb-sep"><CaretRight size={12} /></span>
+                    <button
+                      type="button"
+                      className={`crumb-btn ${!folderId ? 'active' : ''}`}
+                      onClick={() => setFolderId('')}
+                    >
+                      <span>{currentNotebook.name}</span>
+                    </button>
+                    {folderTrail.map((fld, idx) => (
+                      <React.Fragment key={fld.id}>
+                        <span className="crumb-sep"><CaretRight size={12} /></span>
+                        <button
+                          type="button"
+                          className={`crumb-btn ${idx === folderTrail.length - 1 ? 'active' : ''}`}
+                          onClick={() => setFolderId(fld.id)}
+                        >
+                          <span>{fld.name}</span>
+                        </button>
+                      </React.Fragment>
+                    ))}
+                  </>
+                ) : section !== 'home' ? (
+                  <>
+                    <span className="crumb-sep"><CaretRight size={12} /></span>
+                    <span className="crumb-btn active">{currentScopeLabel}</span>
+                  </>
+                ) : null}
+              </nav>
             </div>
 
             {/* 中央实时检索输入框 */}
@@ -594,7 +600,7 @@ export const App: React.FC = () => {
                 className="topbar-search-input"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="实时搜索标题、思维导图、公式…"
+                placeholder="实时搜索文集、导图、公式或连线注记…"
                 aria-label="实时搜索"
               />
               {searchQuery && (
@@ -639,10 +645,7 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 className="desk-create-btn"
-                onClick={() => {
-                  setNbMenuOpen(false);
-                  setCreateMenuOpen((o) => !o);
-                }}
+                onClick={() => setCreateMenuOpen((o) => !o)}
               >
                 <Plus size={15} weight="bold" />
                 <span>新建</span>
@@ -651,138 +654,13 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 className="icon-round-btn"
-                onClick={() => setAppearance(dark ? 'light' : 'dark')}
-                title={dark ? '切换到素宣纸砚浅色' : '切换到松烟深夜模式'}
-              >
-                {dark ? <Sun size={17} /> : <Moon size={17} />}
-              </button>
-
-              <button
-                type="button"
-                className="icon-round-btn"
                 onClick={() => setSettingsOpen(true)}
-                title="外观、公式识别模型与数据备份"
+                title="公式识别模型与数据备份"
               >
                 <GearSix size={17} />
               </button>
             </div>
           </header>
-
-          {/* 快捷文集筛选弹层 */}
-          <AnimatePresence>
-            {nbMenuOpen && (
-              <>
-                <div
-                  style={{ position: 'fixed', inset: 0, zIndex: 190 }}
-                  onClick={() => setNbMenuOpen(false)}
-                />
-                <motion.div
-                  className="nb-popover-panel"
-                  initial={{ opacity: 0, scale: 0.95, y: -6 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.96, y: -4 }}
-                  transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                >
-                  <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-tertiary)', padding: '4px 10px' }}>
-                    快速筛选
-                  </div>
-                  {(
-                    [
-                      ['home', '全部书案', <NotebookIcon key="h" size={15} />, activeNoteCount],
-                      ['recent', '最近打开', <Clock key="r" size={15} />, activeNoteCount],
-                      ['starred', '星标收藏', <Star key="s" size={15} />, ws.notes.filter((n) => !n.trashed && n.starred).length],
-                      ['tags', '文集标签', <TagIcon key="t" size={15} />, ws.tags.length],
-                      ['trash', '废纸篓', <Trash key="d" size={15} />, trashedCount]
-                    ] as Array<[HomeSection, string, React.ReactNode, number]>
-                  ).map(([sec, label, icon, cnt]) => (
-                    <button
-                      key={sec}
-                      type="button"
-                      className={`nav-row ${section === sec ? 'active' : ''}`}
-                      onClick={() => {
-                        setSection(sec);
-                        setNotebookId('');
-                        setFolderId('');
-                        setNbMenuOpen(false);
-                      }}
-                    >
-                      {icon}
-                      <span className="nav-label">{label}</span>
-                      <span className="nav-count">{cnt}</span>
-                    </button>
-                  ))}
-
-                  <div style={{ height: 1, background: 'var(--line-subtle)', margin: '6px 4px' }} />
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '4px 10px'
-                    }}
-                  >
-                    <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-tertiary)' }}>
-                      笔记本 ({ws.notebooks.length})
-                    </span>
-                    <button
-                      type="button"
-                      style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--accent)', display: 'inline-flex', alignItems: 'center', gap: 3 }}
-                      onClick={() => {
-                        setNbMenuOpen(false);
-                        setNbDialog({ open: true });
-                      }}
-                    >
-                      <Plus size={12} />
-                      <span>新建</span>
-                    </button>
-                  </div>
-
-                  {ws.notebooks.map((nb) => {
-                    const sp = semanticSpec(nb.cover);
-                    const isActive = section === 'notebook' && notebookId === nb.id && !folderId;
-                    const nbCount = ws.notes.filter((n) => !n.trashed && n.notebookId === nb.id).length;
-                    const subFolders = ws.folders.filter((f) => f.notebookId === nb.id);
-                    return (
-                      <div key={nb.id}>
-                        <button
-                          type="button"
-                          className={`nav-row ${isActive ? 'active' : ''}`}
-                          onClick={() => {
-                            setSection('notebook');
-                            setNotebookId(nb.id);
-                            setFolderId('');
-                            setNbMenuOpen(false);
-                          }}
-                        >
-                          <span className="nb-dot" style={{ background: dark ? sp.darkHex : sp.hex }} />
-                          <span className="nav-label">{nb.name}</span>
-                          <span className="nav-count">{nbCount}</span>
-                        </button>
-                        {subFolders.map((fld) => (
-                          <button
-                            key={fld.id}
-                            type="button"
-                            className={`nav-row folder-sub-row ${
-                              section === 'notebook' && folderId === fld.id ? 'active' : ''
-                            }`}
-                            onClick={() => {
-                              setSection('notebook');
-                              setNotebookId(nb.id);
-                              setFolderId(fld.id);
-                              setNbMenuOpen(false);
-                            }}
-                          >
-                            <FolderSimple size={14} />
-                            <span className="nav-label">{fld.name}</span>
-                          </button>
-                        ))}
-                      </div>
-                    );
-                  })}
-                </motion.div>
-              </>
-            )}
-          </AnimatePresence>
 
           {/* 右上角 + 新建 2×2 触感纸卡网格弹层 */}
           <AnimatePresence>
@@ -860,14 +738,25 @@ export const App: React.FC = () => {
                 }
                 showToast('已删除笔记本');
               }}
-              onNewFolder={(nbId) => setFolderDialog({ open: true, nbId })}
-              onRenameFolder={(f) => setFolderDialog({ open: true, nbId: f.notebookId, edit: f })}
+              onNewFolder={(nbId, pId = '') => setFolderDialog({ open: true, nbId, parentId: pId })}
+              onRenameFolder={(f) => setFolderDialog({ open: true, nbId: f.notebookId, parentId: f.parentId, edit: f })}
               onDeleteFolder={(fId) => {
-                commitWs((prev) => ({
-                  ...prev,
-                  folders: prev.folders.filter((f) => f.id !== fId),
-                  notes: prev.notes.map((n) => (n.folderId === fId ? { ...n, folderId: '' } : n))
-                }));
+                commitWs((prev) => {
+                  const target = prev.folders.find((f) => f.id === fId);
+                  const fallbackParent = target?.parentId ?? '';
+                  const removeIds = collectDescendantFolderIds(prev.folders, fId);
+                  return {
+                    ...prev,
+                    folders: prev.folders.filter((f) => !removeIds.has(f.id)),
+                    notes: prev.notes.map((n) =>
+                      removeIds.has(n.folderId) ? { ...n, folderId: fallbackParent } : n
+                    )
+                  };
+                });
+                if (folderId === fId) {
+                  const target = ws.folders.find((f) => f.id === fId);
+                  setFolderId(target?.parentId ?? '');
+                }
               }}
               onRenameNote={(note) => setRenameNoteTarget(note)}
               onMoveNotes={(ids) => setMoveTargetIds(ids)}
@@ -951,7 +840,12 @@ export const App: React.FC = () => {
                   folders: prev.folders.map((f) => (f.id === fId ? { ...f, name } : f))
                 }));
               } else {
-                const fld: Folder = { id: uid('fld'), notebookId: folderDialog.nbId, parentId: '', name };
+                const fld: Folder = {
+                  id: uid('fld'),
+                  notebookId: folderDialog.nbId,
+                  parentId: folderDialog.parentId ?? '',
+                  name
+                };
                 commitWs((prev) => ({ ...prev, folders: [...prev.folders, fld] }));
               }
               setFolderDialog({ open: false, nbId: '' });
@@ -1033,7 +927,7 @@ export const App: React.FC = () => {
 
         {settingsOpen && (
           <SettingsModal
-            appearance={ws.prefs.appearance}
+            appearance="light"
             aiVision={ws.prefs.aiVision}
             onToggleAppearance={setAppearance}
             onChangeAiVision={(aiVision) =>
@@ -1080,12 +974,14 @@ export const App: React.FC = () => {
         open={formulaModal.open}
         initialLatex={formulaModal.initialLatex}
         initialTab={formulaModal.initialTab}
+        inlineTargetLabel={formulaModal.inlineTargetLabel}
         symbolGroups={symbolGroups}
         aiVision={ws.prefs.aiVision}
         onClose={() => setFormulaModal((prev) => ({ ...prev, open: false }))}
         onConfirm={(latex) => {
           formulaModal.onApply(latex);
         }}
+        onConfirmFloating={formulaModal.onConfirmFloating}
       />
 
       {/* 全局多模态媒体插入模态框（本地图片 / 视频 / 语音录音 / B站 & YouTube） */}
