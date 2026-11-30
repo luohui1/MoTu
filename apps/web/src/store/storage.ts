@@ -17,7 +17,27 @@ const PDF_STORE = 'pdf_blobs';
 const MEDIA_STORE = 'media_blobs';
 const DB_KEY = 'current_v2';
 const LS_FALLBACK_KEY = 'motu_web_v2_fallback';
+const PRIMARY_OWNER_EMAIL = '3053763193@qq.com';
 const mediaUrlCache = new Map<string, string>();
+
+function normalizeAccount(accountEmail?: string): string {
+  return (accountEmail ?? '').trim().toLowerCase();
+}
+
+function getDbKey(accountEmail?: string): string {
+  const norm = normalizeAccount(accountEmail);
+  return norm ? `ws_${norm}` : DB_KEY;
+}
+
+function getLsKey(accountEmail?: string): string {
+  const norm = normalizeAccount(accountEmail);
+  return norm ? `motu_ws_${norm}` : LS_FALLBACK_KEY;
+}
+
+function canFallbackToLegacy(accountEmail?: string): boolean {
+  const norm = normalizeAccount(accountEmail);
+  return !norm || norm === PRIMARY_OWNER_EMAIL;
+}
 
 export function safeSvgViewBox(vb: unknown): string {
   if (typeof vb === 'string' && vb.trim()) {
@@ -103,28 +123,41 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-/** 同步优先加载工作空间（首帧 0ms 秒开），无本地数据时立即播撒示例书架 */
-export function loadWorkspaceSync(): WorkspaceData {
+function parseWorkspaceJson(raw: string | null): WorkspaceData | null {
+  if (!raw) return null;
   try {
-    const raw = localStorage.getItem(LS_FALLBACK_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as WorkspaceData;
-      if (parsed && Array.isArray(parsed.notes) && Array.isArray(parsed.notebooks)) {
-        return migrateWorkspace(parsed);
-      }
+    const parsed = JSON.parse(raw) as WorkspaceData;
+    if (parsed && Array.isArray(parsed.notes) && Array.isArray(parsed.notebooks)) {
+      return migrateWorkspace(parsed);
     }
   } catch {
     // 忽略损坏缓存
   }
+  return null;
+}
+
+/** 同步优先加载工作空间（首帧 0ms 秒开），按账号隔离本地缓存并迁移历史数据 */
+export function loadWorkspaceSync(accountEmail?: string): WorkspaceData {
+  const scoped = parseWorkspaceJson(localStorage.getItem(getLsKey(accountEmail)));
+  if (scoped) return scoped;
+
+  if (canFallbackToLegacy(accountEmail)) {
+    const legacy = parseWorkspaceJson(localStorage.getItem(LS_FALLBACK_KEY));
+    if (legacy) return legacy;
+  }
+
   return createSeedWorkspace();
 }
 
-export async function loadWorkspace(): Promise<WorkspaceData> {
+export async function loadWorkspace(accountEmail?: string): Promise<WorkspaceData> {
+  const dbKey = getDbKey(accountEmail);
+  const lsKey = getLsKey(accountEmail);
+
   try {
     const db = await openDb();
     const loaded = await new Promise<WorkspaceData | undefined>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
-      const req = tx.objectStore(STORE_NAME).get(DB_KEY);
+      const req = tx.objectStore(STORE_NAME).get(dbKey);
       req.onsuccess = () => resolve(req.result as WorkspaceData | undefined);
       req.onerror = () => reject(req.error);
     });
@@ -135,25 +168,50 @@ export async function loadWorkspace(): Promise<WorkspaceData> {
   } catch {
     // 回退到 localStorage
   }
-  try {
-    const raw = localStorage.getItem(LS_FALLBACK_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as WorkspaceData;
-      if (parsed && Array.isArray(parsed.notes)) {
-        return migrateWorkspace(parsed);
-      }
-    }
-  } catch {
-    // 忽略损坏缓存，重播示例数据
+
+  const scopedLs = parseWorkspaceJson(localStorage.getItem(lsKey));
+  if (scopedLs) {
+    await saveWorkspace(scopedLs, accountEmail);
+    return scopedLs;
   }
+
+  if (canFallbackToLegacy(accountEmail)) {
+    try {
+      const db = await openDb();
+      const legacyDb = await new Promise<WorkspaceData | undefined>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readonly');
+        const req = tx.objectStore(STORE_NAME).get(DB_KEY);
+        req.onsuccess = () => resolve(req.result as WorkspaceData | undefined);
+        req.onerror = () => reject(req.error);
+      });
+      db.close();
+      if (legacyDb && Array.isArray(legacyDb.notes) && Array.isArray(legacyDb.notebooks)) {
+        const migrated = migrateWorkspace(legacyDb);
+        await saveWorkspace(migrated, accountEmail);
+        return migrated;
+      }
+    } catch {
+      // 回退到历史 localStorage
+    }
+
+    const legacyLs = parseWorkspaceJson(localStorage.getItem(LS_FALLBACK_KEY));
+    if (legacyLs) {
+      await saveWorkspace(legacyLs, accountEmail);
+      return legacyLs;
+    }
+  }
+
   const seed = createSeedWorkspace();
-  await saveWorkspace(seed);
+  await saveWorkspace(seed, accountEmail);
   return seed;
 }
 
-export async function saveWorkspace(data: WorkspaceData): Promise<void> {
+export async function saveWorkspace(data: WorkspaceData, accountEmail?: string): Promise<void> {
+  const dbKey = getDbKey(accountEmail);
+  const lsKey = getLsKey(accountEmail);
+
   try {
-    localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(data));
+    localStorage.setItem(lsKey, JSON.stringify(data));
   } catch {
     // localStorage 空间满时不阻塞 IndexedDB 写入
   }
@@ -161,7 +219,7 @@ export async function saveWorkspace(data: WorkspaceData): Promise<void> {
     const db = await openDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).put(data, DB_KEY);
+      tx.objectStore(STORE_NAME).put(data, dbKey);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Check, Download, RotateCcw, Sun, Upload, X } from 'lucide-react';
+import { Check, Download, KeyRound, LogOut, RotateCcw, Sun, Upload, UserCheck, X } from 'lucide-react';
+import { AuthUser } from '../auth/authStore';
 import {
   AiVisionPrefs,
   Appearance,
@@ -290,8 +291,11 @@ export const MoveNotesModal: React.FC<{
 export const SettingsModal: React.FC<{
   appearance: Appearance;
   aiVision?: AiVisionPrefs;
+  currentUser?: AuthUser;
   onToggleAppearance: (next: Appearance) => void;
   onChangeAiVision: (next: AiVisionPrefs) => void;
+  onChangePassword?: (currentPassword: string, newPassword: string) => Promise<void>;
+  onLogout?: () => void;
   onExportBackup: () => void;
   onImportBackup: (jsonText: string) => void;
   onResetDemo: () => void;
@@ -299,13 +303,39 @@ export const SettingsModal: React.FC<{
 }> = ({
   appearance,
   aiVision = { enabled: false, baseUrl: 'https://api.openai.com/v1', apiKey: '', model: 'gpt-4o-mini' },
+  currentUser,
   onToggleAppearance,
   onChangeAiVision,
+  onChangePassword,
+  onLogout,
   onExportBackup,
   onImportBackup,
   onResetDemo,
   onClose
 }) => {
+  const [pwdOpen, setPwdOpen] = useState(false);
+  const [curPwd, setCurPwd] = useState('');
+  const [nextPwd, setNextPwd] = useState('');
+  const [pwdMsg, setPwdMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [pwdBusy, setPwdBusy] = useState(false);
+
+  const handleSavePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onChangePassword || pwdBusy) return;
+    setPwdMsg(null);
+    setPwdBusy(true);
+    try {
+      await onChangePassword(curPwd, nextPwd);
+      setCurPwd('');
+      setNextPwd('');
+      setPwdMsg({ kind: 'ok', text: '密码已更新，下次登录请使用新密码' });
+    } catch (err) {
+      setPwdMsg({ kind: 'err', text: err instanceof Error ? err.message : '修改密码失败' });
+    } finally {
+      setPwdBusy(false);
+    }
+  };
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
@@ -316,6 +346,140 @@ export const SettingsModal: React.FC<{
           </button>
         </div>
         <div className="modal-body">
+          {currentUser && (
+            <div
+              style={{
+                padding: 12,
+                borderRadius: 14,
+                border: '1px solid var(--line-subtle)',
+                background: 'var(--bg-paper)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div
+                  className="sidebar-account-avatar"
+                  style={{ width: 34, height: 34, borderRadius: 10, fontSize: 14, background: currentUser.avatarColor }}
+                >
+                  {currentUser.displayName.slice(0, 1).toUpperCase()}
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-primary)' }}>
+                      {currentUser.displayName}
+                    </span>
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 3,
+                        fontSize: 10.5,
+                        fontWeight: 600,
+                        padding: '1px 7px',
+                        borderRadius: 999,
+                        background: 'var(--accent-soft)',
+                        color: 'var(--accent)'
+                      }}
+                    >
+                      <UserCheck size={11} />
+                      已登录
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: 1 }}>{currentUser.email}</div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  {onChangePassword && (
+                    <button
+                      type="button"
+                      className="chip-action"
+                      style={{ height: 30, padding: '0 10px', fontSize: 12 }}
+                      onClick={() => {
+                        setPwdOpen((v) => !v);
+                        setPwdMsg(null);
+                      }}
+                    >
+                      <KeyRound size={13} />
+                      <span>修改密码</span>
+                    </button>
+                  )}
+                  {onLogout && (
+                    <button
+                      type="button"
+                      className="chip-action"
+                      style={{ height: 30, padding: '0 10px', fontSize: 12, color: 'var(--danger)' }}
+                      onClick={onLogout}
+                    >
+                      <LogOut size={13} />
+                      <span>退出登录</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {pwdOpen && onChangePassword && (
+                <form
+                  onSubmit={handleSavePassword}
+                  style={{ display: 'flex', flexDirection: 'column', gap: 7, paddingTop: 4, borderTop: '1px dashed var(--line-subtle)' }}
+                >
+                  <input
+                    type="password"
+                    value={curPwd}
+                    onChange={(e) => setCurPwd(e.target.value)}
+                    placeholder="当前密码"
+                    style={{
+                      height: 32,
+                      borderRadius: 8,
+                      border: '1px solid var(--line-strong)',
+                      background: 'var(--bg-content)',
+                      color: 'var(--text-primary)',
+                      padding: '0 10px',
+                      fontSize: 12
+                    }}
+                  />
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <input
+                      type="password"
+                      value={nextPwd}
+                      onChange={(e) => setNextPwd(e.target.value)}
+                      placeholder="新密码（至少 6 位）"
+                      style={{
+                        flex: 1,
+                        height: 32,
+                        borderRadius: 8,
+                        border: '1px solid var(--line-strong)',
+                        background: 'var(--bg-content)',
+                        color: 'var(--text-primary)',
+                        padding: '0 10px',
+                        fontSize: 12
+                      }}
+                    />
+                    <button
+                      type="submit"
+                      className="pill-tab active"
+                      disabled={pwdBusy}
+                      style={{ height: 32, padding: '0 12px', fontSize: 12 }}
+                    >
+                      {pwdBusy ? '保存中…' : '保存新密码'}
+                    </button>
+                  </div>
+                  {pwdMsg && (
+                    <div
+                      style={{
+                        fontSize: 11.5,
+                        fontWeight: 500,
+                        color: pwdMsg.kind === 'ok' ? '#15803D' : '#B91C1C'
+                      }}
+                    >
+                      {pwdMsg.text}
+                    </div>
+                  )}
+                </form>
+              )}
+            </div>
+          )}
+
           <div
             style={{
               padding: '10px 12px',

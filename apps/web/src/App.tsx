@@ -49,6 +49,8 @@ import { NoteBlockEditor } from './doc/NoteBlockEditor';
 import { StudySetWorkspace } from './study/StudySetWorkspace';
 import { FormulaStudioModal } from './formula/FormulaStudioModal';
 import { MediaInsertModal, MediaInsertResult, MediaModalMode } from './components/MediaInsertModal';
+import { AuthUser, changeAccountPassword, loadCurrentSession, logoutSession } from './auth/authStore';
+import { AuthView } from './auth/AuthView';
 import {
   MoveNotesModal,
   NotebookDialog,
@@ -57,9 +59,12 @@ import {
   TextPromptDialog
 } from './components/Modals';
 
-export const App: React.FC = () => {
+const AuthenticatedWorkspace: React.FC<{
+  currentUser: AuthUser;
+  onLogout: () => void;
+}> = ({ currentUser, onLogout }) => {
   const [ws, setWs] = useState<WorkspaceData>(() => {
-    const base = loadWorkspaceSync();
+    const base = loadWorkspaceSync(currentUser.email);
     const qNote = new URLSearchParams(window.location.search).get('note');
     if (qNote && base.notes.some((n) => n.id === qNote && !n.trashed)) {
       const prevOpen = base.prefs.openTabIds ?? [];
@@ -90,7 +95,7 @@ export const App: React.FC = () => {
     () => new URLSearchParams(window.location.search).get('penopen') === '1'
   );
   const [brushSettings, setBrushSettings] = useState<BrushSettings>(() => {
-    const initialWs = loadWorkspaceSync();
+    const initialWs = loadWorkspaceSync(currentUser.email);
     const isDark = initialWs.prefs.appearance === 'dark';
     const params = new URLSearchParams(window.location.search);
     const qNote = params.get('note');
@@ -161,7 +166,7 @@ export const App: React.FC = () => {
         onApply: () => {}
       });
     }
-    loadWorkspace().then((data) => {
+    loadWorkspace(currentUser.email).then((data) => {
       if (dirtyRef.current) return;
       document.documentElement.setAttribute('data-theme', 'light');
       const qNote = params.get('note');
@@ -185,7 +190,7 @@ export const App: React.FC = () => {
       setSymbolGroups(cat.symbols);
       setShapesCatalog(cat.shapes);
     });
-  }, []);
+  }, [currentUser.email]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -196,9 +201,14 @@ export const App: React.FC = () => {
     dirtyRef.current = true;
     setWs((prev) => {
       const next = updater(prev);
-      saveWorkspace(next);
+      saveWorkspace(next, currentUser.email);
       return next;
     });
+  };
+
+  const handleLogout = () => {
+    saveWorkspace(ws, currentUser.email);
+    onLogout();
   };
 
   const dark = false;
@@ -701,6 +711,7 @@ export const App: React.FC = () => {
           notes={ws.notes}
           tags={ws.tags}
           dark={dark}
+          currentUser={currentUser}
           onToggleSidebar={() =>
             commitWs((prev) => ({ ...prev, prefs: { ...prev.prefs, sidebarOpen: !prev.prefs.sidebarOpen } }))
           }
@@ -745,6 +756,7 @@ export const App: React.FC = () => {
             }
           }}
           onOpenSettings={() => setSettingsOpen(true)}
+          onLogout={handleLogout}
         />
 
         {/* 右侧澄明浅色桌面视口 */}
@@ -1139,10 +1151,16 @@ export const App: React.FC = () => {
           <SettingsModal
             appearance="light"
             aiVision={ws.prefs.aiVision}
+            currentUser={currentUser}
             onToggleAppearance={setAppearance}
             onChangeAiVision={(aiVision) =>
               commitWs((prev) => ({ ...prev, prefs: { ...prev.prefs, aiVision } }))
             }
+            onChangePassword={async (curPwd, nextPwd) => {
+              await changeAccountPassword(currentUser.email, curPwd, nextPwd);
+              showToast('登录密码已更新');
+            }}
+            onLogout={handleLogout}
             onExportBackup={() => {
               downloadJson(`motu-backup-${new Date().toISOString().slice(0, 10)}.json`, ws);
               showToast('已导出 JSON 备份');
@@ -1245,5 +1263,28 @@ export const App: React.FC = () => {
         </div>
       )}
     </div>
+  );
+};
+
+export const App: React.FC = () => {
+  const [authUser, setAuthUser] = useState<AuthUser | null>(() => loadCurrentSession());
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', 'light');
+  }, []);
+
+  if (!authUser) {
+    return <AuthView onAuthenticated={setAuthUser} />;
+  }
+
+  return (
+    <AuthenticatedWorkspace
+      key={authUser.email.toLowerCase()}
+      currentUser={authUser}
+      onLogout={() => {
+        logoutSession();
+        setAuthUser(null);
+      }}
+    />
   );
 };

@@ -12,10 +12,12 @@ import {
   PencilSimple,
   Plus,
   SidebarSimple,
+  SignOut,
   Star,
   Tag as TagIcon,
   Trash
 } from '@phosphor-icons/react';
+import { AuthUser } from '../auth/authStore';
 import {
   collectDescendantFolderIds,
   Folder,
@@ -38,6 +40,7 @@ interface SidebarProps {
   tags: Tag[];
   dueReviewCount?: number;
   dark: boolean;
+  currentUser?: AuthUser;
   onToggleSidebar: () => void;
   onNavigate: (section: HomeSection, nbId?: string, fldId?: string) => void;
   onSelectTagFilter?: (tagId: string) => void;
@@ -49,6 +52,7 @@ interface SidebarProps {
   onDeleteFolder?: (fId: string) => void;
   onOpenReview?: () => void;
   onOpenSettings: () => void;
+  onLogout?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -62,6 +66,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   notes,
   tags,
   dark,
+  currentUser,
   onToggleSidebar,
   onNavigate,
   onSelectTagFilter,
@@ -71,7 +76,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onNewFolder,
   onRenameFolder,
   onDeleteFolder,
-  onOpenSettings
+  onOpenSettings,
+  onLogout
 }) => {
   const [expandedNbs, setExpandedNbs] = useState<Record<string, boolean>>(() => {
     const map: Record<string, boolean> = {};
@@ -396,6 +402,34 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         )}
       </div>
+
+      {currentUser && (
+        <div className="sidebar-account-row">
+          <div
+            className="sidebar-account-avatar"
+            style={{ background: currentUser.avatarColor }}
+            aria-hidden="true"
+          >
+            {currentUser.displayName.slice(0, 1).toUpperCase()}
+          </div>
+          <div className="sidebar-account-meta">
+            <span className="sidebar-account-name">{currentUser.displayName}</span>
+            <span className="sidebar-account-email">{currentUser.email}</span>
+          </div>
+          {onLogout && (
+            <button
+              type="button"
+              className="icon-round-btn"
+              style={{ width: 26, height: 26, flexShrink: 0 }}
+              onClick={onLogout}
+              title="退出当前账号"
+              aria-label="退出登录"
+            >
+              <SignOut size={15} />
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="sidebar-footer">
         <button
