@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowBendUpRight,
   ArrowLeft,
@@ -8,7 +7,6 @@ import {
   Copy,
   CornersOut,
   Cube,
-  Cursor,
   DotsSixVertical,
   DotsThree,
   DownloadSimple,
@@ -22,7 +20,6 @@ import {
   Note as NoteIcon,
   Palette,
   PencilSimple,
-  PenNib,
   Plus,
   Shapes,
   SlidersHorizontal,
@@ -1245,7 +1242,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     const barW = 340;
     const left = Math.max(14, Math.min(vpSize.w - barW - 14, sx - barW / 2));
     const top = sy < 118 ? sy + b.h * zoom + 14 : sy - 52;
-    return { left: Math.round(left), top: Math.max(66, Math.min(vpSize.h - 96, Math.round(top))) };
+    return { left: Math.round(left), top: Math.max(66, Math.min(vpSize.h - 112, Math.round(top))) };
   }, [selectedNode, editingId, isHand, linkFromId, boxMap, zoom, pan, vpSize]);
 
   const canvasBg = themeVariant?.canvas.background ?? (dark ? '#16181D' : '#F6F3EB');
@@ -2056,30 +2053,6 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           )}
 
           <div className="unified-tool-island" onPointerDown={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              className={`unified-tool-btn ${isHand ? 'active' : ''}`}
-              onClick={() => setBrush({ ...activeBrush, tool: 'hand' })}
-              title="选择与拖拽卡片 / 图形"
-            >
-              <Cursor size={14} weight={isHand ? 'fill' : 'regular'} />
-              <span>选择</span>
-            </button>
-            <button
-              type="button"
-              className={`unified-tool-btn ${!isHand ? 'active' : ''}`}
-              onClick={() =>
-                setBrush({
-                  ...activeBrush,
-                  tool: isHand ? activeBrush.lastPen : 'hand'
-                })
-              }
-              title={isHand ? '切换画笔并在底部展开笔盒' : '退出书写并收起笔盒'}
-            >
-              <PenNib size={14} weight={!isHand ? 'duotone' : 'regular'} />
-              <span>画笔</span>
-            </button>
-            <span className="unified-tool-sep" />
             <button
               type="button"
               className="unified-tool-btn"
@@ -3008,31 +2981,20 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           </div>
         )}
 
-        {/* 按需展开的底部 Apple PencilKit 笔盒（仅画笔模式显现，选择态零遮挡） */}
-        <AnimatePresence>
-          {!isHand && (
-            <motion.div
-              initial={{ opacity: 0, y: 24 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 24 }}
-              transition={{ type: 'spring', stiffness: 460, damping: 32 }}
-              style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 36 }}
-            >
-              <PenCaseDock
-                settings={activeBrush}
-                onChange={(next) => setBrush(next)}
-                canUndo={undoStack.length > 0}
-                canRedo={redoStack.length > 0}
-                onUndo={handleUndo}
-                onRedo={handleRedo}
-                onDone={() => setBrush({ ...activeBrush, tool: 'hand' })}
-                dark={dark}
-                compact={embedded}
-                initialPopoverOpen={initialPenPopoverOpen}
-              />
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {/* 底部常驻 Apple PencilKit 拟真立体笔盒（含选择手势与折叠按钮） */}
+        <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 36 }}>
+          <PenCaseDock
+            settings={activeBrush}
+            onChange={(next) => setBrush(next)}
+            canUndo={undoStack.length > 0}
+            canRedo={redoStack.length > 0}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            dark={dark}
+            compact={embedded}
+            initialPopoverOpen={initialPenPopoverOpen}
+          />
+        </div>
 
         <input
           ref={fileInputRef}

@@ -346,6 +346,7 @@ export interface DocDocument {
   blocks: DocBlock[];
   linkedNoteIds?: string[];
   formulas?: FormulaWidgetItem[];
+  strokes?: InkStroke[];
 }
 
 export interface StudyHighlight {

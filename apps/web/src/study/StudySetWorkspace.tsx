@@ -6,15 +6,14 @@ import {
   CaretRight,
   Crop,
   FilePlus,
+  GraduationCap,
   Graph,
   Highlighter,
   Image as ImageIcon,
   MagicWand,
   MagnifyingGlassMinus,
   MagnifyingGlassPlus,
-  Moon,
   Plus,
-  Sun,
   UploadSimple
 } from '@phosphor-icons/react';
 import {
@@ -82,7 +81,6 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
   aiVision,
   onUpdateNote,
   onBack,
-  onToggleAppearance,
   onOpenFormulaStudio,
   onOpenMediaModal,
   onStartReview
@@ -449,8 +447,15 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
               if (f) void handleUploadPdf(f);
             }}
           />
-          <button type="button" className="icon-round-btn" onClick={onToggleAppearance} title="切换素宣 / 松烟主题">
-            {appearance === 'light' ? <Moon size={16} /> : <Sun size={16} />}
+          <button
+            type="button"
+            className="btn-secondary"
+            style={{ height: 32, fontSize: 12, padding: '0 10px' }}
+            onClick={onStartReview}
+            title="针对当前学习集进行 FSRS 闪卡温习"
+          >
+            <GraduationCap size={14} />
+            <span>温习闪卡</span>
           </button>
         </div>
       </div>

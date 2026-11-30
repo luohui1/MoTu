@@ -34,8 +34,10 @@ import {
   VideoCamera
 } from '@phosphor-icons/react';
 import {
+  ActiveCanvasTool,
   AiVisionPrefs,
   Appearance,
+  BrushSettings,
   DocBlock,
   DocBlockType,
   FormulaWidgetItem,
@@ -50,7 +52,8 @@ import { uid } from '../store/storage';
 import { docBlocksToMarkdown, markdownToDocBlocks } from '../store/seed';
 import { MathView, RichInlineText } from '../formula/MathView';
 import { HANDWRITE_FORMULA_PRESETS, recognizeStrokesFormula } from '../formula/formulaOcr';
-import { drawInkStroke } from '../ink/strokeRenderer';
+import { drawInkStroke, hitTestStroke } from '../ink/strokeRenderer';
+import { PenCaseDock } from '../ink/PenCaseDock';
 import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
 import { SmartAudioPlayer, SmartImage, SmartVideoPlayer } from '../components/MediaRenderer';
 import { SelectedShapePayload, ShapeStudioPanel, ShapeStyleConfig } from '../components/ShapeStudioPanel';
@@ -65,11 +68,14 @@ interface NoteBlockEditorProps {
   appearance: Appearance;
   papers: PaperCatalogItem[];
   shapesCatalog: ShapeCatalogItem[];
+  brush?: BrushSettings;
+  onChangeBrush?: (next: BrushSettings) => void;
+  initialPenPopoverOpen?: boolean;
   aiVision?: AiVisionPrefs;
   onUpdateNote: (updater: (prev: NoteItem) => NoteItem) => void;
   onBack: () => void;
   onToggleAppearance: () => void;
-  onOpenFormulaStudio: (opts: {
+  onOpenFormulaStudio?: (opts: {
     initialLatex: string;
     initialTab?: 'symbols' | 'handwrite';
     inlineTargetLabel?: string;
@@ -364,7 +370,7 @@ const InlineInkPad: React.FC<{
             id: uid('st'),
             tool: nib,
             color: inkHex,
-            width: nib === 'highlighter' ? 14 : nib === 'brush' ? 5.2 : 3.4,
+            width: nib === 'highlighter' ? 4.2 : nib === 'brush' ? 5.2 : 3.4,
             thinning: nib === 'brush' ? 0.78 : nib === 'fountain' ? 0.62 : 0.1,
             streamline: 0.52,
             opacity: nib === 'highlighter' ? 0.38 : 1,
@@ -428,10 +434,12 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   appearance,
   papers,
   shapesCatalog,
+  brush,
+  onChangeBrush,
+  initialPenPopoverOpen = false,
   aiVision,
   onUpdateNote,
   onBack,
-  onOpenFormulaStudio,
   onOpenMediaModal,
   onOpenOrCreateWikiNote,
   onExportMarkdown
@@ -440,6 +448,22 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
     () => note.docDoc?.blocks ?? [{ id: uid('blk'), type: 'paragraph', text: '' }],
     [note.docDoc]
   );
+  const [localBrush, setLocalBrush] = useState<BrushSettings>({
+    tool: 'hand',
+    lastPen: 'fountain',
+    color: appearance === 'dark' ? '#F3F4F6' : '#1C1B19',
+    size: 3.5,
+    thinning: 0.62,
+    streamline: 0.52,
+    opacity: 1
+  });
+  const activeBrush = brush ?? localBrush;
+  const setBrush = (next: BrushSettings) => {
+    if (onChangeBrush) onChangeBrush(next);
+    else setLocalBrush(next);
+  };
+  const isHandMode = activeBrush.tool === 'hand';
+
   const [focusedBlockId, setFocusedBlockId] = useState<string | null>(null);
   const [slashTarget, setSlashTarget] = useState<{ blockId: string; query: string } | null>(null);
   const [slashIdx, setSlashIdx] = useState(0);
@@ -449,7 +473,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   const [canvasSel, setCanvasSel] = useState<{ kind: 'shape' | 'media' | 'sticky'; id: string } | null>(null);
   const [selectedFormulaId, setSelectedFormulaId] = useState<string | null>(null);
   const [inlineMath, setInlineMath] = useState<{
-    mode: 'doc-inline' | 'widget';
+    mode: 'doc-inline' | 'widget' | 'math-block';
     blockId?: string;
     spanStart?: number;
     spanEnd?: number;
@@ -459,8 +483,269 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   } | null>(null);
   const mdInputRef = useRef<HTMLInputElement>(null);
   const paperRef = useRef<HTMLDivElement>(null);
+  const paperInkCanvasRef = useRef<HTMLCanvasElement>(null);
+  const activeStrokeRef = useRef<InkStroke | null>(null);
+  const draggingLassoRef = useRef<{ startX: number; startY: number } | null>(null);
+  const [laserStrokes, setLaserStrokes] = useState<InkStroke[]>([]);
+  const [lassoPoly, setLassoPoly] = useState<Array<{ x: number; y: number }>>([]);
+  const [lassoIds, setLassoIds] = useState<string[]>([]);
+  const [undoStack, setUndoStack] = useState<InkStroke[][]>([]);
+  const [redoStack, setRedoStack] = useState<InkStroke[][]>([]);
+  const [ocrBusy, setOcrBusy] = useState(false);
+  const [ocrMsg, setOcrMsg] = useState('');
   const textSelectionRef = useRef<{ blockId: string; start: number; end: number } | null>(null);
   const lastTextBlockIdRef = useRef<string | null>(null);
+
+  const docStrokes = note.docDoc?.strokes ?? [];
+  const docStrokesRef = useRef(docStrokes);
+  docStrokesRef.current = docStrokes;
+
+  const commitDocStrokes = (nextStrokes: InkStroke[], recordUndo = true) => {
+    if (recordUndo) {
+      setUndoStack((s) => [...s.slice(-39), docStrokesRef.current]);
+      setRedoStack([]);
+    }
+    docStrokesRef.current = nextStrokes;
+    onUpdateNote((prev) => ({
+      ...prev,
+      updatedAt: Date.now(),
+      docDoc: { ...(prev.docDoc ?? { blocks }), strokes: nextStrokes }
+    }));
+  };
+
+  const handleDocUndo = () => {
+    if (undoStack.length === 0) return;
+    const prev = undoStack[undoStack.length - 1];
+    setUndoStack((s) => s.slice(0, -1));
+    setRedoStack((r) => [...r, docStrokesRef.current]);
+    commitDocStrokes(prev, false);
+  };
+
+  const handleDocRedo = () => {
+    if (redoStack.length === 0) return;
+    const nxt = redoStack[redoStack.length - 1];
+    setRedoStack((r) => r.slice(0, -1));
+    setUndoStack((s) => [...s, docStrokesRef.current]);
+    commitDocStrokes(nxt, false);
+  };
+
+  useEffect(() => {
+    setUndoStack([]);
+    setRedoStack([]);
+    setLassoIds([]);
+    setLassoPoly([]);
+    setOcrMsg('');
+  }, [note.id]);
+
+  const redrawPaperCanvas = () => {
+    const canvas = paperInkCanvasRef.current;
+    const paper = paperRef.current;
+    if (!canvas || !paper) return;
+    const w = Math.max(1, paper.clientWidth);
+    const h = Math.max(1, paper.clientHeight);
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const tw = Math.round(w * dpr);
+    const th = Math.round(h * dpr);
+    if (canvas.width !== tw || canvas.height !== th) {
+      canvas.width = tw;
+      canvas.height = th;
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    for (const s of docStrokesRef.current) {
+      drawInkStroke(ctx, s);
+      if (lassoIds.includes(s.id)) {
+        ctx.save();
+        ctx.strokeStyle = appearance === 'dark' ? '#689BFF' : '#2351C6';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([4, 4]);
+        const xs = s.points.map((p) => p.x);
+        const ys = s.points.map((p) => p.y);
+        const pad = 6;
+        ctx.strokeRect(
+          Math.min(...xs) - pad,
+          Math.min(...ys) - pad,
+          Math.max(...xs) - Math.min(...xs) + pad * 2,
+          Math.max(...ys) - Math.min(...ys) + pad * 2
+        );
+        ctx.restore();
+      }
+    }
+    for (const ls of laserStrokes) {
+      drawInkStroke(ctx, ls);
+    }
+    if (activeStrokeRef.current) {
+      drawInkStroke(ctx, activeStrokeRef.current);
+    }
+    if (lassoPoly.length > 1) {
+      ctx.save();
+      ctx.strokeStyle = appearance === 'dark' ? '#689BFF' : '#2351C6';
+      ctx.fillStyle = appearance === 'dark' ? 'rgba(104,155,255,0.12)' : 'rgba(35,81,198,0.08)';
+      ctx.setLineDash([5, 4]);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(lassoPoly[0].x, lassoPoly[0].y);
+      lassoPoly.slice(1).forEach((pt) => ctx.lineTo(pt.x, pt.y));
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  };
+
+  useEffect(() => {
+    const paper = paperRef.current;
+    if (!paper || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => redrawPaperCanvas());
+    ro.observe(paper);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    redrawPaperCanvas();
+  });
+
+  const toPaperCoords = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return {
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top,
+      p: e.pressure && e.pressure > 0 ? e.pressure : 0.6
+    };
+  };
+
+  const resolveEffectivePaperTool = (pointerType: string): ActiveCanvasTool => {
+    if (activeBrush.tool === 'hand' && pointerType === 'pen') {
+      return activeBrush.lastPen;
+    }
+    return activeBrush.tool;
+  };
+
+  const handlePaperPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.button === 2) return;
+    const effective = resolveEffectivePaperTool(e.pointerType);
+    if (effective === 'hand') return;
+
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const pt = toPaperCoords(e);
+    setOcrMsg('');
+
+    if (effective === 'eraser') {
+      const remaining = docStrokesRef.current.filter((s) => !hitTestStroke(s, pt.x, pt.y));
+      if (remaining.length !== docStrokesRef.current.length) {
+        commitDocStrokes(remaining);
+      }
+      return;
+    }
+
+    if (effective === 'lasso') {
+      if (
+        lassoIds.length > 0 &&
+        docStrokesRef.current.some((s) => lassoIds.includes(s.id) && hitTestStroke(s, pt.x, pt.y, 24))
+      ) {
+        draggingLassoRef.current = { startX: pt.x, startY: pt.y };
+        return;
+      }
+      setLassoIds([]);
+      setLassoPoly([{ x: pt.x, y: pt.y }]);
+      return;
+    }
+
+    const strokeTool = effective as StrokeTool;
+    activeStrokeRef.current = {
+      id: uid('st'),
+      tool: strokeTool,
+      color: activeBrush.color,
+      width: strokeTool === 'laser' ? Math.max(4, activeBrush.size * 1.25) : activeBrush.size,
+      thinning: activeBrush.thinning,
+      streamline: activeBrush.streamline,
+      opacity: strokeTool === 'highlighter' ? Math.min(0.45, activeBrush.opacity) : activeBrush.opacity,
+      points: [pt]
+    };
+    redrawPaperCanvas();
+  };
+
+  const handlePaperPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const effective = resolveEffectivePaperTool(e.pointerType);
+    if (effective === 'hand') return;
+
+    const pt = toPaperCoords(e);
+
+    if (effective === 'eraser' && e.buttons > 0) {
+      const remaining = docStrokesRef.current.filter((s) => !hitTestStroke(s, pt.x, pt.y));
+      if (remaining.length !== docStrokesRef.current.length) {
+        commitDocStrokes(remaining);
+      }
+      return;
+    }
+
+    if (effective === 'lasso' && e.buttons > 0) {
+      if (draggingLassoRef.current) {
+        const dx = pt.x - draggingLassoRef.current.startX;
+        const dy = pt.y - draggingLassoRef.current.startY;
+        draggingLassoRef.current = { startX: pt.x, startY: pt.y };
+        const moved = docStrokesRef.current.map((s) =>
+          lassoIds.includes(s.id)
+            ? { ...s, points: s.points.map((q) => ({ ...q, x: q.x + dx, y: q.y + dy })) }
+            : s
+        );
+        commitDocStrokes(moved, false);
+        return;
+      }
+      if (lassoPoly.length > 0) {
+        setLassoPoly((prev) => [...prev, { x: pt.x, y: pt.y }]);
+      }
+      return;
+    }
+
+    if (!activeStrokeRef.current) return;
+    const pts = activeStrokeRef.current.points;
+    const last = pts[pts.length - 1];
+    if (Math.hypot(pt.x - last.x, pt.y - last.y) >= 1.4) {
+      pts.push(pt);
+      redrawPaperCanvas();
+    }
+  };
+
+  const handlePaperPointerUp = () => {
+    if (draggingLassoRef.current) {
+      draggingLassoRef.current = null;
+      return;
+    }
+
+    if (activeBrush.tool === 'lasso' && lassoPoly.length > 2) {
+      const xs = lassoPoly.map((p) => p.x);
+      const ys = lassoPoly.map((p) => p.y);
+      const minX = Math.min(...xs);
+      const maxX = Math.max(...xs);
+      const minY = Math.min(...ys);
+      const maxY = Math.max(...ys);
+      const picked = docStrokesRef.current
+        .filter((s) => s.points.some((p) => p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY))
+        .map((s) => s.id);
+      setLassoIds(picked);
+      setLassoPoly([]);
+      return;
+    }
+
+    const finished = activeStrokeRef.current;
+    if (!finished) return;
+    activeStrokeRef.current = null;
+
+    if (finished.tool === 'laser') {
+      setLaserStrokes((prev) => [...prev, finished]);
+      setTimeout(() => {
+        setLaserStrokes((prev) => prev.filter((x) => x.id !== finished.id));
+      }, 950);
+      return;
+    }
+
+    commitDocStrokes([...docStrokesRef.current, finished]);
+  };
 
   const docFormulas = note.docDoc?.formulas ?? [];
   const docFormulasRef = useRef(docFormulas);
@@ -555,19 +840,40 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
     return { left: window.innerWidth / 2 - 120, top: 220, width: 240, height: 48 };
   };
 
-  const addFloatingFormula = (latex: string): string => {
+  const addFloatingFormula = (latex: string, x?: number, y?: number): string => {
     const clean = latex.trim() || '\\square';
     const count = docFormulasRef.current.length;
     const item: FormulaWidgetItem = {
       id: uid('fwi'),
       latex: clean,
-      x: 340 + (count % 3) * 24,
-      y: 110 + (count % 6) * 64,
+      x: x ?? 340 + (count % 3) * 24,
+      y: y ?? 110 + (count % 6) * 64,
       fontSize: 21
     };
     updateDocFormulas([...docFormulasRef.current, item]);
     setSelectedFormulaId(item.id);
     return item.id;
+  };
+
+  const handleRecognizeDocLasso = async () => {
+    const picked = docStrokesRef.current.filter((s) => lassoIds.includes(s.id));
+    if (picked.length === 0) return;
+    setOcrBusy(true);
+    setOcrMsg('正在识别手写公式...');
+    try {
+      const res = await recognizeStrokesFormula(picked, aiVision, (p) => setOcrMsg(p.message));
+      const allPts = picked.flatMap((s) => s.points);
+      const minX = Math.max(24, Math.min(...allPts.map((p) => p.x)));
+      const maxY = Math.max(...allPts.map((p) => p.y)) + 12;
+      addFloatingFormula(res.latex, Math.round(minX), Math.round(maxY));
+      setBrush({ ...activeBrush, tool: 'hand' });
+      setLassoIds([]);
+      setOcrMsg(`已转为可编辑公式 (${res.elapsedMs}ms)`);
+    } catch (e) {
+      setOcrMsg(e instanceof Error ? e.message : String(e));
+    } finally {
+      setOcrBusy(false);
+    }
   };
 
   const openInlineMathForDocBlock = (blockId: string) => {
@@ -610,6 +916,15 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
     });
   };
 
+  const openInlineMathForMathBlock = (blockId: string, latex: string) => {
+    setInlineMath({
+      mode: 'math-block',
+      blockId,
+      latex,
+      anchorRect: getDocBlockAnchor(blockId)
+    });
+  };
+
   const openInlineMathForDocWidget = (widgetId: string, latex: string) => {
     setSelectedFormulaId(widgetId);
     setInlineMath({
@@ -638,6 +953,16 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
             anchorRect: getDocBlockAnchor(cur.blockId)
           };
         }
+      } else if (cur.mode === 'math-block' && cur.blockId) {
+        const blk = blocks.find((b) => b.id === cur.blockId);
+        if (blk && blk.type === 'math') {
+          replaceBlock(cur.blockId, { ...blk, latex: cleanNext });
+          return {
+            ...cur,
+            latex: cleanNext,
+            anchorRect: getDocBlockAnchor(cur.blockId)
+          };
+        }
       } else if (cur.mode === 'widget' && cur.widgetId) {
         updateDocFormulas(
           docFormulasRef.current.map((x) => (x.id === cur.widgetId ? { ...x, latex: cleanNext } : x))
@@ -660,6 +985,8 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
         const e = Math.max(s, Math.min(blk.text.length, inlineMath.spanEnd));
         replaceBlock(inlineMath.blockId, { ...blk, text: `${blk.text.slice(0, s)}${blk.text.slice(e)}`.trim() });
       }
+    } else if (inlineMath?.mode === 'math-block' && inlineMath.blockId) {
+      deleteBlock(inlineMath.blockId);
     }
     const cleanLx = lx === '\\square' ? '\\frac{a}{b}' : lx;
     const id = addFloatingFormula(cleanLx);
@@ -944,6 +1271,24 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
             <FunctionIcon size={14} />
             <span>公式</span>
           </button>
+          <button
+            type="button"
+            className="unified-tool-btn"
+            onClick={() => handleInsertComponent('canvas')}
+            title="插入交互式图形与立体几何画板"
+          >
+            <Shapes size={14} />
+            <span>图形画板</span>
+          </button>
+          <button
+            type="button"
+            className="unified-tool-btn"
+            onClick={() => handleInsertComponent('ink')}
+            title="插入内嵌手写演算区"
+          >
+            <PenNib size={14} />
+            <span>手写块</span>
+          </button>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -1053,8 +1398,32 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
             ref={paperRef}
             className="doc-paper"
             style={{ position: 'relative' }}
-            onClick={() => setSelectedFormulaId(null)}
+            onPointerDown={(e) => {
+              if (isHandMode && e.pointerType === 'pen') {
+                setBrush({ ...activeBrush, tool: activeBrush.lastPen });
+              }
+            }}
+            onClick={() => isHandMode && setSelectedFormulaId(null)}
           >
+            {/* 全文纸面自由批注与荧光笔墨迹层（选择模式下零拦截，切换画笔即书写） */}
+            <canvas
+              ref={paperInkCanvasRef}
+              onPointerDown={handlePaperPointerDown}
+              onPointerMove={handlePaperPointerMove}
+              onPointerUp={handlePaperPointerUp}
+              onPointerCancel={handlePaperPointerUp}
+              style={{
+                position: 'absolute',
+                inset: 0,
+                width: '100%',
+                height: '100%',
+                zIndex: isHandMode ? 18 : 28,
+                pointerEvents: isHandMode ? 'none' : 'auto',
+                touchAction: isHandMode ? 'auto' : 'none',
+                cursor: isHandMode ? 'default' : activeBrush.tool === 'eraser' ? 'cell' : 'crosshair',
+                borderRadius: 18
+              }}
+            />
             <input
               type="text"
               className="doc-title-input"
@@ -1573,15 +1942,10 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
                               type="button"
                               className="pill-tab"
                               style={{ fontSize: 11.5, padding: '3px 9px' }}
-                              onClick={() =>
-                                onOpenFormulaStudio({
-                                  initialLatex: block.latex,
-                                  initialTab: 'handwrite',
-                                  onApply: (latex) => replaceBlock(block.id, { ...block, latex })
-                                })
-                              }
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => openInlineMathForMathBlock(block.id, block.latex)}
                             >
-                              公式编辑器
+                              公式编辑
                             </button>
                             <button
                               type="button"
@@ -2153,7 +2517,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
 
             <FormulaWidgetsLayer
               formulas={docFormulas}
-              interactive
+              interactive={isHandMode}
               scale={1}
               dark={appearance === 'dark'}
               selectedId={selectedFormulaId}
@@ -2165,12 +2529,71 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
         </div>
       </div>
 
+      {(lassoIds.length > 0 || ocrMsg) && (
+        <div className="lasso-float-pill">
+          {lassoIds.length > 0 && (
+            <>
+              <span style={{ fontSize: 12, fontWeight: 600, padding: '0 6px' }}>
+                已圈选 {lassoIds.length} 笔
+              </span>
+              <button
+                type="button"
+                className="pencase-action-btn active"
+                onClick={() => void handleRecognizeDocLasso()}
+                disabled={ocrBusy}
+              >
+                <MagicWand size={14} />
+                <span>{ocrBusy ? '识别中...' : '识别为公式组件'}</span>
+              </button>
+              <button
+                type="button"
+                className="pencase-action-btn"
+                onClick={() => {
+                  commitDocStrokes(docStrokesRef.current.filter((s) => !lassoIds.includes(s.id)));
+                  setLassoIds([]);
+                }}
+              >
+                <Trash size={14} />
+              </button>
+              <button
+                type="button"
+                className="pencase-action-btn"
+                onClick={() => setLassoIds([])}
+              >
+                清除
+              </button>
+            </>
+          )}
+          {ocrMsg && <span style={{ fontSize: 12, padding: '0 8px', color: 'var(--accent)' }}>{ocrMsg}</span>}
+        </div>
+      )}
+
+      {/* 底部常驻 Apple PencilKit 拟真立体笔盒 */}
+      <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 36 }}>
+        <PenCaseDock
+          settings={activeBrush}
+          onChange={(next) => setBrush(next)}
+          canUndo={undoStack.length > 0}
+          canRedo={redoStack.length > 0}
+          onUndo={handleDocUndo}
+          onRedo={handleDocRedo}
+          dark={appearance === 'dark'}
+          initialPopoverOpen={initialPenPopoverOpen}
+        />
+      </div>
+
       <InlineMathToolbar
         open={Boolean(inlineMath)}
         anchorRect={inlineMath?.anchorRect ?? null}
         latex={inlineMath?.latex ?? ''}
-        targetLabel={inlineMath?.mode === 'doc-inline' ? '段落文字公式' : '浮动公式'}
-        canDetachFloating={inlineMath?.mode === 'doc-inline'}
+        targetLabel={
+          inlineMath?.mode === 'doc-inline'
+            ? '段落文字公式'
+            : inlineMath?.mode === 'math-block'
+              ? '交互公式块'
+              : '浮动公式'
+        }
+        canDetachFloating={inlineMath?.mode === 'doc-inline' || inlineMath?.mode === 'math-block'}
         aiVision={aiVision}
         onChangeLatex={updateInlineMathLatex}
         onDetachFloating={detachDocInlineFormula}

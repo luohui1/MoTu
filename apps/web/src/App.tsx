@@ -391,9 +391,12 @@ export const App: React.FC = () => {
           <NoteBlockEditor
             note={openedNote}
             allNotes={ws.notes}
-            appearance="light"
+            appearance={ws.prefs.appearance}
             papers={papers}
             shapesCatalog={shapesCatalog}
+            brush={brushSettings}
+            onChangeBrush={setBrushSettings}
+            initialPenPopoverOpen={initialPenOpen}
             aiVision={ws.prefs.aiVision}
             onUpdateNote={(updater) =>
               commitWs((prev) => ({
@@ -421,7 +424,7 @@ export const App: React.FC = () => {
             themes={themes}
             shapesCatalog={shapesCatalog}
             symbolGroups={symbolGroups}
-            appearance="light"
+            appearance={ws.prefs.appearance}
             brush={brushSettings}
             onChangeBrush={setBrushSettings}
             aiVision={ws.prefs.aiVision}

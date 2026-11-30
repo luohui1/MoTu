@@ -444,6 +444,16 @@ export function createSeedWorkspace(): WorkspaceData {
         createdAt: now - 86400_000 * 2,
         updatedAt: now - 300_000,
         docDoc: {
+          strokes: [
+            {
+              id: 'doc_hl_seed_1',
+              tool: 'highlighter',
+              color: '#F59E0B',
+              width: 4.5,
+              opacity: 0.36,
+              points: demoPoints([[42, 52], [140, 51], [248, 52], [362, 51], [448, 52]])
+            }
+          ],
           blocks: [
             {
               id: 'b_h1',
@@ -462,7 +472,7 @@ export function createSeedWorkspace(): WorkspaceData {
               id: 'b_math1',
               type: 'math',
               latex: '\\frac{f(b)-f(a)}{b-a} = f\'(\\xi), \\qquad \\xi \\in (a, b)',
-              caption: '公式 (1)：点击右侧「高级公式台」或手写区可直接修改 / AI 识别'
+              caption: '公式 (1)：点击数字直接改值，或点「公式编辑」原地唤出公式条'
             },
             {
               id: 'b_p1',
@@ -723,11 +733,21 @@ export function createSeedWorkspace(): WorkspaceData {
             {
               id: 'pg_1',
               paperId: 'ruled-7mm',
+              formulas: [
+                {
+                  id: 'ink_fm_1',
+                  latex: '\\int_1^{+\\infty} \\frac{1}{x^p}\\,dx = \\frac{1}{p-1}',
+                  x: 470,
+                  y: 84,
+                  fontSize: 19,
+                  color: '#245BDB'
+                }
+              ],
               texts: [
                 {
                   id: 'tx_1',
                   x: 150,
-                  y: 78,
+                  y: 66,
                   text: '广义积分收敛判别：',
                   latex: '\\int_1^{+\\infty} \\frac{1}{x^p}\\,dx \\quad (p > 1)',
                   color: '#245BDB',
@@ -750,7 +770,8 @@ export function createSeedWorkspace(): WorkspaceData {
                   id: 'st_hl1',
                   tool: 'highlighter',
                   color: '#F59E0B',
-                  width: 18,
+                  width: 4.5,
+                  opacity: 0.36,
                   points: demoPoints([[150, 178], [210, 174], [280, 177], [360, 174], [430, 176]])
                 },
                 {

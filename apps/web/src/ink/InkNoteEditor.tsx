@@ -1,9 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   Cube,
-  Cursor,
   DownloadSimple,
   Eye,
   EyeSlash,
@@ -12,7 +10,6 @@ import {
   Image as ImageIcon,
   MagicWand,
   Note as NoteIcon,
-  PenNib,
   Plus,
   SidebarSimple,
   Trash,
@@ -325,12 +322,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
       id: uid('st'),
       tool: strokeTool,
       color: activeBrush.color,
-      width:
-        strokeTool === 'highlighter'
-          ? Math.max(16, activeBrush.size * 4.2)
-          : strokeTool === 'laser'
-            ? Math.max(4, activeBrush.size * 1.25)
-            : activeBrush.size,
+      width: strokeTool === 'laser' ? Math.max(4, activeBrush.size * 1.25) : activeBrush.size,
       thinning: activeBrush.thinning,
       streamline: activeBrush.streamline,
       opacity: strokeTool === 'highlighter' ? Math.min(0.45, activeBrush.opacity) : activeBrush.opacity,
@@ -600,30 +592,6 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
         </div>
 
         <div className="unified-tool-island">
-          <button
-            type="button"
-            className={`unified-tool-btn ${isHandMode ? 'active' : ''}`}
-            onClick={() => setBrush({ ...activeBrush, tool: 'hand' })}
-            title="选择与拖拽图形 / 公式 / 图片"
-          >
-            <Cursor size={14} weight={isHandMode ? 'fill' : 'regular'} />
-            <span>选择</span>
-          </button>
-          <button
-            type="button"
-            className={`unified-tool-btn ${!isHandMode ? 'active' : ''}`}
-            onClick={() =>
-              setBrush({
-                ...activeBrush,
-                tool: isHandMode ? activeBrush.lastPen : 'hand'
-              })
-            }
-            title={isHandMode ? '切换画笔并在底部展开笔盒' : '完成书写并收起笔盒'}
-          >
-            <PenNib size={14} weight={!isHandMode ? 'duotone' : 'regular'} />
-            <span>画笔</span>
-          </button>
-          <span className="unified-tool-sep" />
           <button
             type="button"
             className="unified-tool-btn"
@@ -1090,31 +1058,20 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
         onClose={() => setInlineMath(null)}
       />
 
-      {/* 按需浮出的 Apple PencilKit 立体笔盒 */}
-      <AnimatePresence>
-        {!isHandMode && (
-          <motion.div
-            initial={{ opacity: 0, y: 24 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 24 }}
-            transition={{ type: 'spring', stiffness: 460, damping: 32 }}
-            style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 36 }}
-          >
-            <PenCaseDock
-              settings={activeBrush}
-              onChange={(next) => setBrush(next)}
-              canUndo={undoStack.length > 0}
-              canRedo={redoStack.length > 0}
-              onUndo={handleUndo}
-              onRedo={handleRedo}
-              onDone={() => setBrush({ ...activeBrush, tool: 'hand' })}
-              dark={dark}
-              allowMask
-              initialPopoverOpen={initialPenPopoverOpen}
-            />
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* 底部常驻 Apple PencilKit 立体笔盒（支持套索识公式与折叠收起） */}
+      <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 36 }}>
+        <PenCaseDock
+          settings={activeBrush}
+          onChange={(next) => setBrush(next)}
+          canUndo={undoStack.length > 0}
+          canRedo={redoStack.length > 0}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          dark={dark}
+          allowMask
+          initialPopoverOpen={initialPenPopoverOpen}
+        />
+      </div>
 
       {/* 手写纸张切换弹窗 */}
       {paperModal && (
