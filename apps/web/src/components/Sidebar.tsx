@@ -3,13 +3,14 @@ import {
   BookmarkSimple,
   CaretDown,
   CaretRight,
-  Clock,
+  DotsThree,
   FolderOpen,
   FolderPlus,
   FolderSimple,
   GearSix,
   GraduationCap,
   House,
+  PencilSimple,
   Plus,
   SidebarSimple,
   Star,
@@ -42,7 +43,11 @@ interface SidebarProps {
   onNavigate: (section: HomeSection, nbId?: string, fldId?: string) => void;
   onSelectTagFilter?: (tagId: string) => void;
   onNewNotebook: () => void;
+  onEditNotebook?: (nb: Notebook) => void;
+  onDeleteNotebook?: (nbId: string) => void;
   onNewFolder?: (nbId: string, parentId?: string) => void;
+  onRenameFolder?: (f: Folder) => void;
+  onDeleteFolder?: (fId: string) => void;
   onOpenReview: () => void;
   onOpenSettings: () => void;
 }
@@ -63,7 +68,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onNavigate,
   onSelectTagFilter,
   onNewNotebook,
+  onEditNotebook,
+  onDeleteNotebook,
   onNewFolder,
+  onRenameFolder,
+  onDeleteFolder,
   onOpenReview,
   onOpenSettings
 }) => {
@@ -82,6 +91,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return map;
   });
   const [tagsOpen, setTagsOpen] = useState(false);
+  const [treeMenu, setTreeMenu] = useState<
+    | { kind: 'nb'; nb: Notebook; x: number; y: number }
+    | { kind: 'fld'; folder: Folder; x: number; y: number }
+    | null
+  >(null);
 
   const activeNotes = notes.filter((n) => !n.trashed);
   const starredCount = activeNotes.filter((n) => n.starred).length;
@@ -153,6 +167,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <FolderPlus size={12} />
               </button>
             )}
+            {(onRenameFolder || onDeleteFolder) && (
+              <button
+                type="button"
+                className="icon-round-btn tree-hover-act"
+                style={{ width: 20, height: 20, flexShrink: 0 }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const r = e.currentTarget.getBoundingClientRect();
+                  setTreeMenu({
+                    kind: 'fld',
+                    folder: f,
+                    x: Math.min(window.innerWidth - 180, r.left),
+                    y: Math.min(window.innerHeight - 150, r.bottom + 4)
+                  });
+                }}
+                title="目录选项"
+              >
+                <DotsThree size={13} weight="bold" />
+              </button>
+            )}
           </div>
           {isExpanded && renderFolderBranch(nbId, f.id, depth + 1)}
         </div>
@@ -183,7 +217,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
       </div>
 
-      {/* 精简主导航 */}
+      {/* 极简核心导航 */}
       <nav className="nav-stack">
         <button
           type="button"
@@ -191,16 +225,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           onClick={() => onNavigate('home')}
         >
           <House size={16} weight={section === 'home' ? 'duotone' : 'regular'} />
-          <span>全部文集</span>
+          <span>全部笔记</span>
           <span className="count-pill">{activeNotes.length}</span>
-        </button>
-        <button
-          type="button"
-          className={`nav-row ${section === 'recent' ? 'active' : ''}`}
-          onClick={() => onNavigate('recent')}
-        >
-          <Clock size={16} weight={section === 'recent' ? 'duotone' : 'regular'} />
-          <span>最近编辑</span>
         </button>
         <button
           type="button"
@@ -288,6 +314,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <FolderPlus size={12} />
                   </button>
                 )}
+                {(onEditNotebook || onDeleteNotebook) && (
+                  <button
+                    type="button"
+                    className="icon-round-btn tree-hover-act"
+                    style={{ width: 22, height: 22, flexShrink: 0 }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const r = e.currentTarget.getBoundingClientRect();
+                      setTreeMenu({
+                        kind: 'nb',
+                        nb,
+                        x: Math.min(window.innerWidth - 180, r.left),
+                        y: Math.min(window.innerHeight - 150, r.bottom + 4)
+                      });
+                    }}
+                    title="文集选项"
+                  >
+                    <DotsThree size={14} weight="bold" />
+                  </button>
+                )}
               </div>
 
               {expanded && renderFolderBranch(nb.id, '', 0)}
@@ -373,6 +419,101 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <span>设置</span>
         </button>
       </div>
+
+      {treeMenu && (
+        <>
+          <div style={{ position: 'fixed', inset: 0, zIndex: 140 }} onClick={() => setTreeMenu(null)} />
+          <div
+            className="popover-menu"
+            style={{ position: 'fixed', left: treeMenu.x, top: treeMenu.y, zIndex: 150 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {treeMenu.kind === 'nb' ? (
+              <>
+                {onNewFolder && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExpandedNbs((prev) => ({ ...prev, [treeMenu.nb.id]: true }));
+                      onNewFolder(treeMenu.nb.id, '');
+                      setTreeMenu(null);
+                    }}
+                  >
+                    <FolderPlus size={14} />
+                    <span>新建文件夹</span>
+                  </button>
+                )}
+                {onEditNotebook && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onEditNotebook(treeMenu.nb);
+                      setTreeMenu(null);
+                    }}
+                  >
+                    <PencilSimple size={14} />
+                    <span>重命名与配色</span>
+                  </button>
+                )}
+                {onDeleteNotebook && (
+                  <button
+                    type="button"
+                    className="danger"
+                    onClick={() => {
+                      onDeleteNotebook(treeMenu.nb.id);
+                      setTreeMenu(null);
+                    }}
+                  >
+                    <Trash size={14} />
+                    <span>删除文集</span>
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                {onNewFolder && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExpandedFlds((prev) => ({ ...prev, [treeMenu.folder.id]: true }));
+                      onNewFolder(treeMenu.folder.notebookId, treeMenu.folder.id);
+                      setTreeMenu(null);
+                    }}
+                  >
+                    <FolderPlus size={14} />
+                    <span>新建子文件夹</span>
+                  </button>
+                )}
+                {onRenameFolder && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onRenameFolder(treeMenu.folder);
+                      setTreeMenu(null);
+                    }}
+                  >
+                    <PencilSimple size={14} />
+                    <span>重命名文件夹</span>
+                  </button>
+                )}
+                {onDeleteFolder && (
+                  <button
+                    type="button"
+                    className="danger"
+                    onClick={() => {
+                      onDeleteFolder(treeMenu.folder.id);
+                      setTreeMenu(null);
+                    }}
+                  >
+                    <Trash size={14} />
+                    <span>删除文件夹</span>
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </>
+      )}
     </aside>
   );
 };

@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Trash } from '@phosphor-icons/react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowsClockwise, Trash, X } from '@phosphor-icons/react';
 import {
   CanvasMediaItem,
   InkShapeItem,
@@ -15,7 +15,8 @@ import {
   buildParametricSvg,
   deriveOrthographicViews,
   PARAMETRIC_FACE_PALETTE,
-  supportsProjectionViews
+  supportsProjectionViews,
+  supportsUnfold
 } from './parametricShapes';
 
 export const STICKY_STYLES: Record<StickyNoteColor, { bg: string; darkBg: string; border: string; ink: string }> = {
@@ -37,9 +38,8 @@ interface CanvasWidgetsOverlayProps {
   mediaItems: CanvasMediaItem[];
   stickies: StickyNoteItem[];
   dark: boolean;
-  /** 为 true（手势移卡状态）时可拖拽、缩放、改字与删除；画笔模式自动穿透不挡笔迹 */
+  /** 为 true（手势选择态）时可拖拽、旋转、三轴调参、点面着色与删除；画笔模式自动穿透 */
   interactive: boolean;
-  /** 世界坐标相对屏幕 CSS 像素的缩放比（导图传入 zoom；固定画布为 1） */
   scale?: number;
   selected: SelectedWidget;
   onSelect: (sel: SelectedWidget) => void;
@@ -49,8 +49,9 @@ interface CanvasWidgetsOverlayProps {
 }
 
 interface DragSession {
-  kind: 'shape' | 'media' | 'sticky' | 'param_handle';
-  mode: 'move' | 'resize' | 'handle';
+  kind: 'shape' | 'media' | 'sticky' | 'param_axis' | 'param_rotate';
+  mode: 'move' | 'resize' | 'handle' | 'rotate';
+  axisId?: 'L' | 'W' | 'H' | 'apex';
   id: string;
   startX: number;
   startY: number;
@@ -61,28 +62,28 @@ interface DragSession {
   origParamLen?: number;
   origParamWidth?: number;
   origParamHeight?: number;
+  origRotX?: number;
+  origRotY?: number;
 }
 
-const FACE_TARGETS: Array<{ key: keyof ParametricFaceColors | 'all' | 'stroke'; label: string }> = [
-  { key: 'top', label: '上面' },
-  { key: 'front', label: '正面' },
-  { key: 'side', label: '侧面' },
-  { key: 'base', label: '底面' },
-  { key: 'all', label: '全表面' },
-  { key: 'stroke', label: '棱线' }
+const VIEW_PILLS: Array<{ id: ProjectionView; label: string }> = [
+  { id: '3d', label: '直观' },
+  { id: 'front', label: '正视' },
+  { id: 'side', label: '侧视' },
+  { id: 'top', label: '上面' }
 ];
 
-const VIEW_OPTS: Array<{ id: ProjectionView; label: string }> = [
-  { id: '3d', label: '立体' },
-  { id: 'front', label: '正视' },
-  { id: 'side', label: '侧面' },
-  { id: 'top', label: '上面' },
-  { id: 'net', label: '展开' }
-];
+function magneticSnapAngle(val: number, targets: number[], threshold = 5): number {
+  for (const t of targets) {
+    if (Math.abs(val - t) <= threshold) return t;
+  }
+  return Math.round(val);
+}
 
 /**
- * 统一交互画布元件叠加层：支持参数化三维/平面图形（长宽高调整、单面点选着色、投影三视图切换与派生）
- * 及标准矢量图元、视频、图片、彩色便利贴的自由拖拽、缩放与内联编辑。
+ * 统一交互画布元件叠加层：
+ * - 参数化三维/平面图形无外围边框干扰，支持 GeoGebra 3D 式画布直觉旋转、连续折纸展开、三轴拖拽长宽高、轻点表面就地浮色盘
+ * - 媒体卡片与便签保持极简拖拽、改字与单条顶部浮动控制
  */
 export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
   shapes,
@@ -100,13 +101,18 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
   const [drag, setDrag] = useState<DragSession | null>(null);
-  const [inspectorTab, setInspectorTab] = useState<'dims' | 'paint' | 'view' | null>(null);
-  const [paintTarget, setPaintTarget] = useState<keyof ParametricFaceColors | 'all' | 'stroke'>('top');
-  const [activePaintHex, setActivePaintHex] = useState<string>('#DBEAFE');
+  const [facePaintAnchor, setFacePaintAnchor] = useState<{
+    shapeId: string;
+    faceId: keyof ParametricFaceColors;
+    faceLabel: string;
+    x: number;
+    y: number;
+  } | null>(null);
 
-  // 切换选中对象时折叠二级面板，恪守渐进式展开
+  const faceDownPosRef = useRef<{ x: number; y: number } | null>(null);
+
   useEffect(() => {
-    setInspectorTab(null);
+    setFacePaintAnchor(null);
   }, [selected?.id, selected?.kind]);
 
   useEffect(() => {
@@ -114,17 +120,50 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
     const onMove = (e: PointerEvent) => {
       const dx = (e.clientX - drag.startX) / scale;
       const dy = (e.clientY - drag.startY) / scale;
-      if (drag.kind === 'param_handle') {
+
+      if (drag.kind === 'param_axis') {
         onChangeShapes(
           shapes.map((s) => {
             if (s.id !== drag.id || !s.parametric) return s;
-            const nextL = Math.max(40, Math.min(220, Math.round((drag.origParamLen ?? s.parametric.length) + dx)));
-            const nextH = Math.max(40, Math.min(220, Math.round((drag.origParamHeight ?? s.parametric.height) - dy)));
+            const p = s.parametric;
+            let nextL = p.length;
+            let nextW = p.width;
+            let nextH = p.height;
+            if (drag.axisId === 'H') {
+              nextH = Math.max(40, Math.min(220, Math.round((drag.origParamHeight ?? p.height) - dy)));
+              if (p.kind === 'cube') nextL = nextW = nextH;
+            } else if (drag.axisId === 'W') {
+              nextW = Math.max(24, Math.min(180, Math.round((drag.origParamWidth ?? p.width) + dx * 0.7 - dy * 0.6)));
+              if (p.kind === 'cube') nextL = nextH = nextW;
+            } else {
+              nextL = Math.max(40, Math.min(220, Math.round((drag.origParamLen ?? p.length) + dx)));
+              if (p.kind === 'cube') nextW = nextH = nextL;
+            }
+            const nextSpec: ParametricShapeSpec = { ...p, length: nextL, width: nextW, height: nextH };
+            const out = buildParametricSvg(nextSpec, s.color);
+            return {
+              ...s,
+              w: Math.round(Math.max(88, out.vw * 1.05)),
+              h: Math.round(Math.max(76, out.vh * 1.05)),
+              viewBox: `0 0 ${Math.round(out.vw)} ${Math.round(out.vh)}`,
+              paths: out.solidPaths.map((d) => ({ d })),
+              parametric: nextSpec
+            };
+          })
+        );
+      } else if (drag.kind === 'param_rotate') {
+        onChangeShapes(
+          shapes.map((s) => {
+            if (s.id !== drag.id || !s.parametric) return s;
+            const rawY = (drag.origRotY ?? -32) + dx * 0.85;
+            const rawX = Math.max(-85, Math.min(90, (drag.origRotX ?? 22) + dy * 0.75));
+            const nextRotY = magneticSnapAngle(rawY, [-90, 0, 90, -180, 180], 4);
+            const nextRotX = magneticSnapAngle(rawX, [0, 90, -90], 4);
             const nextSpec: ParametricShapeSpec = {
               ...s.parametric,
-              length: nextL,
-              width: s.parametric.kind === 'cube' ? nextL : s.parametric.width,
-              height: s.parametric.kind === 'cube' ? nextL : nextH
+              view: '3d',
+              rotX: nextRotX,
+              rotY: nextRotY
             };
             const out = buildParametricSvg(nextSpec, s.color);
             return {
@@ -209,8 +248,8 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
           ? {
               ...x,
               color: col,
-              w: Math.round(Math.max(84, out.vw * 1.05)),
-              h: Math.round(Math.max(72, out.vh * 1.05)),
+              w: Math.round(Math.max(88, out.vw * 1.05)),
+              h: Math.round(Math.max(76, out.vh * 1.05)),
               viewBox: `0 0 ${Math.round(out.vw)} ${Math.round(out.vh)}`,
               paths: out.solidPaths.map((d) => ({ d })),
               parametric: nextSpec
@@ -220,43 +259,21 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
     );
   };
 
-  const applyPaintHex = (
-    shp: InkShapeItem,
-    hex: string,
-    specificFace?: keyof ParametricFaceColors
-  ) => {
-    setActivePaintHex(hex);
-    if (!shp.parametric) {
-      onChangeShapes(
-        shapes.map((x) => (x.id === shp.id ? { ...x, color: hex, fillColor: `${hex}20` } : x))
-      );
-      return;
-    }
-    const target = specificFace ?? paintTarget;
-    if (target === 'stroke') {
-      patchParametricShape(shp, shp.parametric, hex);
-      return;
-    }
-    const prevColors = shp.parametric.faceColors ?? {};
-    const nextColors: ParametricFaceColors =
-      target === 'all'
-        ? { top: hex, front: hex, side: hex, base: hex }
-        : { ...prevColors, [target]: hex };
-    patchParametricShape(shp, { ...shp.parametric, faceColors: nextColors });
-  };
-
   return (
     <div style={{ position: 'absolute', left: 0, top: 0, pointerEvents: 'none' }}>
-      {/* 1. 参数化与标准矢量图形 */}
+      {/* 1. 参数化三维/平面几何与标准矢量图形 */}
       {shapes.map((shp) => {
         const isSel = interactive && selected?.kind === 'shape' && selected.id === shp.id;
         const fill = shp.fillColor ?? shp.fill ?? 'rgba(37, 99, 235, 0.08)';
         const paramRender = shp.parametric ? buildParametricSvg(shp.parametric, shp.color) : null;
         const canViews = shp.parametric ? supportsProjectionViews(shp.parametric.kind) : false;
+        const canUnfold = shp.parametric ? supportsUnfold(shp.parametric.kind) : false;
+        const canRotate = Boolean(shp.parametric && (canViews || shp.parametric.kind === 'axes3d'));
 
         return (
           <div
             key={shp.id}
+            data-shape-id={shp.id}
             style={{
               position: 'absolute',
               left: shp.x,
@@ -265,13 +282,13 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
               height: shp.h,
               pointerEvents: interactive ? 'auto' : 'none',
               cursor: interactive ? 'move' : 'default',
-              outline: isSel ? '1.5px solid var(--accent)' : 'none',
+              outline: shp.parametric ? 'none' : isSel ? '1.5px solid var(--accent)' : 'none',
               outlineOffset: 4,
               borderRadius: 8
             }}
             onPointerDown={(e) => startDrag(e, 'shape', 'move', shp)}
             onDoubleClick={(e) => {
-              if (!interactive) return;
+              if (!interactive || shp.parametric) return;
               e.stopPropagation();
               setEditingId(shp.id);
               setEditingText(shp.label ?? '');
@@ -287,17 +304,31 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                 {paramRender.faces.map((fc, idx) => (
                   <path
                     key={`${fc.id}_${idx}`}
+                    data-face-id={fc.id}
                     d={fc.d}
                     fill={fc.fill}
                     fillOpacity={fc.opacity}
-                    style={{
-                      cursor: isSel && inspectorTab === 'paint' ? 'crosshair' : undefined
-                    }}
+                    style={{ cursor: isSel ? 'pointer' : undefined }}
                     onPointerDown={(e) => {
-                      if (isSel && inspectorTab === 'paint') {
+                      if (!interactive || e.pointerType === 'pen') return;
+                      faceDownPosRef.current = { x: e.clientX, y: e.clientY };
+                    }}
+                    onPointerUp={(e) => {
+                      if (!interactive || !isSel || !faceDownPosRef.current) return;
+                      const moved = Math.hypot(e.clientX - faceDownPosRef.current.x, e.clientY - faceDownPosRef.current.y);
+                      faceDownPosRef.current = null;
+                      if (moved < 5) {
                         e.stopPropagation();
-                        setPaintTarget(fc.id);
-                        applyPaintHex(shp, activePaintHex, fc.id);
+                        const container = e.currentTarget.closest('[data-shape-id]')?.getBoundingClientRect();
+                        const localX = container ? Math.round((e.clientX - container.left) / scale) : Math.round(shp.w / 2);
+                        const localY = container ? Math.round((e.clientY - container.top) / scale) : Math.round(shp.h / 2);
+                        setFacePaintAnchor({
+                          shapeId: shp.id,
+                          faceId: fc.id,
+                          faceLabel: fc.label,
+                          x: localX,
+                          y: localY
+                        });
                       }
                     }}
                   />
@@ -308,9 +339,10 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                     d={d}
                     fill="none"
                     stroke={shp.color}
-                    strokeWidth={1.6}
+                    strokeWidth={1.5}
                     strokeDasharray="5 4"
-                    opacity={0.62}
+                    opacity={0.55}
+                    pointerEvents="none"
                   />
                 ))}
                 {paramRender.solidPaths.map((d, idx) => (
@@ -319,9 +351,11 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                     d={d}
                     fill="none"
                     stroke={shp.color}
-                    strokeWidth={shp.strokeWidth ?? 2.2}
+                    strokeWidth={shp.strokeWidth ?? 2}
                     strokeDasharray={shp.strokeStyle === 'dashed' ? '6 4' : undefined}
                     strokeLinejoin="round"
+                    strokeLinecap="round"
+                    pointerEvents="none"
                   />
                 ))}
                 {paramRender.labels.map((lb, idx) => (
@@ -334,6 +368,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                     fontSize={10.5}
                     fontWeight={600}
                     fill="#374151"
+                    pointerEvents="none"
                   >
                     {lb.text}
                   </text>
@@ -354,20 +389,54 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
               </svg>
             )}
 
-            {/* 参数化顶点微调菱形手柄 */}
-            {isSel && paramRender?.handlePoint && shp.parametric && (
-              <div
-                className="shape-vertex-handle"
-                style={{
-                  left: `${(paramRender.handlePoint.x / paramRender.vw) * 100}%`,
-                  top: `${(paramRender.handlePoint.y / paramRender.vh) * 100}%`
-                }}
-                title="拖拉实时调节长高尺寸"
+            {/* GeoGebra 式三轴直接推拉控制点（L 蓝 / H 绿 / W 橙） */}
+            {isSel &&
+              shp.parametric &&
+              paramRender?.axisHandles?.map((ah) => (
+                <div
+                  key={ah.id}
+                  data-axis-handle={ah.id}
+                  className="shape-axis-handle"
+                  style={{
+                    left: `${(ah.x / paramRender.vw) * 100}%`,
+                    top: `${(ah.y / paramRender.vh) * 100}%`,
+                    background: ah.color
+                  }}
+                  title={ah.label}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    setFacePaintAnchor(null);
+                    setDrag({
+                      kind: 'param_axis',
+                      mode: 'handle',
+                      axisId: ah.id,
+                      id: shp.id,
+                      startX: e.clientX,
+                      startY: e.clientY,
+                      origX: shp.x,
+                      origY: shp.y,
+                      origW: shp.w,
+                      origH: shp.h,
+                      origParamLen: shp.parametric!.length,
+                      origParamWidth: shp.parametric!.width,
+                      origParamHeight: shp.parametric!.height
+                    });
+                  }}
+                />
+              ))}
+
+            {/* 底部直观三维旋转胶囊手柄 */}
+            {isSel && canRotate && shp.parametric && (
+              <button
+                type="button"
+                className="shape-rotate-handle"
+                title="按住拖动旋转三维观察视角（靠近正交视图自动磁吸）"
                 onPointerDown={(e) => {
                   e.stopPropagation();
+                  setFacePaintAnchor(null);
                   setDrag({
-                    kind: 'param_handle',
-                    mode: 'handle',
+                    kind: 'param_rotate',
+                    mode: 'rotate',
                     id: shp.id,
                     startX: e.clientX,
                     startY: e.clientY,
@@ -375,12 +444,58 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                     origY: shp.y,
                     origW: shp.w,
                     origH: shp.h,
-                    origParamLen: shp.parametric!.length,
-                    origParamWidth: shp.parametric!.width,
-                    origParamHeight: shp.parametric!.height
+                    origRotX: shp.parametric!.rotX ?? (shp.parametric!.view === 'top' ? 90 : shp.parametric!.view === 'front' || shp.parametric!.view === 'side' ? 0 : 22),
+                    origRotY: shp.parametric!.rotY ?? (shp.parametric!.view === 'side' ? -90 : shp.parametric!.view === 'front' || shp.parametric!.view === 'top' ? 0 : -32)
                   });
                 }}
-              />
+              >
+                <ArrowsClockwise size={12} />
+                <span>3D 旋转</span>
+              </button>
+            )}
+
+            {/* 轻点面后就地浮出的单排迷你色盘 */}
+            {isSel && facePaintAnchor && facePaintAnchor.shapeId === shp.id && shp.parametric && (
+              <div
+                className="face-swatch-mini"
+                style={{ left: facePaintAnchor.x, top: facePaintAnchor.y + 22, transform: 'translateX(-50%)' }}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-primary)' }}>
+                  {facePaintAnchor.faceLabel}
+                </span>
+                {PARAMETRIC_FACE_PALETTE.map((sw) => {
+                  const curHex = shp.parametric?.faceColors?.[facePaintAnchor.faceId];
+                  return (
+                    <button
+                      key={sw.hex}
+                      type="button"
+                      className={`inkwell-dot small ${curHex === sw.hex ? 'active' : ''}`}
+                      style={{ width: 17, height: 17, background: sw.hex }}
+                      onClick={() => {
+                        patchParametricShape(shp, {
+                          ...shp.parametric!,
+                          faceColors: {
+                            ...shp.parametric!.faceColors,
+                            [facePaintAnchor.faceId]: sw.hex
+                          }
+                        });
+                      }}
+                      title={sw.name}
+                    />
+                  );
+                })}
+                <button
+                  type="button"
+                  className="icon-round-btn"
+                  style={{ width: 20, height: 20 }}
+                  onClick={() => setFacePaintAnchor(null)}
+                  title="收起调色"
+                >
+                  <X size={11} />
+                </button>
+              </div>
             )}
 
             {editingId === shp.id ? (
@@ -439,39 +554,120 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
               )
             )}
 
-            {/* 渐进式悬浮工具胶囊 + 按需展开参数卡片 */}
+            {/* 顶部极简单排上下文控制条（无复杂页签表单） */}
             {isSel && (
               <>
-                <div
-                  className="canvas-widget-toolbar"
-                  onPointerDown={(e) => e.stopPropagation()}
-                >
+                <div className="canvas-widget-toolbar" onPointerDown={(e) => e.stopPropagation()}>
                   {shp.parametric ? (
                     <>
+                      {canViews &&
+                        VIEW_PILLS.map((vp) => {
+                          const isActive = shp.parametric?.view === vp.id;
+                          return (
+                            <button
+                              key={vp.id}
+                              type="button"
+                              className={`pencase-action-btn ${isActive ? 'active' : ''}`}
+                              style={{
+                                height: 22,
+                                fontSize: 11,
+                                color: isActive ? 'var(--accent)' : undefined,
+                                fontWeight: isActive ? 700 : 500
+                              }}
+                              onClick={() =>
+                                patchParametricShape(shp, {
+                                  ...shp.parametric!,
+                                  view: vp.id,
+                                  unfold: 0,
+                                  ...(vp.id === '3d' ? { rotX: 22, rotY: -32 } : {})
+                                })
+                              }
+                            >
+                              {vp.label}
+                            </button>
+                          );
+                        })}
+
+                      {canUnfold && (
+                        <label
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            fontSize: 11,
+                            color: 'var(--text-secondary)',
+                            padding: '0 4px'
+                          }}
+                          title="连续拖动查看三维折纸展开过程"
+                        >
+                          <span>展开</span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={100}
+                            value={Math.round((shp.parametric.view === 'net' ? 1 : shp.parametric.unfold ?? 0) * 100)}
+                            onChange={(e) => {
+                              const t = Number(e.target.value) / 100;
+                              patchParametricShape(shp, {
+                                ...shp.parametric!,
+                                view: '3d',
+                                unfold: t,
+                                rotX: t > 0.05 && (shp.parametric!.rotX ?? 22) < 35 ? 48 : shp.parametric!.rotX
+                              });
+                            }}
+                            style={{ width: 58 }}
+                          />
+                        </label>
+                      )}
+
                       <button
                         type="button"
-                        className={`pencase-action-btn ${inspectorTab === 'dims' ? 'active' : ''}`}
-                        style={{ height: 24, fontSize: 11, color: inspectorTab === 'dims' ? 'var(--accent)' : undefined }}
-                        onClick={() => setInspectorTab((t) => (t === 'dims' ? null : 'dims'))}
+                        className={`pencase-action-btn ${shp.parametric.showDimensions ? 'active' : ''}`}
+                        style={{
+                          height: 22,
+                          fontSize: 11,
+                          color: shp.parametric.showDimensions ? 'var(--accent)' : undefined
+                        }}
+                        onClick={() =>
+                          patchParametricShape(shp, {
+                            ...shp.parametric!,
+                            showDimensions: !shp.parametric!.showDimensions
+                          })
+                        }
                       >
-                        尺寸参数
+                        尺寸
                       </button>
+
                       <button
                         type="button"
-                        className={`pencase-action-btn ${inspectorTab === 'paint' ? 'active' : ''}`}
-                        style={{ height: 24, fontSize: 11, color: inspectorTab === 'paint' ? 'var(--accent)' : undefined }}
-                        onClick={() => setInspectorTab((t) => (t === 'paint' ? null : 'paint'))}
+                        className={`pencase-action-btn ${shp.parametric.showHiddenEdges ? 'active' : ''}`}
+                        style={{
+                          height: 22,
+                          fontSize: 11,
+                          color: shp.parametric.showHiddenEdges ? 'var(--accent)' : undefined
+                        }}
+                        onClick={() =>
+                          patchParametricShape(shp, {
+                            ...shp.parametric!,
+                            showHiddenEdges: !shp.parametric!.showHiddenEdges
+                          })
+                        }
                       >
-                        面的着色
+                        虚线
                       </button>
+
                       {canViews && (
                         <button
                           type="button"
-                          className={`pencase-action-btn ${inspectorTab === 'view' ? 'active' : ''}`}
-                          style={{ height: 24, fontSize: 11, color: inspectorTab === 'view' ? 'var(--accent)' : undefined }}
-                          onClick={() => setInspectorTab((t) => (t === 'view' ? null : 'view'))}
+                          className="pencase-action-btn"
+                          style={{ height: 22, fontSize: 11 }}
+                          onClick={() => {
+                            const derived = deriveOrthographicViews(shp);
+                            if (derived.length > 0) onChangeShapes([...shapes, ...derived]);
+                          }}
+                          title="在旁侧一键生成正视 / 侧视 / 俯视三视图"
                         >
-                          视图投影
+                          + 三视图
                         </button>
                       )}
                     </>
@@ -525,219 +721,13 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                   </button>
                 </div>
 
-                {/* 按需渐进展开的二级属性检查器 */}
-                {shp.parametric && inspectorTab && (
+                {!shp.parametric && (
                   <div
-                    className="shape-inspector-popover"
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {inspectorTab === 'dims' && (
-                      <>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, fontWeight: 700, color: 'var(--text-primary)' }}>
-                          <span>长宽高尺寸与辅助线</span>
-                          <span style={{ color: 'var(--text-tertiary)', fontWeight: 500 }}>
-                            {Math.round(shp.parametric.length)}×{Math.round(shp.parametric.width)}×{Math.round(shp.parametric.height)}
-                          </span>
-                        </div>
-                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5 }}>
-                          <span style={{ width: 34, color: 'var(--text-secondary)' }}>长 L</span>
-                          <input
-                            type="range"
-                            min={44}
-                            max={210}
-                            value={shp.parametric.length}
-                            onChange={(e) => {
-                              const val = Number(e.target.value);
-                              const next: ParametricShapeSpec = {
-                                ...shp.parametric!,
-                                length: val,
-                                width: shp.parametric!.kind === 'cube' ? val : shp.parametric!.width,
-                                height: shp.parametric!.kind === 'cube' ? val : shp.parametric!.height
-                              };
-                              patchParametricShape(shp, next);
-                            }}
-                            style={{ flex: 1 }}
-                          />
-                          <span style={{ width: 28, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-                            {Math.round(shp.parametric.length)}
-                          </span>
-                        </label>
-
-                        {shp.parametric.kind !== 'cube' && shp.parametric.kind !== 'sphere' && shp.parametric.kind !== 'sector' && (
-                          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5 }}>
-                            <span style={{ width: 34, color: 'var(--text-secondary)' }}>宽 W</span>
-                            <input
-                              type="range"
-                              min={28}
-                              max={160}
-                              value={shp.parametric.width}
-                              onChange={(e) => patchParametricShape(shp, { ...shp.parametric!, width: Number(e.target.value) })}
-                              style={{ flex: 1 }}
-                            />
-                            <span style={{ width: 28, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-                              {Math.round(shp.parametric.width)}
-                            </span>
-                          </label>
-                        )}
-
-                        {shp.parametric.kind !== 'cube' && shp.parametric.kind !== 'sphere' && shp.parametric.kind !== 'sector' && (
-                          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5 }}>
-                            <span style={{ width: 34, color: 'var(--text-secondary)' }}>高 H</span>
-                            <input
-                              type="range"
-                              min={44}
-                              max={210}
-                              value={shp.parametric.height}
-                              onChange={(e) => patchParametricShape(shp, { ...shp.parametric!, height: Number(e.target.value) })}
-                              style={{ flex: 1 }}
-                            />
-                            <span style={{ width: 28, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-                              {Math.round(shp.parametric.height)}
-                            </span>
-                          </label>
-                        )}
-
-                        {(shp.parametric.kind === 'parallelogram' || shp.parametric.kind === 'sector') && (
-                          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5 }}>
-                            <span style={{ width: 34, color: 'var(--text-secondary)' }}>角度</span>
-                            <input
-                              type="range"
-                              min={25}
-                              max={shp.parametric.kind === 'sector' ? 320 : 120}
-                              value={shp.parametric.angleDeg ?? 70}
-                              onChange={(e) => patchParametricShape(shp, { ...shp.parametric!, angleDeg: Number(e.target.value) })}
-                              style={{ flex: 1 }}
-                            />
-                            <span style={{ width: 28, textAlign: 'right' }}>{Math.round(shp.parametric.angleDeg ?? 70)}°</span>
-                          </label>
-                        )}
-
-                        <div style={{ display: 'flex', gap: 6 }}>
-                          <button
-                            type="button"
-                            className={`pill-tab ${shp.parametric.showHiddenEdges ? 'active' : ''}`}
-                            style={{ fontSize: 11, flex: 1 }}
-                            onClick={() =>
-                              patchParametricShape(shp, {
-                                ...shp.parametric!,
-                                showHiddenEdges: !shp.parametric!.showHiddenEdges
-                              })
-                            }
-                          >
-                            内部虚线棱
-                          </button>
-                          <button
-                            type="button"
-                            className={`pill-tab ${shp.parametric.showDimensions ? 'active' : ''}`}
-                            style={{ fontSize: 11, flex: 1 }}
-                            onClick={() =>
-                              patchParametricShape(shp, {
-                                ...shp.parametric!,
-                                showDimensions: !shp.parametric!.showDimensions
-                              })
-                            }
-                          >
-                            尺寸标注
-                          </button>
-                        </div>
-                      </>
-                    )}
-
-                    {inspectorTab === 'paint' && (
-                      <>
-                        <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-primary)' }}>
-                          选择面部位后点色板（也可直接点图形上的面）
-                        </div>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                          {FACE_TARGETS.map((ft) => (
-                            <button
-                              key={ft.key}
-                              type="button"
-                              className={`pill-tab ${paintTarget === ft.key ? 'active' : ''}`}
-                              style={{ fontSize: 11, padding: '2px 7px' }}
-                              onClick={() => setPaintTarget(ft.key)}
-                            >
-                              {ft.label}
-                            </button>
-                          ))}
-                        </div>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                          {(paintTarget === 'stroke'
-                            ? [{ hex: '#2563EB' }, { hex: '#0F766E' }, { hex: '#D97706' }, { hex: '#DC2626' }, { hex: '#7C3AED' }, { hex: '#111827' }]
-                            : PARAMETRIC_FACE_PALETTE
-                          ).map((sw) => (
-                            <button
-                              key={sw.hex}
-                              type="button"
-                              className={`inkwell-dot small ${activePaintHex === sw.hex ? 'active' : ''}`}
-                              style={{ width: 20, height: 20, background: sw.hex }}
-                              onClick={() => applyPaintHex(shp, sw.hex)}
-                              title={sw.hex}
-                            />
-                          ))}
-                        </div>
-                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5 }}>
-                          <span style={{ width: 46, color: 'var(--text-secondary)' }}>透明度</span>
-                          <input
-                            type="range"
-                            min={10}
-                            max={100}
-                            value={Math.round((shp.parametric.faceOpacity ?? 0.92) * 100)}
-                            onChange={(e) =>
-                              patchParametricShape(shp, {
-                                ...shp.parametric!,
-                                faceOpacity: Number(e.target.value) / 100
-                              })
-                            }
-                            style={{ flex: 1 }}
-                          />
-                        </label>
-                      </>
-                    )}
-
-                    {inspectorTab === 'view' && canViews && (
-                      <>
-                        <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-primary)' }}>
-                          投影视图切换（保留全部尺寸与面的着色）
-                        </div>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                          {VIEW_OPTS.map((vw) => (
-                            <button
-                              key={vw.id}
-                              type="button"
-                              className={`pill-tab ${shp.parametric?.view === vw.id ? 'active' : ''}`}
-                              style={{ fontSize: 11, padding: '3px 8px' }}
-                              onClick={() => patchParametricShape(shp, { ...shp.parametric!, view: vw.id })}
-                            >
-                              {vw.label}
-                            </button>
-                          ))}
-                        </div>
-                        <button
-                          type="button"
-                          className="btn-secondary"
-                          style={{ height: 30, fontSize: 11.5, width: '100%', justifyContent: 'center' }}
-                          onClick={() => {
-                            const derived = deriveOrthographicViews(shp);
-                            if (derived.length > 0) {
-                              onChangeShapes([...shapes, ...derived]);
-                              setInspectorTab(null);
-                            }
-                          }}
-                        >
-                          + 在旁一键派生三视图（正视 / 侧面 / 上面）
-                        </button>
-                      </>
-                    )}
-                  </div>
+                    className="canvas-resize-handle"
+                    onPointerDown={(e) => startDrag(e, 'shape', 'resize', shp)}
+                    title="拖拽缩放图形外框"
+                  />
                 )}
-
-                <div
-                  className="canvas-resize-handle"
-                  onPointerDown={(e) => startDrag(e, 'shape', 'resize', shp)}
-                  title="拖拽缩放图形外框"
-                />
               </>
             )}
           </div>

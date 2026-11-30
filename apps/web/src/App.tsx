@@ -522,7 +522,39 @@ export const App: React.FC = () => {
           }}
           onSelectTagFilter={setTagFilter}
           onNewNotebook={() => setNbDialog({ open: true })}
+          onEditNotebook={(nb) => setNbDialog({ open: true, edit: nb })}
+          onDeleteNotebook={(nbId) => {
+            commitWs((prev) => ({
+              ...prev,
+              notebooks: prev.notebooks.filter((n) => n.id !== nbId),
+              folders: prev.folders.filter((f) => f.notebookId !== nbId),
+              notes: prev.notes.map((n) => (n.notebookId === nbId ? { ...n, notebookId: '', folderId: '' } : n))
+            }));
+            if (notebookId === nbId) {
+              setSection('home');
+              setNotebookId('');
+              setFolderId('');
+            }
+            showToast('已删除文集');
+          }}
           onNewFolder={(nbId, pId = '') => setFolderDialog({ open: true, nbId, parentId: pId })}
+          onRenameFolder={(f) => setFolderDialog({ open: true, nbId: f.notebookId, parentId: f.parentId, edit: f })}
+          onDeleteFolder={(fId) => {
+            commitWs((prev) => {
+              const target = prev.folders.find((f) => f.id === fId);
+              const fallbackParent = target?.parentId ?? '';
+              const removeIds = collectDescendantFolderIds(prev.folders, fId);
+              return {
+                ...prev,
+                folders: prev.folders.filter((f) => !removeIds.has(f.id)),
+                notes: prev.notes.map((n) => (removeIds.has(n.folderId) ? { ...n, folderId: fallbackParent } : n))
+              };
+            });
+            if (folderId === fId) {
+              const target = ws.folders.find((f) => f.id === fId);
+              setFolderId(target?.parentId ?? '');
+            }
+          }}
           onOpenReview={() => setReviewModal({ open: true, scopeNoteId: null })}
           onOpenSettings={() => setSettingsOpen(true)}
         />
@@ -558,7 +590,7 @@ export const App: React.FC = () => {
                     setFolderId('');
                   }}
                 >
-                  <span>全部文集</span>
+                  <span>全部笔记</span>
                 </button>
 
                 {section === 'notebook' && currentNotebook ? (
@@ -679,10 +711,10 @@ export const App: React.FC = () => {
                 >
                   {(
                     [
-                      ['doc', '纸页公式笔记', '公式 · 视频 · 语音 · 图形 · 双栏', <NotebookIcon key="d" size={22} weight="duotone" style={{ color: '#2351C6' }} />],
-                      ['map', '思维导图画布', '空白无字卡 · 同屏手写与组件', <Graph key="m" size={22} weight="duotone" style={{ color: '#1D9A6C' }} />],
-                      ['ink', '压感手写手账', '拟真纸底 · 图形 · 贴纸 · OCR', <PenNib key="i" size={22} weight="duotone" style={{ color: '#D98816' }} />],
-                      ['study', 'PDF 学习集', '文献划词框选 · 协同导图', <BookOpenText key="s" size={22} weight="duotone" style={{ color: '#D63E49' }} />]
+                      ['map', '无限导图画布', '导图 · 自由卡片 · 手写 · 立体几何', <Graph key="m" size={22} weight="duotone" style={{ color: '#2563EB' }} />],
+                      ['doc', '流式图文纸页', '正文排版 · 原地公式 · 嵌入画板', <NotebookIcon key="d" size={22} weight="duotone" style={{ color: '#0F766E' }} />],
+                      ['study', 'PDF 协同学习集', '文献划词框选 · 同屏脑图联动', <BookOpenText key="s" size={22} weight="duotone" style={{ color: '#DC2626' }} />],
+                      ['ink', '全屏手写本', '多页信笺 · 压感手写批注', <PenNib key="i" size={22} weight="duotone" style={{ color: '#D97706' }} />]
                     ] as Array<[NoteKind, string, string, React.ReactNode]>
                   ).map(([kind, title, desc, icon]) => (
                     <button

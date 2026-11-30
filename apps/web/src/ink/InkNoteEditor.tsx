@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
+  Cube,
+  Cursor,
   DownloadSimple,
   Eye,
   EyeSlash,
@@ -11,7 +14,6 @@ import {
   Note as NoteIcon,
   PenNib,
   Plus,
-  Shapes,
   SidebarSimple,
   Trash,
   X
@@ -42,6 +44,7 @@ import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModa
 import { ShapeStudioPanel, ShapeStyleConfig, SelectedShapePayload } from '../components/ShapeStudioPanel';
 import { CanvasWidgetsOverlay } from '../components/CanvasWidgetsOverlay';
 import { FormulaWidgetsLayer } from '../formula/FormulaWidgetsLayer';
+import { InlineFormulaAnchor, InlineMathToolbar } from '../formula/InlineMathToolbar';
 
 interface InkNoteEditorProps {
   note: NoteItem;
@@ -78,7 +81,6 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   onChangeBrush,
   aiVision,
   initialPenPopoverOpen,
-  onOpenFormulaStudio,
   onOpenMediaModal,
   onBack,
   onUpdateNote
@@ -114,6 +116,11 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     | null
   >(null);
   const [selectedFormulaId, setSelectedFormulaId] = useState<string | null>(null);
+  const [inlineMath, setInlineMath] = useState<{
+    widgetId: string;
+    latex: string;
+    anchorRect: InlineFormulaAnchor;
+  } | null>(null);
   const [pageScale, setPageScale] = useState(1);
 
   const [titleDraft, setTitleDraft] = useState(note.title);
@@ -486,12 +493,21 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     setSelectedWidget({ kind: 'sticky', id: st.id });
   };
 
-  const insertFormulaWidgetToPage = (latex: string, x?: number, y?: number) => {
-    if (!latex) return;
+  const getInkWidgetAnchor = (widgetId: string): InlineFormulaAnchor => {
+    const el = document.querySelector(`[data-formula-id="${widgetId}"]`);
+    if (el) {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, width: r.width, height: r.height };
+    }
+    return { left: window.innerWidth / 2 - 120, top: 200, width: 240, height: 48 };
+  };
+
+  const insertFormulaWidgetToPage = (latex: string, x?: number, y?: number): string | null => {
+    const clean = latex.trim() || '\\square';
     const count = curPage.formulas?.length ?? 0;
     const fw: FormulaWidgetItem = {
       id: uid('fwi'),
-      latex,
+      latex: clean,
       x: x ?? 150 + (count % 3) * 32,
       y: y ?? 130 + (count % 6) * 68,
       fontSize: 20,
@@ -501,6 +517,20 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     setBrush({ ...activeBrush, tool: 'hand' });
     setSelectedWidget(null);
     setSelectedFormulaId(fw.id);
+    return fw.id;
+  };
+
+  const openInlineMathOnInkPage = () => {
+    const newId = insertFormulaWidgetToPage('\\square');
+    if (newId) {
+      requestAnimationFrame(() => {
+        setInlineMath({
+          widgetId: newId,
+          latex: '\\square',
+          anchorRect: getInkWidgetAnchor(newId)
+        });
+      });
+    }
   };
 
   const handleRecognizeLasso = async () => {
@@ -535,131 +565,153 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
       className="editor-shell"
       style={{ position: 'relative', height: '100dvh', overflow: 'hidden', background: 'var(--bg-canvas)' }}
     >
-      {/* 顶部双悬浮毛玻璃控制岛 */}
-      <div className="float-island-left">
-        <button type="button" className="icon-round-btn" onClick={onBack} title="返回书案">
-          <ArrowLeft size={17} />
-        </button>
-        <button
-          type="button"
-          className={`icon-round-btn ${railOpen ? 'active' : ''}`}
-          onClick={() => setRailOpen((r) => !r)}
-          title="页面缩略图栏"
-        >
-          <SidebarSimple size={17} />
-        </button>
-        <PenNib size={15} weight="duotone" style={{ color: 'var(--accent)', flexShrink: 0, marginLeft: 2 }} />
-        <input
-          className="editor-title-input"
-          value={titleDraft}
-          placeholder="未命名手写手账"
-          onChange={(e) => setTitleDraft(e.target.value)}
-          onBlur={() => onUpdateNote({ title: titleDraft.trim() || '未命名手写手账' })}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              onUpdateNote({ title: titleDraft.trim() || '未命名手写手账' });
-              e.currentTarget.blur();
-            }
-          }}
-        />
-        <span className="saved-chip" style={{ fontVariantNumeric: 'tabular-nums' }}>
-          第 {pageIdx + 1} / {doc.pages.length} 页
-        </span>
-      </div>
+      {/* 统一三段式顶栏 */}
+      <header className="unified-topbar">
+        <div className="unified-topbar-left">
+          <button type="button" className="icon-round-btn" style={{ width: 30, height: 30 }} onClick={onBack} title="返回书案">
+            <ArrowLeft size={16} />
+          </button>
+          <button
+            type="button"
+            className={`icon-round-btn ${railOpen ? 'active' : ''}`}
+            style={{ width: 30, height: 30 }}
+            onClick={() => setRailOpen((r) => !r)}
+            title="页面缩略图栏"
+          >
+            <SidebarSimple size={15} />
+          </button>
+          <input
+            className="editor-title-input"
+            style={{ maxWidth: 138 }}
+            value={titleDraft}
+            placeholder="未命名手写手账"
+            onChange={(e) => setTitleDraft(e.target.value)}
+            onBlur={() => onUpdateNote({ title: titleDraft.trim() || '未命名手写手账' })}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                onUpdateNote({ title: titleDraft.trim() || '未命名手写手账' });
+                e.currentTarget.blur();
+              }
+            }}
+          />
+          <span className="saved-chip" style={{ fontVariantNumeric: 'tabular-nums' }}>
+            {pageIdx + 1}/{doc.pages.length}
+          </span>
+        </div>
 
-      <div className="float-island-right">
-        {shapesCatalog.length > 0 && (
+        <div className="unified-tool-island">
           <button
             type="button"
-            className={`top-label-btn ${shapesOpen ? 'active' : ''}`}
-            onClick={() => setShapesOpen((s) => !s)}
-            title="插入标准矢量图形"
+            className={`unified-tool-btn ${isHandMode ? 'active' : ''}`}
+            onClick={() => setBrush({ ...activeBrush, tool: 'hand' })}
+            title="选择与拖拽图形 / 公式 / 图片"
           >
-            <Shapes size={15} />
-            <span>图形</span>
+            <Cursor size={14} weight={isHandMode ? 'fill' : 'regular'} />
+            <span>选择</span>
           </button>
-        )}
-        {onOpenMediaModal && (
           <button
             type="button"
-            className="top-label-btn"
+            className={`unified-tool-btn ${!isHandMode ? 'active' : ''}`}
             onClick={() =>
-              onOpenMediaModal({
-                mode: 'any',
-                title: '向手账插入图片或教学视频',
-                onApply: (res) => {
-                  if (res.kind === 'audio') return;
-                  const item: CanvasMediaItem = {
-                    id: uid('imed'),
-                    kind: res.kind,
-                    src: res.src,
-                    caption: res.caption,
-                    x: 180,
-                    y: 220,
-                    w: res.kind === 'video' ? 320 : 280,
-                    h: res.kind === 'video' ? 210 : 190
-                  };
-                  patchCurPage((p) => ({ ...p, media: [...(p.media ?? []), item] }));
-                  setBrush({ ...activeBrush, tool: 'hand' });
-                  setSelectedWidget({ kind: 'media', id: item.id });
-                }
+              setBrush({
+                ...activeBrush,
+                tool: isHandMode ? activeBrush.lastPen : 'hand'
               })
             }
-            title="插入图片或视频贴纸"
+            title={isHandMode ? '切换画笔并在底部展开笔盒' : '完成书写并收起笔盒'}
           >
-            <ImageIcon size={15} />
-            <span>图文/视频</span>
+            <PenNib size={14} weight={!isHandMode ? 'duotone' : 'regular'} />
+            <span>画笔</span>
           </button>
-        )}
-        <button type="button" className="top-label-btn" onClick={insertStickyToPage} title="贴入纸质便签">
-          <NoteIcon size={15} />
-          <span>便签</span>
-        </button>
-        {onOpenFormulaStudio && (
+          <span className="unified-tool-sep" />
           <button
             type="button"
-            className="top-label-btn"
-            onClick={() =>
-              onOpenFormulaStudio({
-                initialLatex: '',
-                initialTab: 'handwrite',
-                onApply: (latex) => insertFormulaWidgetToPage(latex)
-              })
-            }
-            title="插入可移动且可修改数字的公式组件"
+            className="unified-tool-btn"
+            onClick={openInlineMathOnInkPage}
+            title="原地插入可编辑公式组件"
           >
-            <FunctionIcon size={15} />
-            <span>插入公式</span>
+            <FunctionIcon size={14} />
+            <span>公式</span>
           </button>
-        )}
-        <button type="button" className="top-label-btn" onClick={() => setPaperModal(true)} title="切换手写底纸">
-          <FileText size={15} />
-          <span>{activePaper?.name ?? '纸张'}</span>
-        </button>
-        <button type="button" className="top-label-btn" onClick={addPage} title="新增一页">
-          <Plus size={15} />
-          <span>加页</span>
-        </button>
-        <button
-          type="button"
-          className="icon-round-btn"
-          onClick={() => exportInkPagePng(titleDraft || note.title, curPage, dark)}
-          title="导出本页 PNG"
-        >
-          <DownloadSimple size={17} />
-        </button>
-        {curPage.strokes.length > 0 && (
+          {shapesCatalog.length > 0 && (
+            <button
+              type="button"
+              className={`unified-tool-btn ${shapesOpen ? 'active' : ''}`}
+              onClick={() => setShapesOpen((s) => !s)}
+              title="插入立体几何与标准图形"
+            >
+              <Cube size={14} weight={shapesOpen ? 'duotone' : 'regular'} />
+              <span>图形</span>
+            </button>
+          )}
+          {onOpenMediaModal && (
+            <button
+              type="button"
+              className="unified-tool-btn"
+              onClick={() =>
+                onOpenMediaModal({
+                  mode: 'any',
+                  title: '向手账插入图片或教学视频',
+                  onApply: (res) => {
+                    if (res.kind === 'audio') return;
+                    const item: CanvasMediaItem = {
+                      id: uid('imed'),
+                      kind: res.kind,
+                      src: res.src,
+                      caption: res.caption,
+                      x: 180,
+                      y: 220,
+                      w: res.kind === 'video' ? 320 : 280,
+                      h: res.kind === 'video' ? 210 : 190
+                    };
+                    patchCurPage((p) => ({ ...p, media: [...(p.media ?? []), item] }));
+                    setBrush({ ...activeBrush, tool: 'hand' });
+                    setSelectedWidget({ kind: 'media', id: item.id });
+                  }
+                })
+              }
+              title="插入图片或视频贴纸"
+            >
+              <ImageIcon size={14} />
+              <span>图文</span>
+            </button>
+          )}
+          <button type="button" className="unified-tool-btn" onClick={insertStickyToPage} title="贴入纸质便签">
+            <NoteIcon size={14} />
+            <span>便签</span>
+          </button>
+        </div>
+
+        <div className="unified-topbar-right">
+          <button type="button" className="unified-tool-btn" onClick={() => setPaperModal(true)} title="切换手写底纸">
+            <FileText size={14} />
+            <span>{activePaper?.name ?? '纸张'}</span>
+          </button>
+          <button type="button" className="icon-round-btn" style={{ width: 30, height: 30 }} onClick={addPage} title="新增一页">
+            <Plus size={15} />
+          </button>
           <button
             type="button"
             className="icon-round-btn"
-            style={{ color: 'var(--danger)' }}
-            title="清空本页笔迹"
-            onClick={() => patchCurPage((p) => ({ ...p, strokes: [] }))}
+            style={{ width: 30, height: 30 }}
+            onClick={() => exportInkPagePng(titleDraft || note.title, curPage, dark)}
+            title="导出本页 PNG"
           >
-            <Trash size={17} />
+            <DownloadSimple size={15} />
           </button>
-        )}
-      </div>
+          {curPage.strokes.length > 0 && (
+            <button
+              type="button"
+              className="icon-round-btn"
+              style={{ width: 30, height: 30, color: 'var(--danger)' }}
+              title="清空本页笔迹"
+              onClick={() => patchCurPage((p) => ({ ...p, strokes: [] }))}
+            >
+              <Trash size={15} />
+            </button>
+          )}
+        </div>
+      </header>
 
       <div style={{ flex: 1, minHeight: 0, display: 'flex', position: 'relative' }}>
         {/* 左侧可折叠页面缩略图导航 */}
@@ -831,20 +883,12 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                   if (fid) setSelectedWidget(null);
                 }}
                 onChange={(formulas) => patchCurPage((p) => ({ ...p, formulas }), false)}
-                onEditWithModal={
-                  onOpenFormulaStudio
-                    ? (fw) =>
-                        onOpenFormulaStudio({
-                          initialLatex: fw.latex,
-                          onApply: (lx) => {
-                            if (!lx) return;
-                            patchCurPage((p) => ({
-                              ...p,
-                              formulas: (p.formulas ?? []).map((x) => (x.id === fw.id ? { ...x, latex: lx } : x))
-                            }));
-                          }
-                        })
-                    : undefined
+                onEditWithModal={(fw) =>
+                  setInlineMath({
+                    widgetId: fw.id,
+                    latex: fw.latex,
+                    anchorRect: getInkWidgetAnchor(fw.id)
+                  })
                 }
               />
             </div>
@@ -1017,18 +1061,60 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
         </div>
       )}
 
-      {/* 底部常驻 Apple PencilKit 立体笔盒 */}
-      <PenCaseDock
-        settings={activeBrush}
-        onChange={(next) => setBrush(next)}
-        canUndo={undoStack.length > 0}
-        canRedo={redoStack.length > 0}
-        onUndo={handleUndo}
-        onRedo={handleRedo}
-        dark={dark}
-        allowMask
-        initialPopoverOpen={initialPenPopoverOpen}
+      <InlineMathToolbar
+        open={Boolean(inlineMath)}
+        anchorRect={inlineMath?.anchorRect ?? null}
+        latex={inlineMath?.latex ?? ''}
+        targetLabel="手账公式"
+        aiVision={aiVision}
+        onChangeLatex={(nextLx) => {
+          const cleanNext = nextLx || '\\square';
+          setInlineMath((cur) => {
+            if (!cur) return null;
+            patchCurPage(
+              (p) => ({
+                ...p,
+                formulas: (p.formulas ?? []).map((x) =>
+                  x.id === cur.widgetId ? { ...x, latex: cleanNext } : x
+                )
+              }),
+              false
+            );
+            return {
+              ...cur,
+              latex: cleanNext,
+              anchorRect: getInkWidgetAnchor(cur.widgetId)
+            };
+          });
+        }}
+        onClose={() => setInlineMath(null)}
       />
+
+      {/* 按需浮出的 Apple PencilKit 立体笔盒 */}
+      <AnimatePresence>
+        {!isHandMode && (
+          <motion.div
+            initial={{ opacity: 0, y: 24 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 24 }}
+            transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+            style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 36 }}
+          >
+            <PenCaseDock
+              settings={activeBrush}
+              onChange={(next) => setBrush(next)}
+              canUndo={undoStack.length > 0}
+              canRedo={redoStack.length > 0}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+              onDone={() => setBrush({ ...activeBrush, tool: 'hand' })}
+              dark={dark}
+              allowMask
+              initialPopoverOpen={initialPenPopoverOpen}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* 手写纸张切换弹窗 */}
       {paperModal && (

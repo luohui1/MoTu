@@ -164,6 +164,8 @@ export interface ParametricFaceColors {
   front?: string;
   side?: string;
   base?: string;
+  back?: string;
+  left?: string;
 }
 
 export interface ParametricShapeSpec {
@@ -174,6 +176,9 @@ export interface ParametricShapeSpec {
   height: number;
   angleDeg?: number;
   apexRatio?: number;
+  rotX?: number;
+  rotY?: number;
+  unfold?: number;
   showHiddenEdges: boolean;
   showDimensions: boolean;
   faceColors: ParametricFaceColors;

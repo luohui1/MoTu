@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowBendUpRight,
   ArrowLeft,
@@ -6,13 +7,14 @@ import {
   CheckSquare,
   Copy,
   CornersOut,
+  Cube,
+  Cursor,
   DotsSixVertical,
   DotsThree,
   DownloadSimple,
   Eye,
   Function as FunctionIcon,
   GraduationCap,
-  Graph,
   GridFour,
   Image as ImageIcon,
   MagicWand,
@@ -20,6 +22,7 @@ import {
   Note as NoteIcon,
   Palette,
   PencilSimple,
+  PenNib,
   Plus,
   Shapes,
   SlidersHorizontal,
@@ -76,6 +79,7 @@ import { ShapeStudioPanel, ShapeStyleConfig, SelectedShapePayload } from '../com
 import { CanvasWidgetsOverlay } from '../components/CanvasWidgetsOverlay';
 import { EditableMathBox } from '../formula/EditableMathBox';
 import { FormulaWidgetsLayer } from '../formula/FormulaWidgetsLayer';
+import { InlineFormulaAnchor, InlineMathToolbar } from '../formula/InlineMathToolbar';
 
 interface MindMapEditorProps {
   note: NoteItem;
@@ -122,7 +126,6 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   selectedIdOverride,
   onSelectNodeId,
   onJumpToPdfPage,
-  onOpenFormulaStudio,
   onOpenMediaModal,
   onStartReview,
   onBack,
@@ -179,6 +182,15 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const [compMenuOpen, setCompMenuOpen] = useState(false);
   const [selectedWidget, setSelectedWidget] = useState<{ kind: 'shape' | 'media' | 'sticky'; id: string } | null>(null);
   const [selectedFormulaId, setSelectedFormulaId] = useState<string | null>(null);
+  const [inlineMath, setInlineMath] = useState<{
+    mode: 'node-inline' | 'widget';
+    nodeId?: string;
+    spanStart?: number;
+    spanEnd?: number;
+    widgetId?: string;
+    latex: string;
+    anchorRect: InlineFormulaAnchor;
+  } | null>(null);
   const [editingEdge, setEditingEdgeState] = useState<{
     kind: 'tree' | 'rel' | 'sum';
     id: string;
@@ -197,7 +209,6 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [layoutOpen, setLayoutOpen] = useState(false);
-  const [exportOpen, setExportOpen] = useState(false);
   const [titleDraft, setTitleDraft] = useState(note.title);
 
   // 同画布套索圈选 & 识别公式转导图卡
@@ -298,6 +309,25 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     visibleNodes.forEach((n) => m.set(n.id, measureNodeBox(n)));
     return m;
   }, [visibleNodes]);
+
+  const nodeDepthMap = useMemo(() => {
+    const depth = new Map<string, number>();
+    const byId = new Map(doc.nodes.map((n) => [n.id, n]));
+    const calc = (id: string, guard = 0): number => {
+      if (depth.has(id)) return depth.get(id)!;
+      if (guard > 12) return 2;
+      const cur = byId.get(id);
+      if (!cur || cur.parentId === null) {
+        depth.set(id, 0);
+        return 0;
+      }
+      const d = calc(cur.parentId, guard + 1) + 1;
+      depth.set(id, d);
+      return d;
+    };
+    doc.nodes.forEach((n) => calc(n.id));
+    return depth;
+  }, [doc.nodes]);
 
   const selectedNode = doc.nodes.find((n) => n.id === selectedId) ?? null;
 
@@ -426,26 +456,160 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     commitDoc({ ...docRef.current, nodes: nextNodes });
   };
 
-  const insertFormulaIntoNodeText = (targetId: string, latex: string) => {
-    const clean = latex.trim();
-    if (!clean) return;
-    const token = `$${clean}$`;
-    if (editingId === targetId) {
-      const curText = editingText;
-      const curPos = editingCursorRef.current?.nodeId === targetId ? editingCursorRef.current : null;
-      const s = curPos ? Math.max(0, Math.min(curText.length, curPos.start)) : curText.length;
-      const e = curPos ? Math.max(s, Math.min(curText.length, curPos.end)) : curText.length;
-      const nextTitle = `${curText.slice(0, s)}${token}${curText.slice(e)}`;
-      setEditingText(nextTitle);
-      editingCursorRef.current = { nodeId: targetId, start: s + token.length, end: s + token.length };
-      patchNode(targetId, { title: nextTitle });
-      requestAnimationFrame(() => editingInputRef.current?.focus());
+  const getNodeAnchorRect = (nodeId: string): InlineFormulaAnchor => {
+    const el = document.querySelector(`.map-node[data-node-id="${nodeId}"]`);
+    if (el) {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, width: r.width, height: r.height };
+    }
+    const b = boxMap.get(nodeId);
+    if (b) {
+      return {
+        left: b.x * zoom + pan.x,
+        top: b.y * zoom + pan.y,
+        width: b.w * zoom,
+        height: b.h * zoom
+      };
+    }
+    return { left: window.innerWidth / 2 - 120, top: window.innerHeight / 2 - 40, width: 240, height: 48 };
+  };
+
+  const getFormulaWidgetAnchorRect = (widgetId: string): InlineFormulaAnchor => {
+    const el = document.querySelector(`[data-formula-id="${widgetId}"]`);
+    if (el) {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, width: r.width, height: r.height };
+    }
+    return { left: window.innerWidth / 2 - 120, top: window.innerHeight / 2 - 40, width: 240, height: 48 };
+  };
+
+  const openInlineMathForNode = (targetId: string) => {
+    const target = docRef.current.nodes.find((n) => n.id === targetId);
+    if (!target) return;
+    const initialLx = '\\square';
+    const token = `$${initialLx}$`;
+    const isCurrentlyEditing = editingId === targetId;
+    const baseText = isCurrentlyEditing ? editingText : target.title;
+    const curPos = isCurrentlyEditing && editingCursorRef.current?.nodeId === targetId ? editingCursorRef.current : null;
+    let s = curPos ? Math.max(0, Math.min(baseText.length, curPos.start)) : baseText.length;
+    let e = curPos ? Math.max(s, Math.min(baseText.length, curPos.end)) : baseText.length;
+    const needsLeadingSpace = !isCurrentlyEditing && baseText.length > 0 && !/\s$/.test(baseText);
+    const prefix = baseText.slice(0, s) + (needsLeadingSpace ? ' ' : '');
+    const suffix = baseText.slice(e);
+    if (needsLeadingSpace) {
+      s += 1;
+    }
+    e = s + token.length;
+    const nextTitle = `${prefix}${token}${suffix}`;
+    setEditingId(null);
+    patchNode(targetId, { title: nextTitle });
+    requestAnimationFrame(() => {
+      setInlineMath({
+        mode: 'node-inline',
+        nodeId: targetId,
+        spanStart: s,
+        spanEnd: e,
+        latex: initialLx,
+        anchorRect: getNodeAnchorRect(targetId)
+      });
+    });
+  };
+
+  const openInlineMathForWidget = (widgetId: string, latex: string) => {
+    setSelectedFormulaId(widgetId);
+    selectNode(null);
+    setSelectedWidget(null);
+    setInlineMath({
+      mode: 'widget',
+      widgetId,
+      latex,
+      anchorRect: getFormulaWidgetAnchorRect(widgetId)
+    });
+  };
+
+  const openInlineMathForCanvas = () => {
+    const count = docRef.current.formulas?.length ?? 0;
+    const fw: FormulaWidgetItem = {
+      id: uid('fwi'),
+      latex: '\\square',
+      x: Math.round((vpSize.w / 2 - pan.x) / zoom - 80 + (count % 3) * 20),
+      y: Math.round((vpSize.h / 2 - pan.y) / zoom - 28 + (count % 3) * 32),
+      fontSize: 20
+    };
+    commitDoc({ ...docRef.current, formulas: [...(docRef.current.formulas ?? []), fw] });
+    setBrush({ ...activeBrush, tool: 'hand' });
+    selectNode(null);
+    setSelectedWidget(null);
+    setSelectedFormulaId(fw.id);
+    requestAnimationFrame(() => {
+      setInlineMath({
+        mode: 'widget',
+        widgetId: fw.id,
+        latex: fw.latex,
+        anchorRect: getFormulaWidgetAnchorRect(fw.id)
+      });
+    });
+  };
+
+  const updateInlineMathLatex = (nextLx: string) => {
+    const cleanNext = nextLx || '\\square';
+    setInlineMath((cur) => {
+      if (!cur) return null;
+      if (cur.mode === 'node-inline' && cur.nodeId && cur.spanStart !== undefined && cur.spanEnd !== undefined) {
+        const target = docRef.current.nodes.find((n) => n.id === cur.nodeId);
+        if (target) {
+          const replacement = `$${cleanNext}$`;
+          const s = Math.max(0, Math.min(target.title.length, cur.spanStart));
+          const e = Math.max(s, Math.min(target.title.length, cur.spanEnd));
+          const nextTitle = `${target.title.slice(0, s)}${replacement}${target.title.slice(e)}`;
+          patchNode(cur.nodeId, { title: nextTitle });
+          return {
+            ...cur,
+            latex: cleanNext,
+            spanEnd: s + replacement.length,
+            anchorRect: getNodeAnchorRect(cur.nodeId)
+          };
+        }
+      } else if (cur.mode === 'widget' && cur.widgetId) {
+        commitDoc({
+          ...docRef.current,
+          formulas: (docRef.current.formulas ?? []).map((x) =>
+            x.id === cur.widgetId ? { ...x, latex: cleanNext } : x
+          )
+        });
+        return {
+          ...cur,
+          latex: cleanNext,
+          anchorRect: getFormulaWidgetAnchorRect(cur.widgetId)
+        };
+      }
+      return cur;
+    });
+  };
+
+  const detachInlineMathFloating = (lx: string) => {
+    if (inlineMath?.mode === 'node-inline' && inlineMath.nodeId && inlineMath.spanStart !== undefined && inlineMath.spanEnd !== undefined) {
+      const target = docRef.current.nodes.find((n) => n.id === inlineMath.nodeId);
+      if (target) {
+        const s = Math.max(0, Math.min(target.title.length, inlineMath.spanStart));
+        const e = Math.max(s, Math.min(target.title.length, inlineMath.spanEnd));
+        const cleaned = `${target.title.slice(0, s)}${target.title.slice(e)}`.replace(/\s{2,}/g, ' ').trim();
+        patchNode(inlineMath.nodeId, { title: cleaned });
+      }
+    }
+    const cleanLx = lx === '\\square' ? '\\frac{a}{b}' : lx;
+    const newId = insertMapFormulaWidget(cleanLx);
+    if (newId) {
+      requestAnimationFrame(() => {
+        setInlineMath({
+          mode: 'widget',
+          widgetId: newId,
+          latex: cleanLx,
+          anchorRect: getFormulaWidgetAnchorRect(newId)
+        });
+      });
     } else {
-      const target = docRef.current.nodes.find((n) => n.id === targetId);
-      if (!target) return;
-      const curTitle = target.title.trim();
-      const nextTitle = curTitle ? `${curTitle} ${token}` : token;
-      patchNode(targetId, { title: nextTitle });
+      setInlineMath(null);
     }
   };
 
@@ -695,7 +859,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     setCtxMoreOpen(false);
     setTopMoreOpen(false);
     setLayoutOpen(false);
-    setExportOpen(false);
+    setInlineMath(null);
 
     // 中键或 Alt 永远支持拖动画布视野
     if (e.button === 1 || e.altKey) {
@@ -955,9 +1119,10 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     setSelectedFormulaId(null);
   };
 
-  const insertMapFormulaWidget = (latex: string) => {
-    if (!latex.trim()) return;
-    const count = doc.formulas?.length ?? 0;
+  const insertMapFormulaWidget = (latex: string): string | null => {
+    const clean = latex.trim();
+    if (!clean) return null;
+    const count = docRef.current.formulas?.length ?? 0;
     const selBox = selectedNode ? boxMap.get(selectedNode.id) : undefined;
     const cx = selBox
       ? Math.round(selBox.x + 14 + (count % 3) * 16)
@@ -967,17 +1132,18 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       : Math.round((vpSize.h / 2 - pan.y) / zoom - 32 + (count % 4) * 44);
     const fw: FormulaWidgetItem = {
       id: uid('fwi'),
-      latex,
+      latex: clean,
       x: cx,
       y: cy,
       fontSize: 19
     };
-    commitDoc({ ...doc, formulas: [...(doc.formulas ?? []), fw] });
+    commitDoc({ ...docRef.current, formulas: [...(docRef.current.formulas ?? []), fw] });
     setBrush({ ...activeBrush, tool: 'hand' });
     selectNode(null);
     setSelectedWidget(null);
     setSelectedFormulaId(fw.id);
     setCompMenuOpen(false);
+    return fw.id;
   };
 
   const detachMapNodeFormulaAndDrag = (e: React.PointerEvent, node: MindNode) => {
@@ -1438,31 +1604,38 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           {visibleNodes.map((n) => {
             const box = boxMap.get(n.id)!;
             const isRoot = n.parentId === null;
+            const depth = nodeDepthMap.get(n.id) ?? (isRoot ? 0 : 1);
+            const isDeepBranch = depth >= 2 && !n.shape && !n.fill && !n.borderW;
             const isSel = selectedId === n.id && isHand;
             const isEdit = editingId === n.id;
             const foldCount = hiddenCounts.get(n.id) ?? 0;
             const accent = nodeAccentHex(n, themeVariant, dark);
             const soft = nodeSoftHex(n, themeVariant, dark);
             const shape = n.shape ?? 'rounded';
-            const fill = n.fill ?? (isRoot ? 'solid' : 'soft');
+            const fill = n.fill ?? (isRoot ? 'solid' : isDeepBranch ? 'none' : 'soft');
             const solid = fill === 'solid';
             const bg =
-              shape === 'underline' || shape === 'none' || fill === 'none'
-                ? 'transparent'
-                : solid
-                  ? accent
-                  : n.fill === 'soft'
-                    ? soft
-                    : dark
-                      ? '#1E2128'
-                      : '#FFFFFF';
+              isDeepBranch
+                ? dark
+                  ? 'rgba(30, 33, 40, 0.92)'
+                  : 'rgba(255, 255, 255, 0.92)'
+                : shape === 'underline' || shape === 'none' || fill === 'none'
+                  ? 'transparent'
+                  : solid
+                    ? accent
+                    : n.fill === 'soft'
+                      ? soft
+                      : dark
+                        ? '#1E2128'
+                        : '#FFFFFF';
 
-            const borderColor = isSel ? 'var(--accent)' : accent;
-            const bw = n.borderW ?? (isRoot ? 0 : 1.25);
+            const borderColor = isSel ? 'var(--accent)' : isDeepBranch ? 'rgba(148, 163, 184, 0.28)' : accent;
+            const bw = n.borderW ?? (isRoot ? 0 : isDeepBranch ? 1 : 1.15);
 
             return (
               <div
                 key={n.id}
+                data-node-id={n.id}
                 className="map-node"
                 onPointerDown={(e) => {
                   // 当选中画笔/套索/橡皮或手写笔直书时，事件透传给画布，直接在卡片上方或周围涂鸦！
@@ -1512,12 +1685,14 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                         : 'none'
                       : `${isSel ? 2 : bw}px solid ${borderColor}`,
                   borderBottom: shape === 'underline' && !isSel ? `2px solid ${accent}` : undefined,
-                  padding: isRoot ? '11px 18px' : '9px 15px',
+                  padding: isRoot ? '11px 18px' : isDeepBranch ? '7px 12px' : '9px 15px',
                   boxShadow: isSel
-                    ? '0 0 0 4px rgba(35,81,198,0.16), var(--shadow-card)'
+                    ? '0 0 0 3px rgba(37, 99, 235, 0.16), var(--shadow-card)'
                     : isRoot
-                      ? '0 10px 24px rgba(35,81,198,0.22)'
-                      : 'var(--shadow-card)',
+                      ? '0 10px 24px rgba(37, 99, 235, 0.18)'
+                      : isDeepBranch
+                        ? '0 1px 3px rgba(15, 23, 42, 0.04)'
+                        : 'var(--shadow-card)',
                   color: n.textColor ?? (solid ? '#FFFFFF' : 'var(--text-primary)'),
                   pointerEvents: isHand || isPenToolActive ? 'auto' : 'none'
                 }}
@@ -1838,22 +2013,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 return next;
               });
             }}
-            onEditWithModal={
-              onOpenFormulaStudio
-                ? (fw) =>
-                    onOpenFormulaStudio({
-                      initialLatex: fw.latex,
-                      initialTab: 'handwrite',
-                      onApply: (lx) => {
-                        if (!lx) return;
-                        commitDoc({
-                          ...doc,
-                          formulas: (doc.formulas ?? []).map((x) => (x.id === fw.id ? { ...x, latex: lx } : x))
-                        });
-                      }
-                    })
-                : undefined
-            }
+            onEditWithModal={(fw) => openInlineMathForWidget(fw.id, fw.latex)}
           />
         </div>
 
@@ -1869,94 +2029,161 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           }}
         />
 
-        {/* 顶部双悬浮玻璃岛（替代 AI 后台式双层长条顶栏） */}
-        <div className="float-island-left" onPointerDown={(e) => e.stopPropagation()}>
-          {!embedded && (
-            <button className="icon-round-btn" style={{ width: 32, height: 32 }} onClick={onBack} title="返回书案">
-              <ArrowLeft size={17} />
-            </button>
+        {/* 全局统一三段式顶栏：左标题 · 居中核心创作岛 · 右视图与更多 */}
+        <header className="unified-topbar">
+          {!embedded ? (
+            <div className="unified-topbar-left" onPointerDown={(e) => e.stopPropagation()}>
+              <button type="button" className="icon-round-btn" style={{ width: 30, height: 30 }} onClick={onBack} title="返回书案">
+                <ArrowLeft size={16} />
+              </button>
+              <input
+                className="editor-title-input"
+                style={{ maxWidth: 168 }}
+                value={titleDraft}
+                placeholder="未命名导图"
+                onChange={(e) => setTitleDraft(e.target.value)}
+                onBlur={() => onUpdateNote({ title: titleDraft.trim() })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    onUpdateNote({ title: titleDraft.trim() });
+                    e.currentTarget.blur();
+                  }
+                }}
+              />
+            </div>
+          ) : (
+            <div style={{ width: 8 }} />
           )}
-          {!embedded && (
-            <input
-              className="editor-title-input"
-              style={{ maxWidth: 168 }}
-              value={titleDraft}
-              placeholder="未命名导图"
-              onChange={(e) => setTitleDraft(e.target.value)}
-              onBlur={() => onUpdateNote({ title: titleDraft.trim() })}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  onUpdateNote({ title: titleDraft.trim() });
-                  e.currentTarget.blur();
-                }
-              }}
-            />
-          )}
-          <button
-            className="pencase-action-btn"
-            style={{ color: 'var(--accent)', fontWeight: 700 }}
-            onClick={() => addFreeCard()}
-            title="新增独立空白卡片"
-          >
-            <Plus size={15} weight="bold" />
-            <span>空白卡</span>
-          </button>
-          {onOpenFormulaStudio && (
+
+          <div className="unified-tool-island" onPointerDown={(e) => e.stopPropagation()}>
             <button
-              className="pencase-action-btn"
+              type="button"
+              className={`unified-tool-btn ${isHand ? 'active' : ''}`}
+              onClick={() => setBrush({ ...activeBrush, tool: 'hand' })}
+              title="选择与拖拽卡片 / 图形"
+            >
+              <Cursor size={14} weight={isHand ? 'fill' : 'regular'} />
+              <span>选择</span>
+            </button>
+            <button
+              type="button"
+              className={`unified-tool-btn ${!isHand ? 'active' : ''}`}
+              onClick={() =>
+                setBrush({
+                  ...activeBrush,
+                  tool: isHand ? activeBrush.lastPen : 'hand'
+                })
+              }
+              title={isHand ? '切换画笔并在底部展开笔盒' : '退出书写并收起笔盒'}
+            >
+              <PenNib size={14} weight={!isHand ? 'duotone' : 'regular'} />
+              <span>画笔</span>
+            </button>
+            <span className="unified-tool-sep" />
+            <button
+              type="button"
+              className="unified-tool-btn"
+              onClick={() => addFreeCard()}
+              title="新增导图卡片"
+            >
+              <Plus size={14} weight="bold" />
+              <span>卡片</span>
+            </button>
+            <button
+              type="button"
+              className="unified-tool-btn"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 const targetId = editingId ?? selectedNode?.id ?? null;
                 if (targetId) {
-                  onOpenFormulaStudio({
-                    initialLatex: '',
-                    initialTab: 'handwrite',
-                    inlineTargetLabel: '当前文字框',
-                    onApply: (lx) => insertFormulaIntoNodeText(targetId, lx),
-                    onConfirmFloating: (lx) => insertMapFormulaWidget(lx)
-                  });
+                  openInlineMathForNode(targetId);
                 } else {
-                  onOpenFormulaStudio({
-                    initialLatex: '',
-                    initialTab: 'handwrite',
-                    onApply: (lx) => insertMapFormulaWidget(lx)
-                  });
+                  openInlineMathForCanvas();
                 }
               }}
-              title="将公式直接插入当前文字卡片，或放为画布自由浮动公式"
+              title="原地插入内联或画布公式（无需弹窗）"
             >
-              <FunctionIcon size={15} />
-              <span>插入公式</span>
+              <FunctionIcon size={14} />
+              <span>公式</span>
             </button>
-          )}
-          <button
-            className={`pencase-action-btn ${compMenuOpen ? 'active' : ''}`}
-            style={{ fontWeight: 600 }}
-            onClick={() => setCompMenuOpen((v) => !v)}
-            title="向导图插入图片、视频、96款图形、便利贴或括弧总结"
-          >
-            <Shapes size={15} />
-            <span>组件</span>
-          </button>
-          <button
-            className="pencase-action-btn"
-            onClick={() => commitDoc({ ...doc, nodes: autoLayoutNodes(doc.nodes, doc.layout ?? 'logic-right') })}
-            title="按当前结构重新排版"
-          >
-            <MagicWand size={15} />
-            <span>整理</span>
-          </button>
-        </div>
+            {shapesCatalog.length > 0 && (
+              <button
+                type="button"
+                className={`unified-tool-btn ${shapesOpen ? 'active' : ''}`}
+                onClick={() => {
+                  setShapesOpen((s) => !s);
+                  setDetailOpen(false);
+                  setCompMenuOpen(false);
+                }}
+                title="插入立体几何与矢量图形"
+              >
+                <Cube size={14} weight={shapesOpen ? 'duotone' : 'regular'} />
+                <span>图形</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className={`unified-tool-btn ${compMenuOpen ? 'active' : ''}`}
+              onClick={() => {
+                setCompMenuOpen((v) => !v);
+                setLayoutOpen(false);
+                setTopMoreOpen(false);
+              }}
+              title="插入图片、视频、便签或总结框"
+            >
+              <ImageIcon size={14} />
+              <span>插入</span>
+            </button>
+          </div>
 
-        {/* 左上 "+ 组件" 多模态画布插件面板 */}
+          <div className="unified-topbar-right" onPointerDown={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className={`icon-round-btn ${searchOpen ? 'active' : ''}`}
+              style={{ width: 30, height: 30 }}
+              onClick={() => setSearchOpen((v) => !v)}
+              title="节点搜索"
+            >
+              <MagnifyingGlass size={15} />
+            </button>
+            <button
+              type="button"
+              className={`icon-round-btn ${layoutOpen ? 'active' : ''}`}
+              style={{ width: 30, height: 30 }}
+              onClick={() => {
+                setLayoutOpen((o) => !o);
+                setTopMoreOpen(false);
+                setCompMenuOpen(false);
+              }}
+              title="视图与自动排版"
+            >
+              <TreeStructure size={15} />
+            </button>
+            <button
+              type="button"
+              className={`icon-round-btn ${topMoreOpen ? 'active' : ''}`}
+              style={{ width: 30, height: 30 }}
+              onClick={() => {
+                setTopMoreOpen((o) => !o);
+                setLayoutOpen(false);
+                setCompMenuOpen(false);
+              }}
+              title="更多功能与导出"
+            >
+              <DotsThree size={17} weight="bold" />
+            </button>
+          </div>
+        </header>
+
+        {/* "+ 插入" 轻量素材与标注面板 */}
         {compMenuOpen && (
           <div
             className="popover-menu"
-            style={{ top: 62, left: 16, position: 'fixed', width: 226, padding: 8 }}
+            style={{ top: 62, left: '50%', transform: 'translateX(-10%)', position: 'fixed', width: 214, padding: 8 }}
             onPointerDown={(e) => e.stopPropagation()}
           >
             <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-tertiary)', padding: '2px 8px 6px' }}>
-              插入画布组件
+              插入画布素材
             </div>
             <button
               onClick={() => {
@@ -1964,7 +2191,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 if (onOpenMediaModal) {
                   onOpenMediaModal({
                     mode: 'image',
-                    title: '向导图插入图片卡片',
+                    title: '向导图画布插入图片或动图',
                     onApply: insertMediaWidget
                   });
                 } else {
@@ -1973,7 +2200,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
               }}
             >
               <ImageIcon size={14} />
-              <span>插入图片卡片</span>
+              <span>插入图片 / 动图</span>
             </button>
             {onOpenMediaModal && (
               <button
@@ -1981,25 +2208,27 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   setCompMenuOpen(false);
                   onOpenMediaModal({
                     mode: 'video',
-                    title: '向导图插入视频视窗（本地/B站/演示动画）',
+                    title: '向导图画布插入教学视频窗',
                     onApply: insertMediaWidget
                   });
                 }}
               >
                 <VideoCamera size={14} />
-                <span>插入视频播放器窗</span>
+                <span>插入视频播放器</span>
               </button>
             )}
-            <button
-              onClick={() => {
-                setCompMenuOpen(false);
-                setShapesOpen(true);
-                setDetailOpen(false);
-              }}
-            >
-              <Shapes size={14} />
-              <span>标准图形库 ({shapesCatalog.length} 款)</span>
-            </button>
+            {shapesCatalog.length > 0 && (
+              <button
+                onClick={() => {
+                  setCompMenuOpen(false);
+                  setShapesOpen(true);
+                  setDetailOpen(false);
+                }}
+              >
+                <Shapes size={14} />
+                <span>图形与立体几何工作台</span>
+              </button>
+            )}
             <button onClick={insertCanvasSticky}>
               <NoteIcon size={14} />
               <span>贴入彩色便利贴</span>
@@ -2020,84 +2249,31 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           </div>
         )}
 
-        <div className="float-island-right" onPointerDown={(e) => e.stopPropagation()}>
-          <button
-            className={`icon-round-btn ${searchOpen ? 'active' : ''}`}
-            style={{ width: 32, height: 32 }}
-            onClick={() => setSearchOpen((v) => !v)}
-            title="节点搜索"
-          >
-            <MagnifyingGlass size={16} />
-          </button>
-          <button
-            className={`icon-round-btn ${layoutOpen ? 'active' : ''}`}
-            style={{ width: 32, height: 32 }}
-            onClick={() => setLayoutOpen((o) => !o)}
-            title="切换导图布局（含时间轴 / 鱼骨图）"
-          >
-            <Graph size={16} />
-          </button>
-          <button
-            className={`icon-round-btn ${outlineOpen ? 'active' : ''}`}
-            style={{ width: 32, height: 32 }}
-            onClick={() => setOutlineOpen((o) => !o)}
-            title="目录大纲"
-          >
-            <TreeStructure size={16} />
-          </button>
-          {shapesCatalog.length > 0 && (
-            <button
-              className={`icon-round-btn ${shapesOpen ? 'active' : ''}`}
-              style={{ width: 32, height: 32 }}
-              onClick={() => {
-                setShapesOpen((s) => !s);
-                setDetailOpen(false);
-              }}
-              title="矢量图形库工作台"
-            >
-              <Shapes size={16} />
-            </button>
-          )}
-          <button
-            className={`icon-round-btn ${detailOpen ? 'active' : ''}`}
-            style={{ width: 32, height: 32 }}
-            onClick={() => {
-              setDetailOpen((d) => !d);
-              setShapesOpen(false);
-            }}
-            title="卡片详情、待办、标签与多媒体"
-          >
-            <SlidersHorizontal size={16} />
-          </button>
-          <button className="icon-round-btn" style={{ width: 32, height: 32 }} onClick={() => setThemeOpen(true)} title="纸纹配色主题">
-            <Palette size={16} />
-          </button>
-          {onStartReview && (
-            <button className="icon-round-btn" style={{ width: 32, height: 32 }} onClick={onStartReview} title="FSRS 闪卡复习">
-              <GraduationCap size={16} />
-            </button>
-          )}
-          <button
-            className={`icon-round-btn ${exportOpen ? 'active' : ''}`}
-            style={{ width: 32, height: 32 }}
-            onClick={() => setExportOpen((o) => !o)}
-            title="导出 PNG / SVG / OPML / Markdown"
-          >
-            <DownloadSimple size={16} />
-          </button>
-          <button
-            className="icon-round-btn"
-            style={{ width: 32, height: 32 }}
-            onClick={() => setTopMoreOpen((o) => !o)}
-            title="画布选项"
-          >
-            <DotsThree size={18} weight="bold" />
-          </button>
-        </div>
-
-        {/* 顶部弹出菜单群 */}
+        {/* 右上角统一收敛菜单：视图与排版 / 更多设置与导出 */}
         {layoutOpen && (
-          <div className="popover-menu" style={{ top: 62, right: 170, position: 'fixed' }} onPointerDown={(e) => e.stopPropagation()}>
+          <div className="popover-menu" style={{ top: 62, right: 52, position: 'fixed', width: 204 }} onPointerDown={(e) => e.stopPropagation()}>
+            <button
+              onClick={() => {
+                commitDoc({ ...doc, nodes: autoLayoutNodes(doc.nodes, doc.layout ?? 'logic-right') });
+                setLayoutOpen(false);
+              }}
+            >
+              <MagicWand size={14} />
+              <span>一键自动整理排版</span>
+            </button>
+            <button onClick={() => { fitAll(); setLayoutOpen(false); }}>
+              <CornersOut size={14} />
+              <span>适应全图视野</span>
+            </button>
+            <button onClick={() => { setOutlineOpen((o) => !o); setLayoutOpen(false); }}>
+              <TreeStructure size={14} />
+              <span>{outlineOpen ? '✓ 隐藏目录大纲' : '显示目录大纲'}</span>
+            </button>
+            <button onClick={() => { setShowStrokes((s) => !s); setLayoutOpen(false); }}>
+              <Eye size={14} />
+              <span>{showStrokes ? '✓ 显示手写笔迹' : '显示手写笔迹'}</span>
+            </button>
+            <div style={{ height: 1, background: 'var(--line-subtle)', margin: '4px 6px' }} />
             {(
               [
                 ['logic-right', '右向逻辑图'],
@@ -2122,40 +2298,42 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           </div>
         )}
 
-        {exportOpen && (
-          <div className="popover-menu" style={{ top: 62, right: 48, position: 'fixed' }} onPointerDown={(e) => e.stopPropagation()}>
-            <button onClick={() => { exportMindMapPng(titleDraft || '墨图导图', doc, themeVariant, dark); setExportOpen(false); }}>
-              <span>导出高清 PNG</span>
-            </button>
-            <button onClick={() => { exportMindMapSvg(titleDraft || '墨图导图', doc, themeVariant, dark); setExportOpen(false); }}>
-              <span>导出无损 SVG</span>
-            </button>
-            <button onClick={() => { downloadText(`${titleDraft || '墨图导图'}.opml`, mindMapToOpml(titleDraft, doc.nodes)); setExportOpen(false); }}>
-              <span>导出 OPML 大纲</span>
-            </button>
-            <button onClick={() => { downloadText(`${titleDraft || '墨图导图'}.md`, mindMapToMarkdown(titleDraft, doc.nodes)); setExportOpen(false); }}>
-              <span>导出 Markdown</span>
-            </button>
-          </div>
-        )}
-
         {topMoreOpen && (
-          <div className="popover-menu" style={{ top: 62, right: 14, position: 'fixed' }} onPointerDown={(e) => e.stopPropagation()}>
-            <button onClick={() => { addFrame(); setTopMoreOpen(false); }}>
-              <Plus size={14} />
-              <span>新增概念分组框</span>
+          <div className="popover-menu" style={{ top: 62, right: 14, position: 'fixed', width: 204 }} onPointerDown={(e) => e.stopPropagation()}>
+            <button onClick={() => { setDetailOpen((d) => !d); setShapesOpen(false); setTopMoreOpen(false); }}>
+              <SlidersHorizontal size={14} />
+              <span>卡片属性与待办详情</span>
             </button>
+            <button onClick={() => { setThemeOpen(true); setTopMoreOpen(false); }}>
+              <Palette size={14} />
+              <span>画布纸纹配色</span>
+            </button>
+            {onStartReview && (
+              <button onClick={() => { onStartReview(); setTopMoreOpen(false); }}>
+                <GraduationCap size={14} />
+                <span>闪卡间隔复习</span>
+              </button>
+            )}
             <button onClick={() => { setGridSnap((g) => !g); setTopMoreOpen(false); }}>
               <GridFour size={14} />
               <span>{gridSnap ? '✓ 网格吸附：开' : '网格吸附：关'}</span>
             </button>
-            <button onClick={() => { setShowStrokes((s) => !s); setTopMoreOpen(false); }}>
-              <Eye size={14} />
-              <span>{showStrokes ? '✓ 显示手写笔迹' : '显示手写笔迹'}</span>
+            <div style={{ height: 1, background: 'var(--line-subtle)', margin: '4px 6px' }} />
+            <button onClick={() => { exportMindMapPng(titleDraft || '墨图导图', doc, themeVariant, dark); setTopMoreOpen(false); }}>
+              <DownloadSimple size={14} />
+              <span>导出高清 PNG</span>
             </button>
-            <button onClick={() => { fitAll(); setTopMoreOpen(false); }}>
-              <CornersOut size={14} />
-              <span>适应全图视野</span>
+            <button onClick={() => { exportMindMapSvg(titleDraft || '墨图导图', doc, themeVariant, dark); setTopMoreOpen(false); }}>
+              <DownloadSimple size={14} />
+              <span>导出无损 SVG</span>
+            </button>
+            <button onClick={() => { downloadText(`${titleDraft || '墨图导图'}.opml`, mindMapToOpml(titleDraft, doc.nodes)); setTopMoreOpen(false); }}>
+              <DownloadSimple size={14} />
+              <span>导出 OPML 大纲</span>
+            </button>
+            <button onClick={() => { downloadText(`${titleDraft || '墨图导图'}.md`, mindMapToMarkdown(titleDraft, doc.nodes)); setTopMoreOpen(false); }}>
+              <DownloadSimple size={14} />
+              <span>导出 Markdown</span>
             </button>
             {doc.strokes.length > 0 && (
               <button className="danger" onClick={() => { commitDoc({ ...doc, strokes: [] }); setTopMoreOpen(false); }}>
@@ -2231,8 +2409,8 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           </div>
         )}
 
-        {/* 精简近场浮条（纯 Phosphor 图标，无 Unicode 符号） */}
-        {contextBarPos && selectedNode && (
+        {/* 精简近场浮条（当原地公式工具条开启时自动让位，确保画布只浮出一组焦点交互） */}
+        {contextBarPos && selectedNode && !inlineMath && (
           <div
             className="ctx-float-bar"
             style={{ left: contextBarPos.left, top: contextBarPos.top }}
@@ -2830,18 +3008,31 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           </div>
         )}
 
-        {/* 底部常驻 Apple PencilKit 拟真立体笔盒（导图与手写合一核心） */}
-        <PenCaseDock
-          settings={activeBrush}
-          onChange={(next) => setBrush(next)}
-          canUndo={undoStack.length > 0}
-          canRedo={redoStack.length > 0}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
-          dark={dark}
-          compact={embedded}
-          initialPopoverOpen={initialPenPopoverOpen}
-        />
+        {/* 按需展开的底部 Apple PencilKit 笔盒（仅画笔模式显现，选择态零遮挡） */}
+        <AnimatePresence>
+          {!isHand && (
+            <motion.div
+              initial={{ opacity: 0, y: 24 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 24 }}
+              transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+              style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 36 }}
+            >
+              <PenCaseDock
+                settings={activeBrush}
+                onChange={(next) => setBrush(next)}
+                canUndo={undoStack.length > 0}
+                canRedo={redoStack.length > 0}
+                onUndo={handleUndo}
+                onRedo={handleRedo}
+                onDone={() => setBrush({ ...activeBrush, tool: 'hand' })}
+                dark={dark}
+                compact={embedded}
+                initialPopoverOpen={initialPenPopoverOpen}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <input
           ref={fileInputRef}
@@ -2895,6 +3086,18 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           onClose={() => setThemeOpen(false)}
         />
       )}
+
+      <InlineMathToolbar
+        open={Boolean(inlineMath)}
+        anchorRect={inlineMath?.anchorRect ?? null}
+        latex={inlineMath?.latex ?? ''}
+        targetLabel={inlineMath?.mode === 'node-inline' ? '卡片文字公式' : '画布浮动公式'}
+        canDetachFloating={inlineMath?.mode === 'node-inline'}
+        aiVision={aiVision}
+        onChangeLatex={updateInlineMathLatex}
+        onDetachFloating={detachInlineMathFloating}
+        onClose={() => setInlineMath(null)}
+      />
     </div>
   );
 };

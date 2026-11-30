@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { latexToMathAst, MathAtom, MathRow, updateMathSlot } from './formulaAst';
 
 interface EditableMathBoxProps {
@@ -6,16 +6,18 @@ interface EditableMathBoxProps {
   editable?: boolean;
   fontSize?: number;
   color?: string;
+  autoFocusFirstEmpty?: boolean;
   onChangeLatex?: (nextLatex: string) => void;
   onActiveSlotChange?: (slotId: string | null) => void;
+  onDone?: () => void;
   className?: string;
 }
 
-function collectSlotOrder(row: MathRow, out: Array<{ id: string; value: string }>): void {
+function collectSlotOrder(row: MathRow, out: Array<{ id: string; value: string; slotKind: 'num' | 'ident' | 'empty' }>): void {
   const pushAtom = (atom: MathAtom) => {
     switch (atom.type) {
       case 'slot':
-        out.push({ id: atom.id, value: atom.value });
+        out.push({ id: atom.id, value: atom.value, slotKind: atom.slotKind });
         break;
       case 'frac':
         collectSlotOrder(atom.num, out);
@@ -58,13 +60,15 @@ export const EditableMathBox: React.FC<EditableMathBoxProps> = ({
   editable = true,
   fontSize = 18,
   color,
+  autoFocusFirstEmpty = false,
   onChangeLatex,
   onActiveSlotChange,
+  onDone,
   className
 }) => {
   const ast = useMemo(() => latexToMathAst(latex), [latex]);
   const slotList = useMemo(() => {
-    const arr: Array<{ id: string; value: string }> = [];
+    const arr: Array<{ id: string; value: string; slotKind: 'num' | 'ident' | 'empty' }> = [];
     collectSlotOrder(ast, arr);
     return arr;
   }, [ast]);
@@ -72,17 +76,28 @@ export const EditableMathBox: React.FC<EditableMathBoxProps> = ({
   const [editingSlotId, setEditingSlotId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const autoFocusedRef = useRef(false);
 
-  const beginEdit = (id: string, value: string) => {
+  const beginEdit = (id: string, value: string, slotKind?: 'num' | 'ident' | 'empty') => {
     if (!editable) return;
     setEditingSlotId(id);
-    setDraft(value);
+    setDraft(slotKind === 'empty' || value === '\\square' ? '' : value);
     onActiveSlotChange?.(id);
     requestAnimationFrame(() => {
       inputRef.current?.focus();
       inputRef.current?.select();
     });
   };
+
+  useEffect(() => {
+    if (!editable || !autoFocusFirstEmpty || autoFocusedRef.current || slotList.length === 0) return;
+    const firstEmpty = slotList.find((s) => s.slotKind === 'empty') ?? slotList[0];
+    if (firstEmpty) {
+      autoFocusedRef.current = true;
+      beginEdit(firstEmpty.id, firstEmpty.value, firstEmpty.slotKind);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoFocusFirstEmpty, editable, slotList.length]);
 
   const commitSlot = (id: string, valueToSave: string) => {
     const nextLatex = updateMathSlot(latex, id, valueToSave);
@@ -98,10 +113,12 @@ export const EditableMathBox: React.FC<EditableMathBoxProps> = ({
       commitSlot(id, draft);
       setEditingSlotId(null);
       onActiveSlotChange?.(null);
+      onDone?.();
     } else if (e.key === 'Escape') {
       e.preventDefault();
       setEditingSlotId(null);
       onActiveSlotChange?.(null);
+      onDone?.();
     } else if (e.key === 'Tab') {
       e.preventDefault();
       commitSlot(id, draft);
@@ -109,16 +126,11 @@ export const EditableMathBox: React.FC<EditableMathBoxProps> = ({
       const nextIdx = e.shiftKey ? idx - 1 : idx + 1;
       if (idx >= 0 && nextIdx >= 0 && nextIdx < slotList.length) {
         const target = slotList[nextIdx];
-        setEditingSlotId(target.id);
-        setDraft(target.value);
-        onActiveSlotChange?.(target.id);
-        requestAnimationFrame(() => {
-          inputRef.current?.focus();
-          inputRef.current?.select();
-        });
+        beginEdit(target.id, target.value, target.slotKind);
       } else {
         setEditingSlotId(null);
         onActiveSlotChange?.(null);
+        onDone?.();
       }
     }
   };
@@ -179,12 +191,12 @@ export const EditableMathBox: React.FC<EditableMathBoxProps> = ({
             onClick={(e) => {
               if (!editable) return;
               e.stopPropagation();
-              beginEdit(atom.id, atom.value);
+              beginEdit(atom.id, atom.value, atom.slotKind);
             }}
             onKeyDown={(e) => {
               if (editable && (e.key === 'Enter' || e.key === ' ')) {
                 e.preventDefault();
-                beginEdit(atom.id, atom.value);
+                beginEdit(atom.id, atom.value, atom.slotKind);
               }
             }}
           >

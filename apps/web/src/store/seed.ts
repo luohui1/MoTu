@@ -687,17 +687,17 @@ export function createSeedWorkspace(): WorkspaceData {
         mapDoc: {
           layout: 'logic-right',
           nodes: [
-            { id: 'root', parentId: null, title: '用户体验重构脑暴', x: 80, y: 240, color: 'sky', progress: 100 },
-            { id: 'c1', parentId: 'root', title: '首页书房化升级', edgeLabel: '核心切入', x: 350, y: 120, color: 'sky', priority: 1, flashcard: true },
-            { id: 'c1_1', parentId: 'c1', title: '拟真硬壳书脊封面', x: 620, y: 80, color: 'sky' },
-            { id: 'c1_2', parentId: 'c1', title: '贝塞尔缩略预览卡', x: 620, y: 154, color: 'sky' },
-            { id: 'c2', parentId: 'root', title: '导图交互减负', edgeLabel: '渐进表达', x: 350, y: 256, color: 'mint', priority: 2 },
-            { id: 'c2_1', parentId: 'c2', title: '单排悬浮岛取代双顶栏', x: 620, y: 230, color: 'mint' },
-            { id: 'c2_2', parentId: 'c2', title: '', x: 620, y: 306, color: 'mint' },
-            { id: 'c3', parentId: 'root', title: '手写与公式融合', x: 350, y: 390, color: 'amber', collapsed: true },
-            { id: 'c3_1', parentId: 'c3', title: 'Pix2Text 本地公式识别', x: 620, y: 360, color: 'amber' },
-            { id: 'c3_2', parentId: 'c3', title: '手写笔压感渲染', x: 620, y: 416, color: 'amber' },
-            { id: 'c3_3', parentId: 'c3', title: '导图与块笔记互通', x: 620, y: 472, color: 'amber' }
+            { id: 'root', parentId: null, title: '用户体验重构脑暴', x: 80, y: 240, color: 'sky' },
+            { id: 'c1', parentId: 'root', title: '首页书房化升级', edgeLabel: '核心切入', x: 350, y: 120, color: 'sky' },
+            { id: 'c1_1', parentId: 'c1', title: '左树导航右纯内容', x: 620, y: 80, color: 'sky' },
+            { id: 'c1_2', parentId: 'c1', title: '缩略卡片与渐进菜单', x: 620, y: 150, color: 'sky' },
+            { id: 'c2', parentId: 'root', title: '导图交互减负', edgeLabel: '渐进表达', x: 350, y: 256, color: 'mint' },
+            { id: 'c2_1', parentId: 'c2', title: '居中主工具岛统一入口', x: 620, y: 224, color: 'mint' },
+            { id: 'c2_2', parentId: 'c2', title: '按需展开手写与几何面板', x: 620, y: 292, color: 'mint' },
+            { id: 'c3', parentId: 'root', title: '手写与公式融合', x: 350, y: 386, color: 'amber', collapsed: true },
+            { id: 'c3_1', parentId: 'c3', title: '原地内联数学排版', x: 620, y: 360, color: 'amber' },
+            { id: 'c3_2', parentId: 'c3', title: '压感笔触自适应拟合', x: 620, y: 416, color: 'amber' },
+            { id: 'c3_3', parentId: 'c3', title: '立体几何三轴拖拽', x: 620, y: 472, color: 'amber' }
           ],
           relations: [{ id: 'rel_1', fromId: 'c1', toId: 'c3', label: '视觉一致', arrow: 'to' }],
           frames: [],

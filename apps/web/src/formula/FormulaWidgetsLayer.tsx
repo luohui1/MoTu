@@ -92,6 +92,7 @@ export const FormulaWidgetsLayer: React.FC<FormulaWidgetsLayerProps> = ({
         return (
           <div
             key={item.id}
+            data-formula-id={item.id}
             className={`formula-widget-card ${isSelected ? 'selected' : ''}`}
             style={{
               left: item.x,
@@ -112,7 +113,10 @@ export const FormulaWidgetsLayer: React.FC<FormulaWidgetsLayerProps> = ({
               }
             }}
             onDoubleClick={(e) => {
-              if (interactive) e.stopPropagation();
+              if (interactive) {
+                e.stopPropagation();
+                onEditWithModal?.(item);
+              }
             }}
             onFocusCapture={() => {
               if (interactive) onSelect?.(item.id);

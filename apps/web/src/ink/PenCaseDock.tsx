@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowUUpLeft, ArrowUUpRight, CaretDown, CaretUp, Function as FunctionIcon } from '@phosphor-icons/react';
+import { ArrowUUpLeft, ArrowUUpRight, CaretDown, CaretUp, Check, Function as FunctionIcon } from '@phosphor-icons/react';
 import { ActiveCanvasTool, BrushSettings, StrokeTool } from '../types';
 import { PenNibSvg } from './PenNibSvg';
 import { buildPreviewStrokePath } from './strokeRenderer';
@@ -37,6 +37,7 @@ interface PenCaseDockProps {
   onUndo: () => void;
   onRedo: () => void;
   onOpenFormula?: () => void;
+  onDone?: () => void;
   dark: boolean;
   allowMask?: boolean;
   compact?: boolean;
@@ -62,6 +63,7 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
   onUndo,
   onRedo,
   onOpenFormula,
+  onDone,
   dark,
   allowMask = false,
   compact = false,
@@ -318,10 +320,33 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
               setPopoverOpen(false);
               setCollapsed(true);
             }}
-            title="收起笔盒"
+            title="最小化笔盒"
           >
             <CaretDown size={15} />
           </button>
+          {onDone && (
+            <button
+              type="button"
+              className="pencase-action-btn active"
+              style={{
+                padding: '0 10px',
+                height: 28,
+                fontSize: 12,
+                fontWeight: 600,
+                background: 'var(--accent)',
+                color: '#fff',
+                gap: 4
+              }}
+              onClick={() => {
+                setPopoverOpen(false);
+                onDone();
+              }}
+              title="退出书写并切回选择工具"
+            >
+              <Check size={13} weight="bold" />
+              <span>完成</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

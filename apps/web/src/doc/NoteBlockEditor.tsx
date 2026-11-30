@@ -57,6 +57,7 @@ import { SelectedShapePayload, ShapeStudioPanel, ShapeStyleConfig } from '../com
 import { CanvasWidgetsOverlay } from '../components/CanvasWidgetsOverlay';
 import { EditableMathBox } from '../formula/EditableMathBox';
 import { FormulaWidgetsLayer } from '../formula/FormulaWidgetsLayer';
+import { InlineFormulaAnchor, InlineMathToolbar } from '../formula/InlineMathToolbar';
 
 interface NoteBlockEditorProps {
   note: NoteItem;
@@ -447,6 +448,15 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   const [insertMenuOpen, setInsertMenuOpen] = useState(false);
   const [canvasSel, setCanvasSel] = useState<{ kind: 'shape' | 'media' | 'sticky'; id: string } | null>(null);
   const [selectedFormulaId, setSelectedFormulaId] = useState<string | null>(null);
+  const [inlineMath, setInlineMath] = useState<{
+    mode: 'doc-inline' | 'widget';
+    blockId?: string;
+    spanStart?: number;
+    spanEnd?: number;
+    widgetId?: string;
+    latex: string;
+    anchorRect: InlineFormulaAnchor;
+  } | null>(null);
   const mdInputRef = useRef<HTMLInputElement>(null);
   const paperRef = useRef<HTMLDivElement>(null);
   const textSelectionRef = useRef<{ blockId: string; start: number; end: number } | null>(null);
@@ -527,34 +537,133 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
     };
   };
 
-  const insertInlineFormulaIntoDocBlock = (blockId: string, latex: string): boolean => {
-    const clean = latex.trim();
-    if (!clean) return false;
-    const token = `$${clean}$`;
-    const curBlk = blocks.find((b) => b.id === blockId);
-    if (!curBlk || !('text' in curBlk)) return false;
-    const sel = textSelectionRef.current;
-    const curText = curBlk.text ?? '';
-    const s = sel && sel.blockId === blockId ? Math.max(0, Math.min(curText.length, sel.start)) : curText.length;
-    const e = sel && sel.blockId === blockId ? Math.max(s, Math.min(curText.length, sel.end)) : curText.length;
-    const nextText = `${curText.slice(0, s)}${token}${curText.slice(e)}`;
-    replaceBlock(blockId, { ...curBlk, text: nextText });
-    textSelectionRef.current = { blockId, start: s + token.length, end: s + token.length };
-    return true;
+  const getDocBlockAnchor = (blockId: string): InlineFormulaAnchor => {
+    const el = document.getElementById(`docblk_${blockId}`);
+    if (el) {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, width: r.width, height: r.height };
+    }
+    return { left: window.innerWidth / 2 - 140, top: 180, width: 280, height: 48 };
   };
 
-  const addFloatingFormula = (latex: string) => {
-    if (!latex.trim()) return;
-    const count = docFormulas.length;
+  const getDocWidgetAnchor = (widgetId: string): InlineFormulaAnchor => {
+    const el = document.querySelector(`[data-formula-id="${widgetId}"]`);
+    if (el) {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, width: r.width, height: r.height };
+    }
+    return { left: window.innerWidth / 2 - 120, top: 220, width: 240, height: 48 };
+  };
+
+  const addFloatingFormula = (latex: string): string => {
+    const clean = latex.trim() || '\\square';
+    const count = docFormulasRef.current.length;
     const item: FormulaWidgetItem = {
       id: uid('fwi'),
-      latex,
+      latex: clean,
       x: 340 + (count % 3) * 24,
       y: 110 + (count % 6) * 64,
       fontSize: 21
     };
-    updateDocFormulas([...docFormulas, item]);
+    updateDocFormulas([...docFormulasRef.current, item]);
     setSelectedFormulaId(item.id);
+    return item.id;
+  };
+
+  const openInlineMathForDocBlock = (blockId: string) => {
+    const curBlk = blocks.find((b) => b.id === blockId);
+    if (!curBlk || !('text' in curBlk)) {
+      const id = addFloatingFormula('\\square');
+      requestAnimationFrame(() => {
+        setInlineMath({
+          mode: 'widget',
+          widgetId: id,
+          latex: '\\square',
+          anchorRect: getDocWidgetAnchor(id)
+        });
+      });
+      return;
+    }
+    const initialLx = '\\square';
+    const token = `$${initialLx}$`;
+    const sel = textSelectionRef.current;
+    const curText = curBlk.text ?? '';
+    let s = sel && sel.blockId === blockId ? Math.max(0, Math.min(curText.length, sel.start)) : curText.length;
+    const e = sel && sel.blockId === blockId ? Math.max(s, Math.min(curText.length, sel.end)) : curText.length;
+    const needSpace = s === curText.length && curText.length > 0 && !/\s$/.test(curText);
+    const prefix = curText.slice(0, s) + (needSpace ? ' ' : '');
+    if (needSpace) s += 1;
+    const end = s + token.length;
+    const nextText = `${prefix}${token}${curText.slice(e)}`;
+    replaceBlock(blockId, { ...curBlk, text: nextText });
+    textSelectionRef.current = { blockId, start: end, end };
+    setFocusedBlockId(null);
+    requestAnimationFrame(() => {
+      setInlineMath({
+        mode: 'doc-inline',
+        blockId,
+        spanStart: s,
+        spanEnd: end,
+        latex: initialLx,
+        anchorRect: getDocBlockAnchor(blockId)
+      });
+    });
+  };
+
+  const openInlineMathForDocWidget = (widgetId: string, latex: string) => {
+    setSelectedFormulaId(widgetId);
+    setInlineMath({
+      mode: 'widget',
+      widgetId,
+      latex,
+      anchorRect: getDocWidgetAnchor(widgetId)
+    });
+  };
+
+  const updateInlineMathLatex = (nextLx: string) => {
+    const cleanNext = nextLx || '\\square';
+    setInlineMath((cur) => {
+      if (!cur) return null;
+      if (cur.mode === 'doc-inline' && cur.blockId && cur.spanStart !== undefined && cur.spanEnd !== undefined) {
+        const blk = blocks.find((b) => b.id === cur.blockId);
+        if (blk && 'text' in blk) {
+          const replacement = `$${cleanNext}$`;
+          const s = Math.max(0, Math.min(blk.text.length, cur.spanStart));
+          const e = Math.max(s, Math.min(blk.text.length, cur.spanEnd));
+          replaceBlock(cur.blockId, { ...blk, text: `${blk.text.slice(0, s)}${replacement}${blk.text.slice(e)}` });
+          return {
+            ...cur,
+            latex: cleanNext,
+            spanEnd: s + replacement.length,
+            anchorRect: getDocBlockAnchor(cur.blockId)
+          };
+        }
+      } else if (cur.mode === 'widget' && cur.widgetId) {
+        updateDocFormulas(
+          docFormulasRef.current.map((x) => (x.id === cur.widgetId ? { ...x, latex: cleanNext } : x))
+        );
+        return {
+          ...cur,
+          latex: cleanNext,
+          anchorRect: getDocWidgetAnchor(cur.widgetId)
+        };
+      }
+      return cur;
+    });
+  };
+
+  const detachDocInlineFormula = (lx: string) => {
+    if (inlineMath?.mode === 'doc-inline' && inlineMath.blockId && inlineMath.spanStart !== undefined && inlineMath.spanEnd !== undefined) {
+      const blk = blocks.find((b) => b.id === inlineMath.blockId);
+      if (blk && 'text' in blk) {
+        const s = Math.max(0, Math.min(blk.text.length, inlineMath.spanStart));
+        const e = Math.max(s, Math.min(blk.text.length, inlineMath.spanEnd));
+        replaceBlock(inlineMath.blockId, { ...blk, text: `${blk.text.slice(0, s)}${blk.text.slice(e)}`.trim() });
+      }
+    }
+    const cleanLx = lx === '\\square' ? '\\frac{a}{b}' : lx;
+    const id = addFloatingFormula(cleanLx);
+    requestAnimationFrame(() => openInlineMathForDocWidget(id, cleanLx));
   };
 
   const activePaper = useMemo(
@@ -804,59 +913,48 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
           </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <div className="unified-tool-island" style={{ height: 38, boxShadow: 'none' }}>
           <button
             type="button"
-            className="btn-primary"
-            style={{ height: 32, fontSize: 12.5, padding: '0 12px' }}
+            className={`unified-tool-btn ${insertMenuOpen ? 'active' : ''}`}
             onClick={() => setInsertMenuOpen((v) => !v)}
             title="插入视频、图片、图形画板、双栏或折叠问答块"
           >
             <Plus size={14} weight="bold" />
-            <span>插入组件</span>
+            <span>插入块</span>
           </button>
+          <span className="unified-tool-sep" />
           <button
             type="button"
-            className="btn-secondary"
-            style={{ height: 32, fontSize: 12.5, padding: '0 11px' }}
+            className="unified-tool-btn"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               const targetId = focusedBlockId ?? lastTextBlockIdRef.current;
               const targetBlk = targetId ? blocks.find((b) => b.id === targetId) : undefined;
               const isTextTarget = Boolean(targetBlk && 'text' in targetBlk);
               if (isTextTarget && targetId) {
-                onOpenFormulaStudio({
-                  initialLatex: '',
-                  initialTab: 'handwrite',
-                  inlineTargetLabel: '当前文字段落',
-                  onApply: (latex) => {
-                    if (!insertInlineFormulaIntoDocBlock(targetId, latex)) {
-                      addFloatingFormula(latex);
-                    }
-                  },
-                  onConfirmFloating: (latex) => addFloatingFormula(latex)
-                });
+                openInlineMathForDocBlock(targetId);
               } else {
-                onOpenFormulaStudio({
-                  initialLatex: '',
-                  initialTab: 'handwrite',
-                  onApply: (latex) => addFloatingFormula(latex)
-                });
+                const newId = addFloatingFormula('\\square');
+                requestAnimationFrame(() => openInlineMathForDocWidget(newId, '\\square'));
               }
             }}
-            title="将公式插入当前文字框，或放为自由浮动公式"
+            title="在当前文字光标处插入公式（无需切出正文）"
           >
             <FunctionIcon size={14} />
-            <span>插入公式</span>
+            <span>公式</span>
           </button>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <button
             type="button"
-            className="btn-secondary"
-            style={{ height: 32, fontSize: 12.5, padding: '0 11px' }}
+            className="icon-round-btn"
+            style={{ width: 32, height: 32 }}
             onClick={() => mdInputRef.current?.click()}
+            title="导入 Markdown (.md)"
           >
-            <UploadSimple size={14} />
-            <span>导入 .md</span>
+            <UploadSimple size={15} />
           </button>
           <input
             ref={mdInputRef}
@@ -871,12 +969,12 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
           />
           <button
             type="button"
-            className="btn-secondary"
-            style={{ height: 32, fontSize: 12.5, padding: '0 11px' }}
+            className="icon-round-btn"
+            style={{ width: 32, height: 32 }}
             onClick={() => onExportMarkdown(`${note.title || 'note'}.md`, docBlocksToMarkdown(note.title || '无标题笔记', blocks))}
+            title="导出 Markdown (.md)"
           >
-            <DownloadSimple size={14} />
-            <span>导出 .md</span>
+            <DownloadSimple size={15} />
           </button>
         </div>
       </div>
@@ -2061,20 +2159,23 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
               selectedId={selectedFormulaId}
               onSelect={setSelectedFormulaId}
               onChange={updateDocFormulas}
-              onEditWithModal={(fw) =>
-                onOpenFormulaStudio({
-                  initialLatex: fw.latex,
-                  initialTab: 'handwrite',
-                  onApply: (lx) => {
-                    if (!lx) return;
-                    updateDocFormulas(docFormulas.map((x) => (x.id === fw.id ? { ...x, latex: lx } : x)));
-                  }
-                })
-              }
+              onEditWithModal={(fw) => openInlineMathForDocWidget(fw.id, fw.latex)}
             />
           </div>
         </div>
       </div>
+
+      <InlineMathToolbar
+        open={Boolean(inlineMath)}
+        anchorRect={inlineMath?.anchorRect ?? null}
+        latex={inlineMath?.latex ?? ''}
+        targetLabel={inlineMath?.mode === 'doc-inline' ? '段落文字公式' : '浮动公式'}
+        canDetachFloating={inlineMath?.mode === 'doc-inline'}
+        aiVision={aiVision}
+        onChangeLatex={updateInlineMathLatex}
+        onDetachFloating={detachDocInlineFormula}
+        onClose={() => setInlineMath(null)}
+      />
     </div>
   );
 };

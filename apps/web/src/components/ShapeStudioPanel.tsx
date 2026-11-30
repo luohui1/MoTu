@@ -1,12 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { MagnifyingGlass, X } from '@phosphor-icons/react';
-import { ParametricShapeSpec, ProjectionView, ShapeCatalogItem } from '../types';
+import { ParametricShapeSpec, ShapeCatalogItem } from '../types';
 import { safeSvgViewBox } from '../store/storage';
 import {
   buildParametricSvg,
   createParametricCatalogItem,
-  PARAMETRIC_SHAPE_PRESETS,
-  supportsProjectionViews
+  PARAMETRIC_SHAPE_PRESETS
 } from './parametricShapes';
 
 const PRIMARY_TABS: Array<{ id: '3d' | '2d' | 'flow' | 'mind'; label: string }> = [
@@ -14,14 +13,6 @@ const PRIMARY_TABS: Array<{ id: '3d' | '2d' | 'flow' | 'mind'; label: string }> 
   { id: '2d', label: '平面与坐标' },
   { id: 'flow', label: '流程与架构' },
   { id: 'mind', label: '思维与标注' }
-];
-
-const VIEW_TABS: Array<{ id: ProjectionView; label: string }> = [
-  { id: '3d', label: '立体直观' },
-  { id: 'front', label: '正视图' },
-  { id: 'side', label: '侧面图' },
-  { id: 'top', label: '上面' },
-  { id: 'net', label: '展开图' }
 ];
 
 const SHAPE_SWATCHES = ['#2563EB', '#1D9A6C', '#D97706', '#DC2626', '#7C3AED', '#1E293B'];
@@ -43,9 +34,7 @@ interface ShapeStudioPanelProps {
 }
 
 /**
- * 多页签渐进式图形工作台：
- * 一级分类（立体几何 / 平面与坐标 / 流程与架构 / 思维与标注）
- * + 立体几何二级投影视图页签（立体直观 / 正视 / 侧面 / 上面 / 展开图）
+ * 极简多分类图形抽屉：选定图形即插入画布进入直觉三轴拖拽、旋转与展开模式
  */
 export const ShapeStudioPanel: React.FC<ShapeStudioPanelProps> = ({
   shapes,
@@ -55,7 +44,6 @@ export const ShapeStudioPanel: React.FC<ShapeStudioPanelProps> = ({
   compact = false
 }) => {
   const [tab, setTab] = useState<'3d' | '2d' | 'flow' | 'mind'>('3d');
-  const [viewMode, setViewMode] = useState<ProjectionView>('3d');
   const [query, setQuery] = useState('');
   const [strokeHex, setStrokeHex] = useState(dark ? '#689BFF' : '#2563EB');
   const [filled, setFilled] = useState(true);
@@ -88,7 +76,7 @@ export const ShapeStudioPanel: React.FC<ShapeStudioPanelProps> = ({
     <div style={{ display: 'flex', flexDirection: 'column', gap: 9, height: '100%' }}>
       {onClose && (
         <div className="drawer-head">
-          <span>图形与几何工作台</span>
+          <span>图形与立体几何</span>
           <button type="button" className="icon-round-btn" style={{ width: 26, height: 26 }} onClick={onClose}>
             <X size={15} />
           </button>
@@ -116,23 +104,6 @@ export const ShapeStudioPanel: React.FC<ShapeStudioPanelProps> = ({
             </button>
           ))}
         </div>
-
-        {/* 立体几何专属二级视图页签（立体 / 正视 / 侧面 / 上面 / 展开） */}
-        {tab === '3d' && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-            {VIEW_TABS.map((v) => (
-              <button
-                key={v.id}
-                type="button"
-                className={`pill-tab ${viewMode === v.id ? 'active' : ''}`}
-                style={{ fontSize: 11, padding: '3px 9px' }}
-                onClick={() => setViewMode(v.id)}
-              >
-                {v.label}
-              </button>
-            ))}
-          </div>
-        )}
 
         {/* 搜索框 + 风格色 */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -223,7 +194,7 @@ export const ShapeStudioPanel: React.FC<ShapeStudioPanelProps> = ({
           {parametricItems.map((preset) => {
             const spec: ParametricShapeSpec = {
               ...preset.defaultSpec,
-              view: supportsProjectionViews(preset.kind) ? viewMode : preset.defaultSpec.view
+              view: '3d'
             };
             const rendered = buildParametricSvg(spec, strokeHex);
             return (
@@ -232,14 +203,14 @@ export const ShapeStudioPanel: React.FC<ShapeStudioPanelProps> = ({
                 type="button"
                 className="shape-tile"
                 onClick={() => {
-                  const item = createParametricCatalogItem(preset, viewMode, strokeHex, filled);
+                  const item = createParametricCatalogItem(preset, '3d', strokeHex, filled);
                   onSelect(item, {
                     color: strokeHex,
                     fillColor: filled ? `${strokeHex}18` : 'transparent',
                     strokeStyle: dashed ? 'dashed' : 'solid'
                   });
                 }}
-                title={`插入可调尺寸图形：${preset.name}`}
+                title={`插入可调图形：${preset.name}`}
               >
                 <svg
                   width={44}
