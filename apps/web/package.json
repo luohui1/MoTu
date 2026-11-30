@@ -1,8 +1,8 @@
 {
   "name": "motu-web",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
-  "description": "墨图 (MoTu) · 产品级 2.0 Web 端（无边界思维导图 + 压感手写笔记）",
+  "description": "墨图 (MoTu) · 3.0 全能笔记工作台（块级笔记 + KaTeX/AI手写公式识别 + PDF分屏学习集 + 思维导图 + 压感手写）",
   "type": "module",
   "scripts": {
     "sync-assets": "node ./scripts/sync-assets.mjs",
@@ -11,11 +11,15 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "katex": "^0.19.1",
     "lucide-react": "^0.475.0",
+    "onnxruntime-web": "^1.31.1",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@types/katex": "^0.16.8",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",

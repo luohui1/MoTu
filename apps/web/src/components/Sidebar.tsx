@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Clock,
   Folder as FolderIcon,
+  GraduationCap,
   Home,
   LayoutTemplate,
   PanelLeftClose,
@@ -24,10 +25,12 @@ interface SidebarProps {
   folders: Folder[];
   notes: NoteItem[];
   tags: Tag[];
+  dueReviewCount: number;
   dark: boolean;
   onToggleSidebar: () => void;
   onNavigate: (section: HomeSection, nbId?: string, fldId?: string) => void;
   onNewNotebook: () => void;
+  onOpenReview: () => void;
   onOpenSettings: () => void;
 }
 
@@ -40,10 +43,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   folders,
   notes,
   tags,
+  dueReviewCount,
   dark,
   onToggleSidebar,
   onNavigate,
   onNewNotebook,
+  onOpenReview,
   onOpenSettings
 }) => {
   const [expandedNbs, setExpandedNbs] = useState<Record<string, boolean>>({ nb_math: true });
@@ -69,8 +74,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </svg>
         </div>
         <div>
-          <div className="brand-title">墨图</div>
-          <div className="brand-sub">手写与思维导图</div>
+          <div className="brand-title">墨图 MoTu</div>
+          <div className="brand-sub">块笔记 · 公式 · PDF · 导图</div>
         </div>
         <button
           className="icon-round-btn"
@@ -105,6 +110,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <button className={`nav-row ${section === 'templates' ? 'active' : ''}`} onClick={() => onNavigate('templates')}>
           <LayoutTemplate size={16} />
           <span>模板中心</span>
+        </button>
+        <button className="nav-row" onClick={onOpenReview}>
+          <GraduationCap size={16} />
+          <span>闪卡复习</span>
+          {dueReviewCount > 0 && <span className="count-pill">{dueReviewCount}</span>}
         </button>
       </nav>
 

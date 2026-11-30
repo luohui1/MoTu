@@ -37,6 +37,12 @@ jobs:
         working-directory: apps/web
         run: npm run build
 
+      - name: Download quantized Pix2Text-MFR ONNX weights
+        run: |
+          mkdir -p apps/web/dist/motu-assets/mfr
+          curl -fSL --retry 3 -o apps/web/dist/motu-assets/mfr/encoder_model.onnx https://huggingface.co/Brian314/pix2text-mfr-quantized/resolve/main/encoder_model.onnx
+          curl -fSL --retry 3 -o apps/web/dist/motu-assets/mfr/decoder_model.onnx https://huggingface.co/Brian314/pix2text-mfr-quantized/resolve/main/decoder_model.onnx
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:

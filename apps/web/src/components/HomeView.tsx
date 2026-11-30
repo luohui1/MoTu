@@ -75,8 +75,52 @@ const SORT_NAMES: Record<SortMode, string> = {
   title: '标题名称'
 };
 
-/** 实时 SVG 微缩导图/手写预览卡 */
+/** 实时 SVG 微缩四态预览卡（混合笔记 / PDF学习集 / 导图 / 手写） */
 const NoteMiniature: React.FC<{ note: NoteItem; dark: boolean }> = ({ note, dark }) => {
+  if (note.kind === 'doc') {
+    const blocks = note.docDoc?.blocks ?? [];
+    const hasMath = blocks.some((b) => b.type === 'math' || b.type === 'ink');
+    return (
+      <div className="note-thumb" style={{ background: dark ? '#201F2A' : '#F8F6FF', padding: '12px 16px' }}>
+        <svg width="100%" height="100%" viewBox="0 0 250 112" fill="none">
+          <rect x="8" y="8" width="234" height="96" rx="8" fill={dark ? '#181A22' : '#FFFFFF'} stroke={dark ? '#31364A' : '#E7E2F7'} />
+          <rect x="22" y="20" width="110" height="8" rx="4" fill={dark ? '#A07CF1' : '#7C3AED'} opacity="0.85" />
+          <rect x="22" y="36" width="196" height="5" rx="2.5" fill={dark ? '#363D52' : '#E5E7EB'} />
+          <rect x="22" y="47" width="168" height="5" rx="2.5" fill={dark ? '#363D52' : '#E5E7EB'} />
+          {hasMath ? (
+            <g>
+              <rect x="22" y="61" width="206" height="32" rx="6" fill={dark ? 'rgba(160,124,241,0.16)' : '#F3EFFE'} />
+              <text x="125" y="81" textAnchor="middle" fontSize="13" fontWeight="700" fill={dark ? '#C4B5FD' : '#6D28D9'}>
+                ∑ f'(ξ) = [f(b)-f(a)]/(b-a)
+              </text>
+            </g>
+          ) : (
+            <rect x="22" y="62" width="142" height="5" rx="2.5" fill={dark ? '#363D52' : '#E5E7EB'} />
+          )}
+        </svg>
+      </div>
+    );
+  }
+
+  if (note.kind === 'study') {
+    return (
+      <div className="note-thumb" style={{ background: dark ? '#1B1F2A' : '#F4F7FC' }}>
+        <svg width="100%" height="100%" viewBox="0 0 250 112" fill="none">
+          <rect x="10" y="10" width="96" height="92" rx="6" fill={dark ? '#232836' : '#FFFFFF'} stroke={dark ? '#394152' : '#DCE2EE'} />
+          <rect x="18" y="20" width="56" height="5" rx="2.5" fill="#E04457" opacity="0.8" />
+          <rect x="18" y="32" width="78" height="4" rx="2" fill={dark ? '#434C63' : '#CBD5E1'} />
+          <rect x="18" y="42" width="70" height="4" rx="2" fill={dark ? '#434C63' : '#CBD5E1'} />
+          <rect x="18" y="56" width="76" height="24" rx="4" fill={dark ? 'rgba(36,91,219,0.2)' : '#EFF6FF'} stroke="#245BDB" strokeWidth="1" />
+          <rect x="118" y="46" width="38" height="18" rx="5" fill="#245BDB" />
+          <path d="M156 55 C172 55 172 28 188 28 M156 55 C172 55 172 55 188 55 M156 55 C172 55 172 82 188 82" stroke="#1CA872" strokeWidth="1.8" />
+          <rect x="188" y="20" width="48" height="15" rx="4" fill={dark ? '#232836' : '#FFFFFF'} stroke="#1CA872" />
+          <rect x="188" y="47" width="48" height="15" rx="4" fill={dark ? '#232836' : '#FFFFFF'} stroke="#245BDB" />
+          <rect x="188" y="74" width="48" height="15" rx="4" fill={dark ? '#232836' : '#FFFFFF'} stroke="#7C3AED" />
+        </svg>
+      </div>
+    );
+  }
+
   if (note.kind === 'ink') {
     const strokes = note.inkDoc?.pages?.[0]?.strokes ?? [];
     return (
@@ -249,8 +293,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
       else {
         base = activeNotes.filter((n) => {
           if (n.title.toLowerCase().includes(q)) return true;
-          const mapHit = n.mapDoc?.nodes?.some((nd) => nd.title.toLowerCase().includes(q));
+          const mapHit = n.mapDoc?.nodes?.some(
+            (nd) => nd.title.toLowerCase().includes(q) || (nd.formula ?? '').toLowerCase().includes(q) || (nd.body ?? '').toLowerCase().includes(q)
+          );
           if (mapHit) return true;
+          const docHit = n.docDoc?.blocks?.some((b) => JSON.stringify(b).toLowerCase().includes(q));
+          if (docHit) return true;
+          if ((n.studyDoc?.pdfName ?? '').toLowerCase().includes(q)) return true;
           const tagHit = n.tagIds.some((tid) => tags.find((t) => t.id === tid)?.name.toLowerCase().includes(q));
           return tagHit;
         });
@@ -547,6 +596,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button className={kindFilter === 'all' ? 'active' : ''} onClick={() => setKindFilter('all')}>
                 全部
               </button>
+              <button className={kindFilter === 'doc' ? 'active' : ''} onClick={() => setKindFilter('doc')}>
+                混合笔记
+              </button>
+              <button className={kindFilter === 'study' ? 'active' : ''} onClick={() => setKindFilter('study')}>
+                PDF 学习集
+              </button>
               <button className={kindFilter === 'map' ? 'active' : ''} onClick={() => setKindFilter('map')}>
                 思维导图
               </button>
@@ -719,7 +774,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <div className="note-body">
                     <div className="note-title">{note.title || '未命名'}</div>
                     <div className="note-meta">
-                      <span>{nb?.name ?? (note.kind === 'ink' ? '手写笔记' : '思维导图')}</span>
+                      <span
+                        className={`kind-chip ${note.kind}`}
+                        style={{ padding: '1px 6px', borderRadius: 999, fontSize: 10.5, fontWeight: 700 }}
+                      >
+                        {note.kind === 'doc'
+                          ? '混合笔记'
+                          : note.kind === 'study'
+                            ? 'PDF学习集'
+                            : note.kind === 'ink'
+                              ? '手写'
+                              : '导图'}
+                      </span>
+                      <span>{nb?.name ?? '默认书架'}</span>
                       <span>·</span>
                       <span>{formatRelativeTime(note.updatedAt)}</span>
                     </div>

@@ -22,5 +22,8 @@ images/
 **/.vite/
 *.tsbuildinfo
 apps/web/public/motu-assets/
+apps/web/public/ort/
+apps/web/public/pdf.worker.min.mjs
+apps/web/public/pdf_standard_fonts/
 # 本地多工作树临时目录
 .claude/worktrees/

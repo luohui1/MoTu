@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Check, Download, Moon, RotateCcw, Sun, Upload, X } from 'lucide-react';
 import {
+  AiVisionPrefs,
   Appearance,
   Folder,
   Notebook,
@@ -277,17 +278,28 @@ export const MoveNotesModal: React.FC<{
 
 export const SettingsModal: React.FC<{
   appearance: Appearance;
+  aiVision?: AiVisionPrefs;
   onToggleAppearance: (next: Appearance) => void;
+  onChangeAiVision: (next: AiVisionPrefs) => void;
   onExportBackup: () => void;
   onImportBackup: (jsonText: string) => void;
   onResetDemo: () => void;
   onClose: () => void;
-}> = ({ appearance, onToggleAppearance, onExportBackup, onImportBackup, onResetDemo, onClose }) => {
+}> = ({
+  appearance,
+  aiVision = { enabled: false, baseUrl: 'https://api.openai.com/v1', apiKey: '', model: 'gpt-4o-mini' },
+  onToggleAppearance,
+  onChangeAiVision,
+  onExportBackup,
+  onImportBackup,
+  onResetDemo,
+  onClose
+}) => {
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
+      <div className="modal-card" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
-          <strong style={{ fontSize: 16.5 }}>墨图 Web 设置</strong>
+          <strong style={{ fontSize: 16.5 }}>墨图 Web 3.0 设置</strong>
           <button className="icon-round-btn" onClick={onClose}>
             <X size={16} />
           </button>
@@ -333,8 +345,80 @@ export const SettingsModal: React.FC<{
             </div>
           </div>
 
+          <div
+            style={{
+              padding: 12,
+              borderRadius: 14,
+              border: '1px solid var(--line-subtle)',
+              background: 'var(--bg-paper)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ fontSize: 12.5, fontWeight: 700 }}>AI 手写公式识别引擎</span>
+              <span style={{ fontSize: 11, color: '#1CA872', fontWeight: 600 }}>默认内置 Pix2Text ONNX</span>
+            </div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={aiVision.enabled}
+                onChange={(e) => onChangeAiVision({ ...aiVision, enabled: e.target.checked })}
+              />
+              <span>启用云端多模态 Vision API（可选高精度回退/加速）</span>
+            </label>
+            {aiVision.enabled && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 2 }}>
+                <input
+                  value={aiVision.baseUrl}
+                  placeholder="Base URL（例如 https://api.openai.com/v1）"
+                  onChange={(e) => onChangeAiVision({ ...aiVision, baseUrl: e.target.value })}
+                  style={{
+                    height: 32,
+                    borderRadius: 8,
+                    border: '1px solid var(--line-strong)',
+                    background: 'var(--bg-content)',
+                    color: 'var(--text-primary)',
+                    padding: '0 10px',
+                    fontSize: 12
+                  }}
+                />
+                <input
+                  type="password"
+                  value={aiVision.apiKey}
+                  placeholder="API Key (仅保存在本地浏览器，不上传任何第三方)"
+                  onChange={(e) => onChangeAiVision({ ...aiVision, apiKey: e.target.value })}
+                  style={{
+                    height: 32,
+                    borderRadius: 8,
+                    border: '1px solid var(--line-strong)',
+                    background: 'var(--bg-content)',
+                    color: 'var(--text-primary)',
+                    padding: '0 10px',
+                    fontSize: 12
+                  }}
+                />
+                <input
+                  value={aiVision.model}
+                  placeholder="模型名称（例如 gpt-4o-mini / qwen-vl-max）"
+                  onChange={(e) => onChangeAiVision({ ...aiVision, model: e.target.value })}
+                  style={{
+                    height: 32,
+                    borderRadius: 8,
+                    border: '1px solid var(--line-strong)',
+                    background: 'var(--bg-content)',
+                    color: 'var(--text-primary)',
+                    padding: '0 10px',
+                    fontSize: 12
+                  }}
+                />
+              </div>
+            )}
+          </div>
+
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-tertiary)' }}>本地工作空间数据（IndexedDB）</div>
+            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-tertiary)' }}>本地工作空间数据（IndexedDB v2 + 二进制 PDF）</div>
             <button className="chip-action" style={{ height: 38, justifyContent: 'flex-start' }} onClick={onExportBackup}>
               <Download size={15} />
               <span>导出全部笔记本与导图（JSON 备份）</span>

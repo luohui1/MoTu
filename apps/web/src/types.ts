@@ -1,14 +1,15 @@
 /**
- * 墨图 Web 端核心数据结构与色彩体系（对应产品级 2.0 素宣与松烟规范）。
+ * 墨图（MoTu）Web 3.0 核心数据结构与色彩体系（素宣 / 松烟双主题 + 四合一工作台）。
  */
 
 export type SemanticColor = 'sky' | 'mint' | 'amber' | 'rose' | 'violet' | 'teal' | 'pink' | 'lemon';
 export type Appearance = 'light' | 'dark';
 export type SortMode = 'updated' | 'created' | 'title';
-export type NoteKind = 'map' | 'ink';
+export type NoteKind = 'doc' | 'map' | 'ink' | 'study';
 export type CardShape = 'rounded' | 'rect' | 'pill' | 'underline' | 'none';
 export type CardFill = 'soft' | 'solid' | 'none';
-export type StrokeTool = 'fountain' | 'ballpoint' | 'highlighter';
+export type MapLayout = 'logic-right' | 'mind-bi' | 'org-down' | 'free';
+export type StrokeTool = 'fountain' | 'ballpoint' | 'highlighter' | 'pencil' | 'laser' | 'mask';
 
 export interface SemanticColorSpec {
   key: SemanticColor;
@@ -46,11 +47,21 @@ export function semanticSpec(color: SemanticColor | undefined): SemanticColorSpe
   return SEMANTIC_COLORS.find((c) => c.key === color) ?? SEMANTIC_COLORS[0];
 }
 
+export interface ReviewCardState {
+  stability: number;
+  difficulty: number;
+  reps: number;
+  lapses: number;
+  lastReviewAt?: number;
+  dueAt: number;
+}
+
 export interface MindNode {
   id: string;
   parentId: string | null;
   title: string;
   body?: string;
+  formula?: string;
   x: number;
   y: number;
   w?: number;
@@ -68,6 +79,12 @@ export interface MindNode {
   textColor?: string;
   imageUrl?: string;
   collapsed?: boolean;
+  priority?: 1 | 2 | 3 | 4;
+  progress?: number;
+  pdfPage?: number;
+  pdfQuote?: string;
+  flashcard?: boolean;
+  review?: ReviewCardState;
 }
 
 export interface RelationLink {
@@ -102,11 +119,53 @@ export interface InkStroke {
   points: StrokePoint[];
 }
 
+export interface ShapePathItem {
+  d: string;
+  role?: string;
+}
+
+export interface InkShapeItem {
+  id: string;
+  shapeId: string;
+  name: string;
+  viewBox: string;
+  paths: ShapePathItem[];
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  color: string;
+  fill?: string;
+  label?: string;
+}
+
+export interface InkTextItem {
+  id: string;
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  fontSize: number;
+  latex?: string;
+}
+
+export interface MaskTapeItem {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  color: string;
+  revealed?: boolean;
+}
+
 export interface MapDocument {
   nodes: MindNode[];
   relations: RelationLink[];
   frames: MindFrame[];
   strokes: InkStroke[];
+  shapes?: InkShapeItem[];
+  layout?: MapLayout;
   view?: {
     panX: number;
     panY: number;
@@ -118,10 +177,73 @@ export interface InkPage {
   id: string;
   paperId?: string;
   strokes: InkStroke[];
+  texts?: InkTextItem[];
+  masks?: MaskTapeItem[];
+  shapes?: InkShapeItem[];
 }
 
 export interface InkDocument {
   pages: InkPage[];
+}
+
+export type DocBlockType =
+  | 'heading'
+  | 'paragraph'
+  | 'todo'
+  | 'list'
+  | 'callout'
+  | 'quote'
+  | 'code'
+  | 'table'
+  | 'math'
+  | 'ink'
+  | 'canvas'
+  | 'image'
+  | 'divider';
+
+export interface DocTodoItem {
+  id: string;
+  text: string;
+  checked: boolean;
+}
+
+export type DocBlock =
+  | { id: string; type: 'heading'; level: 1 | 2 | 3; text: string }
+  | { id: string; type: 'paragraph'; text: string; placeholder?: string }
+  | { id: string; type: 'todo'; items: DocTodoItem[] }
+  | { id: string; type: 'list'; style: 'bullet' | 'numbered'; items: string[] }
+  | { id: string; type: 'callout'; kind: 'tip' | 'info' | 'warn'; title: string; text: string }
+  | { id: string; type: 'quote'; text: string; source?: string }
+  | { id: string; type: 'code'; language: string; code: string }
+  | { id: string; type: 'table'; header: string[]; rows: string[][] }
+  | { id: string; type: 'math'; latex: string; caption?: string }
+  | { id: string; type: 'ink'; height: number; hint?: string; strokes: InkStroke[]; recognizedLatex?: string }
+  | { id: string; type: 'canvas'; height: number; shapes: InkShapeItem[]; caption?: string }
+  | { id: string; type: 'image'; src: string; caption?: string }
+  | { id: string; type: 'divider' };
+
+export interface DocDocument {
+  blocks: DocBlock[];
+  linkedNoteIds?: string[];
+}
+
+export interface StudyHighlight {
+  id: string;
+  page: number;
+  quote: string;
+  nodeId?: string;
+  color: SemanticColor;
+  createdAt: number;
+}
+
+export interface StudyDocument {
+  pdfBlobKey?: string;
+  pdfName: string;
+  isSamplePdf?: boolean;
+  totalPages?: number;
+  activePage?: number;
+  scale?: number;
+  highlights?: StudyHighlight[];
 }
 
 export interface NoteItem {
@@ -138,8 +260,10 @@ export interface NoteItem {
   paperId: string;
   createdAt: number;
   updatedAt: number;
+  docDoc?: DocDocument;
   mapDoc?: MapDocument;
   inkDoc?: InkDocument;
+  studyDoc?: StudyDocument;
 }
 
 export interface Notebook {
@@ -162,10 +286,18 @@ export interface Tag {
   color: SemanticColor;
 }
 
+export interface AiVisionPrefs {
+  enabled: boolean;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
 export interface AppPrefs {
   appearance: Appearance;
   sortMode: SortMode;
   sidebarOpen: boolean;
+  aiVision?: AiVisionPrefs;
 }
 
 export interface WorkspaceData {
@@ -177,7 +309,15 @@ export interface WorkspaceData {
   prefs: AppPrefs;
 }
 
-export type HomeSection = 'home' | 'recent' | 'starred' | 'notebook' | 'tags' | 'templates' | 'search' | 'trash';
+export type HomeSection =
+  | 'home'
+  | 'recent'
+  | 'starred'
+  | 'notebook'
+  | 'tags'
+  | 'templates'
+  | 'search'
+  | 'trash';
 
 export interface ThemeNodeStyle {
   fill: string;
@@ -234,6 +374,7 @@ export interface ThemeCatalogItem {
 
 export interface TemplateNodeSeed {
   title: string;
+  formula?: string;
   children?: TemplateNodeSeed[];
 }
 
@@ -246,11 +387,49 @@ export interface TemplateCatalogItem {
   root: TemplateNodeSeed;
 }
 
+export interface NoteTemplateCatalogItem {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  paper: string;
+  icon: string;
+  tags: string[];
+  blocks: Record<string, unknown>[];
+}
+
 export interface PaperCatalogItem {
   id: string;
   name: string;
   lightUrl: string;
   darkUrl: string;
+}
+
+export interface SymbolItem {
+  label?: string;
+  glyph?: string;
+  latex: string;
+}
+
+export interface SymbolGroup {
+  id: string;
+  name: string;
+  items: SymbolItem[];
+}
+
+export interface ShapeCatalogItem {
+  id: string;
+  name: string;
+  category: string;
+  viewBox: string;
+  defaultSize?: { w: number; h: number };
+  paths: ShapePathItem[];
+}
+
+export interface SampleDocCatalogItem {
+  id: string;
+  title: string;
+  markdown: string;
 }
 
 export function formatRelativeTime(ts: number): string {

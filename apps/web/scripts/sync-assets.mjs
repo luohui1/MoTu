@@ -1,9 +1,16 @@
 /**
- * 同步根目录共用素材库 `素材/` 到 `apps/web/public/motu-assets/`：
- *   - 导图主题 JSON -> themes.json
- *   - 导图模板 JSON -> templates.json
- *   - 手写纸张 SVG -> papers/*-(light|dark).svg + papers.json
- *   - 封面与空状态配图 -> images/*
+ * 同步根目录共用素材库 `素材/` 与 Web 运行库 Worker 到 `apps/web/public/`：
+ *   - 导图主题 JSON -> motu-assets/themes.json
+ *   - 导图模板 JSON -> motu-assets/templates.json
+ *   - 笔记块模板 JSON -> motu-assets/note-templates.json
+ *   - 公式符号库 JSON -> motu-assets/symbols.json
+ *   - 图形库 JSON -> motu-assets/shapes.json
+ *   - 示例 Markdown 文档 -> motu-assets/samples.json
+ *   - MFR 公式分词词表 -> motu-assets/mfr/vocab.json
+ *   - 手写纸张 SVG -> motu-assets/papers/* + papers.json
+ *   - 封面与空状态配图 -> motu-assets/images/*
+ *   - ONNX Runtime Web WASM/MJS -> public/ort/*
+ *   - PDF.js Worker -> public/pdf.worker.min.mjs
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,8 +18,11 @@ import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const assetsRoot = path.resolve(__dirname, '../../../素材');
-const outRoot = path.resolve(__dirname, '../public/motu-assets');
+const webRoot = path.resolve(__dirname, '..');
+const repoRoot = path.resolve(webRoot, '../..');
+const assetsRoot = path.join(repoRoot, '素材');
+const outRoot = path.join(webRoot, 'public/motu-assets');
+const ortOutRoot = path.join(webRoot, 'public/ort');
 
 const PAPER_NAMES = {
   blank: '空白纸',
@@ -60,6 +70,50 @@ function syncTemplates() {
     };
   });
   fs.writeFileSync(path.join(outRoot, 'templates.json'), JSON.stringify(list, null, 2), 'utf8');
+  return list.length;
+}
+
+function syncNoteTemplates() {
+  const srcDir = path.join(assetsRoot, '笔记模板');
+  const indexPath = path.join(srcDir, 'index.json');
+  let list = [];
+  if (fs.existsSync(indexPath)) {
+    const idx = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+    const items = Array.isArray(idx.templates) ? idx.templates : [];
+    for (const meta of items) {
+      const filePath = path.join(srcDir, meta.file ?? `${meta.id}.json`);
+      if (!fs.existsSync(filePath)) continue;
+      const body = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      list.push({
+        id: meta.id,
+        name: meta.name ?? body.name ?? meta.id,
+        category: meta.category ?? body.category ?? '通用',
+        description: meta.description ?? body.description ?? '',
+        paper: meta.paper ?? body.paper ?? 'blank',
+        icon: meta.icon ?? 'file-text',
+        tags: meta.tags ?? body.tags ?? [],
+        placeholders: body.placeholders ?? [],
+        blocks: Array.isArray(body.blocks) ? body.blocks : []
+      });
+    }
+  } else {
+    const files = fs.readdirSync(srcDir).filter((f) => f.endsWith('.json') && f !== 'index.json');
+    for (const f of files) {
+      const body = JSON.parse(fs.readFileSync(path.join(srcDir, f), 'utf8'));
+      list.push({
+        id: path.basename(f, '.json'),
+        name: body.name ?? path.basename(f, '.json'),
+        category: body.category ?? '通用',
+        description: body.description ?? '',
+        paper: body.paper ?? 'blank',
+        icon: 'file-text',
+        tags: body.tags ?? [],
+        placeholders: body.placeholders ?? [],
+        blocks: Array.isArray(body.blocks) ? body.blocks : []
+      });
+    }
+  }
+  fs.writeFileSync(path.join(outRoot, 'note-templates.json'), JSON.stringify(list, null, 2), 'utf8');
   return list.length;
 }
 
@@ -116,6 +170,87 @@ function syncImages() {
   return files.length;
 }
 
+function syncSymbols() {
+  const src = path.join(assetsRoot, '公式/symbols.json');
+  if (!fs.existsSync(src)) return 0;
+  const parsed = JSON.parse(fs.readFileSync(src, 'utf8'));
+  fs.copyFileSync(src, path.join(outRoot, 'symbols.json'));
+  return Array.isArray(parsed.groups) ? parsed.groups.length : 0;
+}
+
+function syncShapes() {
+  const src = path.join(assetsRoot, '图形库/shapes.json');
+  if (!fs.existsSync(src)) return 0;
+  const parsed = JSON.parse(fs.readFileSync(src, 'utf8'));
+  fs.copyFileSync(src, path.join(outRoot, 'shapes.json'));
+  return Array.isArray(parsed.shapes) ? parsed.shapes.length : 0;
+}
+
+function syncSamples() {
+  const srcDir = path.join(assetsRoot, '示例文档');
+  if (!fs.existsSync(srcDir)) return 0;
+  const skip = new Set(['README.md', 'SCHEMA.md', 'LICENSES.md']);
+  const files = fs
+    .readdirSync(srcDir)
+    .filter((f) => f.endsWith('.md') && !skip.has(f))
+    .sort();
+  const list = files.map((f) => {
+    const content = fs.readFileSync(path.join(srcDir, f), 'utf8').replace(/\r\n/g, '\n');
+    const headingMatch = content.match(/^#\s+(.+)$/m);
+    return {
+      id: path.basename(f, '.md'),
+      title: headingMatch ? headingMatch[1].trim() : path.basename(f, '.md'),
+      markdown: content
+    };
+  });
+  fs.writeFileSync(path.join(outRoot, 'samples.json'), JSON.stringify(list, null, 2), 'utf8');
+  return list.length;
+}
+
+function syncMfrVocab() {
+  const src = path.join(repoRoot, 'apps/harmony/entry/src/main/resources/rawfile/mfr/vocab.json');
+  if (!fs.existsSync(src)) return false;
+  const dstDir = path.join(outRoot, 'mfr');
+  fs.mkdirSync(dstDir, { recursive: true });
+  fs.copyFileSync(src, path.join(dstDir, 'vocab.json'));
+  return true;
+}
+
+function syncRuntimes() {
+  let ortCount = 0;
+  const ortSrc = path.join(webRoot, 'node_modules/onnxruntime-web/dist');
+  if (fs.existsSync(ortSrc)) {
+    ensureCleanDir(ortOutRoot);
+    const ortFiles = fs
+      .readdirSync(ortSrc)
+      .filter((f) => f.startsWith('ort-wasm') && (f.endsWith('.wasm') || f.endsWith('.mjs')));
+    for (const f of ortFiles) {
+      fs.copyFileSync(path.join(ortSrc, f), path.join(ortOutRoot, f));
+      ortCount += 1;
+    }
+  }
+
+  let pdfWorkerOk = false;
+  const pdfSrc = path.join(webRoot, 'node_modules/pdfjs-dist/build/pdf.worker.min.mjs');
+  if (fs.existsSync(pdfSrc)) {
+    fs.mkdirSync(path.join(webRoot, 'public'), { recursive: true });
+    fs.copyFileSync(pdfSrc, path.join(webRoot, 'public/pdf.worker.min.mjs'));
+    pdfWorkerOk = true;
+  }
+  const stdFontsSrc = path.join(webRoot, 'node_modules/pdfjs-dist/standard_fonts');
+  const stdFontsDst = path.join(webRoot, 'public/pdf_standard_fonts');
+  if (fs.existsSync(stdFontsSrc)) {
+    ensureCleanDir(stdFontsDst);
+    for (const f of fs.readdirSync(stdFontsSrc)) {
+      const srcFile = path.join(stdFontsSrc, f);
+      if (fs.statSync(srcFile).isFile()) {
+        fs.copyFileSync(srcFile, path.join(stdFontsDst, f));
+      }
+    }
+  }
+  return { ortCount, pdfWorkerOk };
+}
+
 if (!fs.existsSync(assetsRoot)) {
   console.error(`[motu-web] 未找到素材目录: ${assetsRoot}`);
   process.exit(1);
@@ -124,6 +259,15 @@ if (!fs.existsSync(assetsRoot)) {
 ensureCleanDir(outRoot);
 const themesCount = syncThemes();
 const templatesCount = syncTemplates();
+const noteTemplatesCount = syncNoteTemplates();
 const papersCount = syncPapers();
 const imagesCount = syncImages();
-console.log(`[motu-web] 已同步素材 -> 主题 ${themesCount} 套、模板 ${templatesCount} 套、纸张 ${papersCount} 种、图片 ${imagesCount} 张`);
+const symbolGroups = syncSymbols();
+const shapesCount = syncShapes();
+const samplesCount = syncSamples();
+const vocabOk = syncMfrVocab();
+const { ortCount, pdfWorkerOk } = syncRuntimes();
+
+console.log(
+  `[motu-web] 已同步素材 -> 主题 ${themesCount} 套、导图模板 ${templatesCount} 套、笔记模板 ${noteTemplatesCount} 套、纸张 ${papersCount} 种、图片 ${imagesCount} 张、符号组 ${symbolGroups} 组、图形 ${shapesCount} 个、示例 ${samplesCount} 篇、MFR词表=${vocabOk}、ORT文件=${ortCount}、PDFWorker=${pdfWorkerOk}`
+);

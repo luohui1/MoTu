@@ -10,9 +10,13 @@ export function drawInkStroke(ctx: CanvasRenderingContext2D, stroke: InkStroke):
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = stroke.color;
-  ctx.fillStyle = stroke.color;
-  ctx.globalAlpha = stroke.tool === 'highlighter' ? 0.34 : 1;
+  ctx.strokeStyle = stroke.tool === 'laser' ? '#EF4444' : stroke.color;
+  ctx.fillStyle = stroke.tool === 'laser' ? '#EF4444' : stroke.color;
+  ctx.globalAlpha = stroke.tool === 'highlighter' ? 0.34 : stroke.tool === 'pencil' ? 0.72 : 1;
+  if (stroke.tool === 'laser') {
+    ctx.shadowColor = 'rgba(239, 68, 68, 0.75)';
+    ctx.shadowBlur = 10;
+  }
 
   if (pts.length === 1) {
     ctx.beginPath();

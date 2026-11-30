@@ -1,7 +1,8 @@
 /**
  * 思维导图测量、贝塞尔连线计算、折叠隐藏、自动排版与 2x PNG 导出。
  */
-import { MapDocument, MindNode, semanticSpec, ThemeCatalogItem, ThemeVariant } from '../types';
+import { MapDocument, MapLayout, MindNode, semanticSpec, ThemeCatalogItem, ThemeVariant } from '../types';
+import { downloadText } from '../store/storage';
 
 export interface NodeBox {
   id: string;
@@ -26,16 +27,23 @@ export function estimateTextWidth(text: string, fontSize: number): number {
 export function measureNodeBox(node: MindNode): NodeBox {
   const isRoot = node.parentId === null;
   const fs = node.fontSize ?? (isRoot ? 17 : 14.5);
-  const minW = isRoot ? 148 : 112;
+  const minW = node.formula ? 186 : isRoot ? 148 : 112;
   const minH = isRoot ? 48 : 42;
-  const maxW = 340;
+  const maxW = 350;
   // 空标题保持简约空白框尺寸（不塞占位词长度）
   const rawW = node.title.length > 0 ? estimateTextWidth(node.title, fs) + (isRoot ? 54 : 46) : minW;
-  const w = node.w ?? Math.max(minW, Math.min(maxW, Math.round(rawW)));
+  const formulaW = node.formula ? Math.min(350, node.formula.length * 7.8 + 64) : 0;
+  const w = node.w ?? Math.max(minW, Math.min(maxW, Math.round(Math.max(rawW, formulaW))));
   const lines = node.title.length > 0 ? Math.max(1, Math.ceil(rawW / maxW)) : 1;
   let h = node.h ?? Math.max(minH, lines * Math.round(fs * 1.4) + (isRoot ? 20 : 16));
+  if (node.formula && node.formula.trim().length > 0) {
+    h += 32;
+  }
   if (node.body && node.body.trim().length > 0) {
     h += 22;
+  }
+  if (node.priority || node.progress !== undefined || node.pdfPage || node.flashcard) {
+    h += 20;
   }
   if (node.imageUrl) {
     h += 92;
@@ -89,8 +97,9 @@ export function computeVisibility(nodes: MindNode[]): {
   return { visibleIds, hiddenCounts };
 }
 
-/** 返回整洁分层自动排版后的节点数组 */
-export function autoLayoutNodes(nodes: MindNode[]): MindNode[] {
+/** 返回整洁分层自动排版后的节点数组（支持右向逻辑图 / 双侧脑图 / 向下组织图 / 自由画布） */
+export function autoLayoutNodes(nodes: MindNode[], layoutMode: MapLayout = 'logic-right'): MindNode[] {
+  if (layoutMode === 'free') return nodes;
   const childrenMap = new Map<string, MindNode[]>();
   const roots: MindNode[] = [];
   const idSet = new Set(nodes.map((n) => n.id));
@@ -111,8 +120,9 @@ export function autoLayoutNodes(nodes: MindNode[]): MindNode[] {
   }
 
   const gapX = 68;
-  const gapY = 20;
+  const gapY = 22;
   const subtreeH = new Map<string, number>();
+  const subtreeW = new Map<string, number>();
 
   const calcH = (node: MindNode): number => {
     const selfH = boxMap.get(node.id)?.h ?? 44;
@@ -135,29 +145,120 @@ export function autoLayoutNodes(nodes: MindNode[]): MindNode[] {
     return h;
   };
 
-  roots.forEach((r) => calcH(r));
-
-  const nextPos = new Map<string, { x: number; y: number }>();
-  const place = (node: MindNode, x: number, topY: number) => {
-    const box = boxMap.get(node.id)!;
-    const totalH = subtreeH.get(node.id) ?? box.h;
-    const cy = topY + totalH / 2 - box.h / 2;
-    nextPos.set(node.id, { x: Math.round(x), y: Math.round(cy) });
-    if (node.collapsed) return;
-    const kids = childrenMap.get(node.id) ?? [];
-    let curY = topY;
-    for (const k of kids) {
-      const kh = subtreeH.get(k.id) ?? (boxMap.get(k.id)?.h ?? 44);
-      place(k, x + box.w + gapX, curY);
-      curY += kh + gapY;
+  const calcW = (node: MindNode): number => {
+    const selfW = boxMap.get(node.id)?.w ?? 120;
+    if (node.collapsed) {
+      subtreeW.set(node.id, selfW);
+      return selfW;
     }
+    const kids = childrenMap.get(node.id) ?? [];
+    if (kids.length === 0) {
+      subtreeW.set(node.id, selfW);
+      return selfW;
+    }
+    let sum = 0;
+    kids.forEach((k, i) => {
+      if (i > 0) sum += 28;
+      sum += calcW(k);
+    });
+    const w = Math.max(selfW, sum);
+    subtreeW.set(node.id, w);
+    return w;
   };
 
-  let cursorY = 80;
-  for (const r of roots) {
-    const rh = subtreeH.get(r.id) ?? 60;
-    place(r, 90, cursorY);
-    cursorY += rh + 72;
+  roots.forEach((r) => {
+    calcH(r);
+    calcW(r);
+  });
+
+  const nextPos = new Map<string, { x: number; y: number }>();
+
+  if (layoutMode === 'org-down') {
+    const placeDown = (node: MindNode, leftX: number, topY: number) => {
+      const box = boxMap.get(node.id)!;
+      const totalW = subtreeW.get(node.id) ?? box.w;
+      const cx = leftX + totalW / 2 - box.w / 2;
+      nextPos.set(node.id, { x: Math.round(cx), y: Math.round(topY) });
+      if (node.collapsed) return;
+      const kids = childrenMap.get(node.id) ?? [];
+      let curX = leftX;
+      for (const k of kids) {
+        const kw = subtreeW.get(k.id) ?? (boxMap.get(k.id)?.w ?? 120);
+        placeDown(k, curX, topY + box.h + 56);
+        curX += kw + 28;
+      }
+    };
+    let cursorX = 80;
+    for (const r of roots) {
+      const rw = subtreeW.get(r.id) ?? 160;
+      placeDown(r, cursorX, 90);
+      cursorX += rw + 64;
+    }
+  } else if (layoutMode === 'mind-bi') {
+    const placeDir = (node: MindNode, x: number, topY: number, dir: 1 | -1) => {
+      const box = boxMap.get(node.id)!;
+      const totalH = subtreeH.get(node.id) ?? box.h;
+      const cy = topY + totalH / 2 - box.h / 2;
+      const actualX = dir === 1 ? x : x - box.w;
+      nextPos.set(node.id, { x: Math.round(actualX), y: Math.round(cy) });
+      if (node.collapsed) return;
+      const kids = childrenMap.get(node.id) ?? [];
+      let curY = topY;
+      for (const k of kids) {
+        const kh = subtreeH.get(k.id) ?? (boxMap.get(k.id)?.h ?? 44);
+        placeDir(k, dir === 1 ? actualX + box.w + gapX : actualX - gapX, curY, dir);
+        curY += kh + gapY;
+      }
+    };
+    let cursorY = 120;
+    for (const r of roots) {
+      const rBox = boxMap.get(r.id)!;
+      const kids = r.collapsed ? [] : childrenMap.get(r.id) ?? [];
+      const rightKids = kids.filter((_, idx) => idx % 2 === 0);
+      const leftKids = kids.filter((_, idx) => idx % 2 === 1);
+      const rightH = rightKids.reduce((acc, k, idx) => acc + (subtreeH.get(k.id) ?? 44) + (idx > 0 ? gapY : 0), 0);
+      const leftH = leftKids.reduce((acc, k, idx) => acc + (subtreeH.get(k.id) ?? 44) + (idx > 0 ? gapY : 0), 0);
+      const blockH = Math.max(rBox.h, rightH, leftH);
+      const rootX = 520;
+      const rootY = cursorY + blockH / 2 - rBox.h / 2;
+      nextPos.set(r.id, { x: rootX, y: Math.round(rootY) });
+
+      let ry = cursorY + (blockH - rightH) / 2;
+      for (const k of rightKids) {
+        const kh = subtreeH.get(k.id) ?? 44;
+        placeDir(k, rootX + rBox.w + gapX, ry, 1);
+        ry += kh + gapY;
+      }
+      let ly = cursorY + (blockH - leftH) / 2;
+      for (const k of leftKids) {
+        const kh = subtreeH.get(k.id) ?? 44;
+        placeDir(k, rootX - gapX, ly, -1);
+        ly += kh + gapY;
+      }
+      cursorY += blockH + 80;
+    }
+  } else {
+    const place = (node: MindNode, x: number, topY: number) => {
+      const box = boxMap.get(node.id)!;
+      const totalH = subtreeH.get(node.id) ?? box.h;
+      const cy = topY + totalH / 2 - box.h / 2;
+      nextPos.set(node.id, { x: Math.round(x), y: Math.round(cy) });
+      if (node.collapsed) return;
+      const kids = childrenMap.get(node.id) ?? [];
+      let curY = topY;
+      for (const k of kids) {
+        const kh = subtreeH.get(k.id) ?? (boxMap.get(k.id)?.h ?? 44);
+        place(k, x + box.w + gapX, curY);
+        curY += kh + gapY;
+      }
+    };
+
+    let cursorY = 80;
+    for (const r of roots) {
+      const rh = subtreeH.get(r.id) ?? 60;
+      place(r, 90, cursorY);
+      cursorY += rh + 72;
+    }
   }
 
   return nodes.map((n) => {
@@ -189,8 +290,19 @@ export function nodeSoftHex(node: MindNode, variant: ThemeVariant | undefined, d
   return dark ? sp.darkSoft : sp.soft;
 }
 
-/** 根据两个矩形左右相对位置选择最近水平/垂直连接点并生成三次贝塞尔路径 */
-export function buildTreeBezierPath(a: NodeBox, b: NodeBox): { d: string; mx: number; my: number } {
+/** 根据两个矩形相对位置智能生成水平或垂直三次贝塞尔曲线 */
+export function buildTreeBezierPath(a: NodeBox, b: NodeBox, layoutMode?: MapLayout): { d: string; mx: number; my: number } {
+  const verticalMode =
+    layoutMode === 'org-down' || (b.y >= a.y + a.h + 14 && b.x + b.w > a.x - 40 && b.x < a.x + a.w + 40);
+  if (verticalMode) {
+    const x1 = a.x + a.w / 2;
+    const y1 = a.y + a.h;
+    const x2 = b.x + b.w / 2;
+    const y2 = b.y;
+    const dy = Math.max(24, Math.abs(y2 - y1) * 0.48);
+    const d = `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`;
+    return { d, mx: (x1 + x2) / 2, my: (y1 + y2) / 2 };
+  }
   const acx = a.x + a.w / 2;
   const bcx = b.x + b.w / 2;
   let x1 = a.x + a.w;
@@ -426,4 +538,135 @@ function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: n
   ctx.arcTo(x, y + h, x, y, rad);
   ctx.arcTo(x, y, x + w, y, rad);
   ctx.closePath();
+}
+
+/** 导出导图层级大纲为标准 Markdown */
+export function mindMapToMarkdown(title: string, nodes: MindNode[]): string {
+  const childrenMap = new Map<string | null, MindNode[]>();
+  for (const n of nodes) {
+    const key = n.parentId ?? null;
+    const list = childrenMap.get(key) ?? [];
+    list.push(n);
+    childrenMap.set(key, list);
+  }
+  const lines: string[] = [`# ${title || '墨图思维导图'}`, ''];
+  const walk = (parentId: string | null, depth: number) => {
+    for (const node of childrenMap.get(parentId) ?? []) {
+      const indent = depth === 0 ? '' : '  '.repeat(depth - 1) + '- ';
+      const formulaPart = node.formula ? ` \`$${node.formula}$\`` : '';
+      const pagePart = node.pdfPage ? ` [P.${node.pdfPage}]` : '';
+      lines.push(`${indent}${node.title || '(空白卡片)'}${formulaPart}${pagePart}`);
+      if (node.body) {
+        lines.push(`${'  '.repeat(depth)}  > ${node.body.replace(/\n/g, ' ')}`);
+      }
+      walk(node.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  return lines.join('\n');
+}
+
+function escapeXml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/** 导出标准 OPML 2.0 大纲文件（兼容 XMind / MarginNote /幕布互导） */
+export function mindMapToOpml(title: string, nodes: MindNode[]): string {
+  const childrenMap = new Map<string | null, MindNode[]>();
+  for (const n of nodes) {
+    const key = n.parentId ?? null;
+    const list = childrenMap.get(key) ?? [];
+    list.push(n);
+    childrenMap.set(key, list);
+  }
+  const walk = (parentId: string | null, indent: string): string[] => {
+    const out: string[] = [];
+    for (const node of childrenMap.get(parentId) ?? []) {
+      const noteAttr = [node.formula ? `$$${node.formula}$$` : '', node.body ?? '', node.pdfPage ? `[PDF P.${node.pdfPage}]` : '']
+        .filter(Boolean)
+        .join(' | ');
+      const kids = childrenMap.get(node.id) ?? [];
+      if (kids.length === 0) {
+        out.push(`${indent}<outline text="${escapeXml(node.title)}"${noteAttr ? ` _note="${escapeXml(noteAttr)}"` : ''} />`);
+      } else {
+        out.push(`${indent}<outline text="${escapeXml(node.title)}"${noteAttr ? ` _note="${escapeXml(noteAttr)}"` : ''}>`);
+        out.push(...walk(node.id, `${indent}  `));
+        out.push(`${indent}</outline>`);
+      }
+    }
+    return out;
+  };
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<opml version="2.0">',
+    `  <head><title>${escapeXml(title || '墨图思维导图')}</title></head>`,
+    '  <body>',
+    ...walk(null, '    '),
+    '  </body>',
+    '</opml>'
+  ].join('\n');
+}
+
+/** 导出无损矢量 SVG 思维导图 */
+export function exportMindMapSvg(
+  title: string,
+  doc: MapDocument,
+  variant: ThemeVariant | undefined,
+  dark: boolean
+): void {
+  const { visibleIds } = computeVisibility(doc.nodes);
+  const visNodes = doc.nodes.filter((n) => visibleIds.has(n.id));
+  if (visNodes.length === 0) return;
+  const boxes = visNodes.map((n) => ({ node: n, box: measureNodeBox(n) }));
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const { box } of boxes) {
+    minX = Math.min(minX, box.x);
+    minY = Math.min(minY, box.y);
+    maxX = Math.max(maxX, box.x + box.w);
+    maxY = Math.max(maxY, box.y + box.h);
+  }
+  const pad = 56;
+  const w = Math.max(320, Math.round(maxX - minX + pad * 2));
+  const h = Math.max(240, Math.round(maxY - minY + pad * 2));
+  const ox = pad - minX;
+  const oy = pad - minY;
+  const boxMap = new Map(boxes.map((b) => [b.box.id, b.box]));
+  const bg = variant?.canvas.background ?? (dark ? '#151820' : '#F7F6F2');
+
+  const paths = visNodes
+    .filter((n) => n.parentId && boxMap.has(n.parentId) && boxMap.has(n.id))
+    .map((n) => {
+      const { d } = buildTreeBezierPath(boxMap.get(n.parentId!)!, boxMap.get(n.id)!, doc.layout);
+      const col = nodeAccentHex(n, variant, dark);
+      return `<path d="${d}" stroke="${col}" stroke-width="2.2" fill="none" stroke-linecap="round" />`;
+    });
+
+  const rects = boxes.map(({ node, box }) => {
+    const isRoot = node.parentId === null;
+    const accent = nodeAccentHex(node, variant, dark);
+    const soft = nodeSoftHex(node, variant, dark);
+    const solid = node.fill === 'solid' || isRoot;
+    const fillCol = solid ? accent : soft;
+    const txtCol = solid ? '#FFFFFF' : dark ? '#EDF0F5' : '#17191E';
+    return `<g><rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.h}" rx="${node.shape === 'pill' ? box.h / 2 : 12}" fill="${fillCol}" stroke="${accent}" stroke-width="1.5" /><text x="${box.x + box.w / 2}" y="${box.y + box.h / 2 + 5}" text-anchor="middle" font-size="14" font-family="sans-serif" fill="${txtCol}">${escapeXml(node.title)}</text></g>`;
+  });
+
+  const svg = [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`,
+    `<rect width="${w}" height="${h}" fill="${bg}" />`,
+    `<g transform="translate(${ox}, ${oy})">`,
+    ...paths,
+    ...rects,
+    '</g>',
+    '</svg>'
+  ].join('\n');
+
+  downloadText(`${title.trim() || '墨图导图'}.svg`, svg, 'image/svg+xml;charset=utf-8');
 }

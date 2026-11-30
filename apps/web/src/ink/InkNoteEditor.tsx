@@ -3,19 +3,30 @@ import {
   ChevronLeft,
   Download,
   Eraser,
+  Eye,
+  EyeOff,
   FileText,
   Highlighter,
   Lasso,
-  PenTool,
+  PanelLeft,
   Pencil,
+  PenTool,
   Plus,
   Redo2,
+  Sigma,
+  Sparkles,
+  Square,
   Trash2,
-  Undo2
+  Undo2,
+  Wand2
 } from 'lucide-react';
 import {
+  AiVisionPrefs,
   InkDocument,
+  InkPage,
   InkStroke,
+  InkTextItem,
+  MaskTapeItem,
   NoteItem,
   PaperCatalogItem,
   StrokeTool,
@@ -23,11 +34,19 @@ import {
 } from '../types';
 import { drawInkStroke, exportInkPagePng, hitTestStroke } from './strokeRenderer';
 import { uid } from '../store/storage';
+import { MathView } from '../formula/MathView';
+import { recognizeStrokesFormula } from '../formula/formulaOcr';
 
 interface InkNoteEditorProps {
   note: NoteItem;
   papers: PaperCatalogItem[];
   dark: boolean;
+  aiVision?: AiVisionPrefs;
+  onOpenFormulaStudio?: (opts: {
+    initialLatex: string;
+    initialTab?: 'symbols' | 'handwrite';
+    onApply: (latex: string) => void;
+  }) => void;
   onBack: () => void;
   onUpdateNote: (patch: Partial<NoteItem>) => void;
 }
@@ -41,6 +60,8 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   note,
   papers,
   dark,
+  aiVision,
+  onOpenFormulaStudio,
   onBack,
   onUpdateNote
 }) => {
@@ -56,15 +77,20 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   const [penColor, setPenColor] = useState(dark ? '#EDF0F5' : '#17191E');
   const [penWidth, setPenWidth] = useState(3.2);
   const [paperModal, setPaperModal] = useState(false);
+  const [railOpen, setRailOpen] = useState(false);
   const [titleDraft, setTitleDraft] = useState(note.title);
   const [lassoIds, setLassoIds] = useState<string[]>([]);
   const [lassoPoly, setLassoPoly] = useState<Array<{ x: number; y: number }>>([]);
+  const [laserStrokes, setLaserStrokes] = useState<InkStroke[]>([]);
+  const [maskDraft, setMaskDraft] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const [ocrBusy, setOcrBusy] = useState(false);
+  const [ocrMsg, setOcrMsg] = useState('');
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const activeStrokeRef = useRef<InkStroke | null>(null);
   const draggingLassoRef = useRef<{ startX: number; startY: number } | null>(null);
 
-  const curPage = doc.pages[Math.min(pageIdx, doc.pages.length - 1)];
+  const curPage: InkPage = doc.pages[Math.min(pageIdx, doc.pages.length - 1)];
   const activePaperId = curPage.paperId || note.paperId || 'ruled-7mm';
   const activePaper = papers.find((p) => p.id === activePaperId);
   const paperUrl = activePaper ? (dark ? activePaper.darkUrl : activePaper.lightUrl) : '';
@@ -78,6 +104,15 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     setRedoStack([]);
     setDoc(next);
     onUpdateNote({ inkDoc: next, updatedAt: Date.now() });
+  };
+
+  const patchCurPage = (updater: (p: InkPage) => InkPage, pushUndo = true) => {
+    const nextPages = doc.pages.map((p, idx) => (idx === pageIdx ? updater(p) : p));
+    if (pushUndo) {
+      commitDoc({ pages: nextPages });
+    } else {
+      setDoc({ pages: nextPages });
+    }
   };
 
   const handleUndo = () => {
@@ -128,6 +163,9 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
         ctx.restore();
       }
     }
+    for (const ls of laserStrokes) {
+      drawInkStroke(ctx, ls);
+    }
     if (activeStrokeRef.current) {
       drawInkStroke(ctx, activeStrokeRef.current);
     }
@@ -143,6 +181,19 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+      ctx.restore();
+    }
+    if (maskDraft) {
+      ctx.save();
+      ctx.strokeStyle = '#E59917';
+      ctx.fillStyle = 'rgba(229, 153, 23, 0.35)';
+      ctx.setLineDash([5, 4]);
+      const x = Math.min(maskDraft.x0, maskDraft.x1);
+      const y = Math.min(maskDraft.y0, maskDraft.y1);
+      const w = Math.abs(maskDraft.x1 - maskDraft.x0);
+      const h = Math.abs(maskDraft.y1 - maskDraft.y0);
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeRect(x, y, w, h);
       ctx.restore();
     }
   };
@@ -163,13 +214,18 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
     const pt = toLocalCoords(e);
+    setOcrMsg('');
 
     if (tool === 'eraser') {
       const remaining = curPage.strokes.filter((s) => !hitTestStroke(s, pt.x, pt.y));
       if (remaining.length !== curPage.strokes.length) {
-        const nextPages = doc.pages.map((p, idx) => (idx === pageIdx ? { ...p, strokes: remaining } : p));
-        commitDoc({ pages: nextPages });
+        patchCurPage((p) => ({ ...p, strokes: remaining }));
       }
+      return;
+    }
+
+    if (tool === 'mask') {
+      setMaskDraft({ x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y });
       return;
     }
 
@@ -187,7 +243,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
       id: uid('st'),
       tool,
       color: penColor,
-      width: tool === 'highlighter' ? Math.max(16, penWidth * 4.5) : penWidth,
+      width: tool === 'highlighter' ? Math.max(16, penWidth * 4.5) : tool === 'laser' ? 4.5 : penWidth,
       points: [pt]
     };
     redrawCanvas();
@@ -199,9 +255,13 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     if (tool === 'eraser' && e.buttons > 0) {
       const remaining = curPage.strokes.filter((s) => !hitTestStroke(s, pt.x, pt.y));
       if (remaining.length !== curPage.strokes.length) {
-        const nextPages = doc.pages.map((p, idx) => (idx === pageIdx ? { ...p, strokes: remaining } : p));
-        commitDoc({ pages: nextPages });
+        patchCurPage((p) => ({ ...p, strokes: remaining }));
       }
+      return;
+    }
+
+    if (tool === 'mask' && maskDraft) {
+      setMaskDraft((prev) => (prev ? { ...prev, x1: pt.x, y1: pt.y } : null));
       return;
     }
 
@@ -210,19 +270,17 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
         const dx = pt.x - draggingLassoRef.current.startX;
         const dy = pt.y - draggingLassoRef.current.startY;
         draggingLassoRef.current = { startX: pt.x, startY: pt.y };
-        const nextPages = doc.pages.map((p, idx) =>
-          idx === pageIdx
-            ? {
-                ...p,
-                strokes: p.strokes.map((s) =>
-                  lassoIds.includes(s.id)
-                    ? { ...s, points: s.points.map((q) => ({ ...q, x: q.x + dx, y: q.y + dy })) }
-                    : s
-                )
-              }
-            : p
+        patchCurPage(
+          (p) => ({
+            ...p,
+            strokes: p.strokes.map((s) =>
+              lassoIds.includes(s.id)
+                ? { ...s, points: s.points.map((q) => ({ ...q, x: q.x + dx, y: q.y + dy })) }
+                : s
+            )
+          }),
+          false
         );
-        setDoc({ pages: nextPages });
         return;
       }
       if (lassoPoly.length > 0) {
@@ -241,6 +299,19 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   };
 
   const handlePointerUp = () => {
+    if (maskDraft) {
+      const x = Math.min(maskDraft.x0, maskDraft.x1);
+      const y = Math.min(maskDraft.y0, maskDraft.y1);
+      const w = Math.abs(maskDraft.x1 - maskDraft.x0);
+      const h = Math.abs(maskDraft.y1 - maskDraft.y0);
+      setMaskDraft(null);
+      if (w > 24 && h > 16) {
+        const tape: MaskTapeItem = { id: uid('msk'), x, y, w, h, color: '#F59E0B', revealed: false };
+        patchCurPage((p) => ({ ...p, masks: [...(p.masks ?? []), tape] }));
+      }
+      return;
+    }
+
     if (draggingLassoRef.current) {
       draggingLassoRef.current = null;
       onUpdateNote({ inkDoc: doc, updatedAt: Date.now() });
@@ -263,10 +334,16 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     const finished = activeStrokeRef.current;
     if (!finished) return;
     activeStrokeRef.current = null;
-    const nextPages = doc.pages.map((p, idx) =>
-      idx === pageIdx ? { ...p, strokes: [...p.strokes, finished] } : p
-    );
-    commitDoc({ pages: nextPages });
+
+    if (finished.tool === 'laser') {
+      setLaserStrokes((prev) => [...prev, finished]);
+      setTimeout(() => {
+        setLaserStrokes((prev) => prev.filter((x) => x.id !== finished.id));
+      }, 950);
+      return;
+    }
+
+    patchCurPage((p) => ({ ...p, strokes: [...p.strokes, finished] }));
   };
 
   const addPage = () => {
@@ -276,10 +353,38 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   };
 
   const applyPaper = (paperId: string) => {
-    const nextPages = doc.pages.map((p, idx) => (idx === pageIdx ? { ...p, paperId } : p));
-    commitDoc({ pages: nextPages });
+    patchCurPage((p) => ({ ...p, paperId }));
     onUpdateNote({ paperId, updatedAt: Date.now() });
     setPaperModal(false);
+  };
+
+  const handleRecognizeLasso = async () => {
+    const selectedStrokes = curPage.strokes.filter((s) => lassoIds.includes(s.id));
+    if (selectedStrokes.length === 0) return;
+    setOcrBusy(true);
+    setOcrMsg('正在调用 AI 公式识别...');
+    try {
+      const res = await recognizeStrokesFormula(selectedStrokes, aiVision, (p) => setOcrMsg(p.message));
+      const allPts = selectedStrokes.flatMap((s) => s.points);
+      const maxY = Math.max(...allPts.map((p) => p.y));
+      const minX = Math.min(...allPts.map((p) => p.x));
+      const sticker: InkTextItem = {
+        id: uid('itx'),
+        x: Math.max(40, Math.min(PAGE_W - 260, minX)),
+        y: Math.min(PAGE_H - 90, maxY + 18),
+        text: '识别公式',
+        latex: res.latex,
+        color: '#245BDB',
+        fontSize: 18
+      };
+      patchCurPage((p) => ({ ...p, texts: [...(p.texts ?? []), sticker] }));
+      setOcrMsg(`已识别公式 (${res.elapsedMs}ms)`);
+      setLassoIds([]);
+    } catch (e) {
+      setOcrMsg(e instanceof Error ? e.message : String(e));
+    } finally {
+      setOcrBusy(false);
+    }
   };
 
   return (
@@ -289,6 +394,13 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
         <div className="editor-left">
           <button className="icon-round-btn" onClick={onBack} title="返回书架">
             <ChevronLeft size={20} />
+          </button>
+          <button
+            className={`icon-round-btn ${railOpen ? 'active' : ''}`}
+            onClick={() => setRailOpen((r) => !r)}
+            title="页面缩略图栏"
+          >
+            <PanelLeft size={17} />
           </button>
           <Pencil size={17} style={{ color: 'var(--accent)', flexShrink: 0 }} />
           <input
@@ -314,6 +426,34 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
           <button className="icon-round-btn" disabled={redoStack.length === 0} onClick={handleRedo} title="重做">
             <Redo2 size={17} />
           </button>
+          {onOpenFormulaStudio && (
+            <button
+              className="top-label-btn"
+              onClick={() =>
+                onOpenFormulaStudio({
+                  initialLatex: '',
+                  initialTab: 'handwrite',
+                  onApply: (latex) => {
+                    if (!latex) return;
+                    const sticker: InkTextItem = {
+                      id: uid('itx'),
+                      x: 160,
+                      y: 120 + (curPage.texts?.length ?? 0) * 68,
+                      text: '公式贴纸',
+                      latex,
+                      color: penColor,
+                      fontSize: 18
+                    };
+                    patchCurPage((p) => ({ ...p, texts: [...(p.texts ?? []), sticker] }));
+                  }
+                })
+              }
+              title="插入 KaTeX 公式贴纸或手写识图"
+            >
+              <Sigma size={15} />
+              <span>公式贴纸</span>
+            </button>
+          )}
           <button className="top-label-btn" onClick={() => setPaperModal(true)}>
             <FileText size={15} />
             <span>{activePaper?.name ?? '纸张'}</span>
@@ -322,27 +462,6 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
             <Plus size={15} />
             <span>加一页</span>
           </button>
-          {doc.pages.length > 1 && (
-            <div style={{ display: 'inline-flex', gap: 3, margin: '0 4px' }}>
-              {doc.pages.map((pg, idx) => (
-                <button
-                  key={pg.id}
-                  onClick={() => setPageIdx(idx)}
-                  style={{
-                    width: 24,
-                    height: 24,
-                    borderRadius: 999,
-                    fontSize: 11,
-                    fontWeight: 600,
-                    background: idx === pageIdx ? 'var(--accent)' : 'var(--bg-pill)',
-                    color: idx === pageIdx ? 'var(--on-accent)' : 'var(--text-secondary)'
-                  }}
-                >
-                  {idx + 1}
-                </button>
-              ))}
-            </div>
-          )}
           <button
             className="icon-round-btn"
             onClick={() => exportInkPagePng(titleDraft || note.title, curPage, dark)}
@@ -353,144 +472,340 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
         </div>
       </header>
 
-      {/* 手写纸张视口（书写时不暗屏不闪动） */}
-      <div
-        style={{
-          flex: 1,
-          overflowY: 'auto',
-          display: 'flex',
-          justifyContent: 'center',
-          padding: '24px 86px 40px',
-          position: 'relative'
-        }}
-      >
+      <div style={{ flex: 1, minHeight: 0, display: 'flex', position: 'relative' }}>
+        {/* 左侧折叠页面缩略图导航 */}
+        {railOpen && (
+          <aside
+            style={{
+              width: 170,
+              borderRight: '1px solid var(--line-subtle)',
+              background: 'var(--bg-sidebar)',
+              padding: 12,
+              overflowY: 'auto',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+              flexShrink: 0
+            }}
+          >
+            <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-tertiary)' }}>
+              页面导航 ({doc.pages.length})
+            </div>
+            {doc.pages.map((pg, idx) => (
+              <button
+                key={pg.id}
+                onClick={() => setPageIdx(idx)}
+                style={{
+                  borderRadius: 10,
+                  padding: 6,
+                  border: idx === pageIdx ? '2px solid var(--accent)' : '1px solid var(--line-subtle)',
+                  background: 'var(--bg-content)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                  textAlign: 'left'
+                }}
+              >
+                <div
+                  style={{
+                    height: 86,
+                    width: '100%',
+                    borderRadius: 6,
+                    background: 'var(--bg-paper)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: 11,
+                    color: 'var(--text-tertiary)'
+                  }}
+                >
+                  第 {idx + 1} 页 ({pg.strokes.length} 笔)
+                </div>
+              </button>
+            ))}
+            <button className="btn-secondary" style={{ height: 32, fontSize: 12 }} onClick={addPage}>
+              <Plus size={13} />
+              <span>新增空白页</span>
+            </button>
+          </aside>
+        )}
+
+        {/* 手写纸张视口 */}
         <div
           style={{
-            width: PAGE_W,
-            maxWidth: '100%',
-            aspectRatio: `${PAGE_W} / ${PAGE_H}`,
-            borderRadius: 16,
-            backgroundColor: 'var(--bg-paper)',
-            backgroundImage: paperUrl ? `url("${paperUrl}")` : undefined,
-            backgroundSize: 'cover',
-            backgroundPosition: 'top center',
-            boxShadow: 'var(--shadow-float)',
-            border: '1px solid var(--line-subtle)',
-            position: 'relative',
-            overflow: 'hidden'
+            flex: 1,
+            overflowY: 'auto',
+            display: 'flex',
+            justifyContent: 'center',
+            padding: '24px 86px 56px',
+            position: 'relative'
           }}
         >
-          <canvas
-            ref={canvasRef}
+          <div
             style={{
-              width: '100%',
-              height: '100%',
-              display: 'block',
-              touchAction: 'none',
-              cursor: tool === 'eraser' ? 'cell' : tool === 'lasso' ? 'crosshair' : 'crosshair'
+              width: PAGE_W,
+              maxWidth: '100%',
+              aspectRatio: `${PAGE_W} / ${PAGE_H}`,
+              borderRadius: 16,
+              backgroundColor: 'var(--bg-paper)',
+              backgroundImage: paperUrl ? `url("${paperUrl}")` : undefined,
+              backgroundSize: 'cover',
+              backgroundPosition: 'top center',
+              boxShadow: 'var(--shadow-float)',
+              border: '1px solid var(--line-subtle)',
+              position: 'relative',
+              overflow: 'hidden'
             }}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-          />
-        </div>
+          >
+            <canvas
+              ref={canvasRef}
+              style={{
+                width: '100%',
+                height: '100%',
+                display: 'block',
+                touchAction: 'none',
+                cursor: tool === 'eraser' ? 'cell' : 'crosshair'
+              }}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+            />
 
-        {/* 右侧悬浮 Pen Kit 笔栏 */}
-        <div className="ink-dock">
-          <button
-            className={`ink-nib-btn ${tool === 'fountain' ? 'active' : ''}`}
-            onClick={() => setTool('fountain')}
-            title="钢笔（支持压感笔锋）"
-          >
-            <PenTool size={18} />
-          </button>
-          <button
-            className={`ink-nib-btn ${tool === 'ballpoint' ? 'active' : ''}`}
-            onClick={() => setTool('ballpoint')}
-            title="圆珠笔（均匀滑顺）"
-          >
-            <Pencil size={18} />
-          </button>
-          <button
-            className={`ink-nib-btn ${tool === 'highlighter' ? 'active' : ''}`}
-            onClick={() => setTool('highlighter')}
-            title="荧光笔（半透明高亮）"
-          >
-            <Highlighter size={18} />
-          </button>
-          <button
-            className={`ink-nib-btn ${tool === 'eraser' ? 'active' : ''}`}
-            onClick={() => setTool('eraser')}
-            title="笔画橡皮擦"
-          >
-            <Eraser size={18} />
-          </button>
-          <button
-            className={`ink-nib-btn ${tool === 'lasso' ? 'active' : ''}`}
-            onClick={() => setTool('lasso')}
-            title="套索框选移动"
-          >
-            <Lasso size={18} />
-          </button>
-
-          <div style={{ width: 28, height: 1, background: 'var(--line-subtle)' }} />
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 5, alignItems: 'center' }}>
-            {[2, 3.5, 6].map((w) => (
-              <button
-                key={w}
-                onClick={() => setPenWidth(w)}
-                title={`线宽 ${w}`}
+            {/* 记忆胶带遮挡块：点击翻开自测或删去 */}
+            {(curPage.masks ?? []).map((m) => (
+              <div
+                key={m.id}
+                onClick={() =>
+                  patchCurPage((p) => ({
+                    ...p,
+                    masks: (p.masks ?? []).map((x) => (x.id === m.id ? { ...x, revealed: !x.revealed } : x))
+                  }))
+                }
+                onDoubleClick={() =>
+                  patchCurPage((p) => ({
+                    ...p,
+                    masks: (p.masks ?? []).filter((x) => x.id !== m.id)
+                  }))
+                }
                 style={{
-                  width: 24,
-                  height: 24,
-                  borderRadius: '50%',
+                  position: 'absolute',
+                  left: `${(m.x / PAGE_W) * 100}%`,
+                  top: `${(m.y / PAGE_H) * 100}%`,
+                  width: `${(m.w / PAGE_W) * 100}%`,
+                  height: `${(m.h / PAGE_H) * 100}%`,
+                  borderRadius: 8,
+                  background: m.revealed ? 'rgba(245, 158, 11, 0.16)' : '#F59E0B',
+                  border: '1.5px solid #D97706',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  background: Math.abs(penWidth - w) < 0.8 ? 'var(--accent-soft)' : 'transparent'
+                  gap: 4,
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  color: m.revealed ? '#B45309' : '#FFFFFF',
+                  cursor: 'pointer',
+                  userSelect: 'none'
+                }}
+                title="单击切换遮挡/查看，双击移除胶带"
+              >
+                {m.revealed ? <Eye size={13} /> : <EyeOff size={13} />}
+                <span>{m.revealed ? '点击盖回' : '记忆遮挡中'}</span>
+              </div>
+            ))}
+
+            {/* KaTeX 公式与富文本贴纸叠加层 */}
+            {(curPage.texts ?? []).map((tx) => (
+              <div
+                key={tx.id}
+                style={{
+                  position: 'absolute',
+                  left: `${(tx.x / PAGE_W) * 100}%`,
+                  top: `${(tx.y / PAGE_H) * 100}%`,
+                  padding: '6px 12px',
+                  borderRadius: 12,
+                  background: 'var(--bg-elevated)',
+                  backdropFilter: 'blur(8px)',
+                  border: '1px solid var(--line-subtle)',
+                  boxShadow: 'var(--shadow-card)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  maxWidth: '72%'
                 }}
               >
-                <span
-                  style={{
-                    width: w * 2.1,
-                    height: w * 2.1,
-                    borderRadius: '50%',
-                    background: 'var(--text-primary)'
-                  }}
-                />
-              </button>
+                <div style={{ fontSize: 14, color: tx.color }}>
+                  {tx.latex ? <MathView latex={tx.latex} /> : tx.text}
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    patchCurPage((p) => ({
+                      ...p,
+                      texts: (p.texts ?? []).filter((x) => x.id !== tx.id)
+                    }))
+                  }
+                  style={{ fontSize: 12, color: 'var(--text-tertiary)' }}
+                  title="移除公式贴纸"
+                >
+                  ×
+                </button>
+              </div>
             ))}
           </div>
 
-          <div style={{ width: 28, height: 1, background: 'var(--line-subtle)' }} />
-
-          {TEXT_INK_COLORS.slice(0, 6).map((c) => {
-            const actual = c === '#17191E' && dark ? '#EDF0F5' : c;
-            return (
-              <button
-                key={c}
-                className={`color-swatch-dot ${penColor === actual ? 'active' : ''}`}
-                style={{ background: actual }}
-                onClick={() => setPenColor(actual)}
-                title={actual}
-              />
-            );
-          })}
-
-          {curPage.strokes.length > 0 && (
-            <button
-              className="ink-nib-btn"
-              style={{ color: 'var(--danger)' }}
-              title="清空本页笔迹"
-              onClick={() => {
-                const nextPages = doc.pages.map((p, idx) => (idx === pageIdx ? { ...p, strokes: [] } : p));
-                commitDoc({ pages: nextPages });
-              }}
+          {/* 套索选中浮动菜单：识别公式 / 换色 / 删除 */}
+          {(lassoIds.length > 0 || ocrMsg) && (
+            <div
+              className="bottom-dock-pill"
+              style={{ position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', zIndex: 40 }}
             >
-              <Trash2 size={17} />
-            </button>
+              {lassoIds.length > 0 && (
+                <>
+                  <span style={{ fontSize: 12, fontWeight: 700, padding: '0 6px' }}>已圈选 {lassoIds.length} 笔</span>
+                  <button
+                    className="primary"
+                    disabled={ocrBusy}
+                    onClick={() => void handleRecognizeLasso()}
+                  >
+                    <Sparkles size={13} />
+                    <span>{ocrBusy ? '识别中...' : '识别公式贴纸'}</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      patchCurPage((p) => ({
+                        ...p,
+                        strokes: p.strokes.map((s) => (lassoIds.includes(s.id) ? { ...s, color: '#245BDB' } : s))
+                      }));
+                    }}
+                  >
+                    染蓝色
+                  </button>
+                  <button
+                    style={{ color: 'var(--danger)' }}
+                    onClick={() => {
+                      patchCurPage((p) => ({
+                        ...p,
+                        strokes: p.strokes.filter((s) => !lassoIds.includes(s.id))
+                      }));
+                      setLassoIds([]);
+                    }}
+                  >
+                    删除笔迹
+                  </button>
+                </>
+              )}
+              {ocrMsg && <span style={{ fontSize: 12, padding: '0 8px', color: 'var(--accent)' }}>{ocrMsg}</span>}
+            </div>
           )}
+
+          {/* 右侧悬浮 Pen Kit 3.0 笔栏 */}
+          <div className="ink-dock">
+            <button
+              className={`ink-nib-btn ${tool === 'fountain' ? 'active' : ''}`}
+              onClick={() => setTool('fountain')}
+              title="钢笔（支持压感笔锋）"
+            >
+              <PenTool size={18} />
+            </button>
+            <button
+              className={`ink-nib-btn ${tool === 'ballpoint' ? 'active' : ''}`}
+              onClick={() => setTool('ballpoint')}
+              title="圆珠笔（均匀滑顺）"
+            >
+              <Pencil size={18} />
+            </button>
+            <button
+              className={`ink-nib-btn ${tool === 'highlighter' ? 'active' : ''}`}
+              onClick={() => setTool('highlighter')}
+              title="荧光笔（半透明高亮）"
+            >
+              <Highlighter size={18} />
+            </button>
+            <button
+              className={`ink-nib-btn ${tool === 'laser' ? 'active' : ''}`}
+              onClick={() => setTool('laser')}
+              title="演示激光笔（轨迹自动渐隐）"
+            >
+              <Wand2 size={18} />
+            </button>
+            <button
+              className={`ink-nib-btn ${tool === 'mask' ? 'active' : ''}`}
+              onClick={() => setTool('mask')}
+              title="记忆遮挡胶带（拖拽覆盖重点自测）"
+            >
+              <Square size={17} />
+            </button>
+            <button
+              className={`ink-nib-btn ${tool === 'eraser' ? 'active' : ''}`}
+              onClick={() => setTool('eraser')}
+              title="笔画橡皮擦"
+            >
+              <Eraser size={18} />
+            </button>
+            <button
+              className={`ink-nib-btn ${tool === 'lasso' ? 'active' : ''}`}
+              onClick={() => setTool('lasso')}
+              title="套索框选（支持移动与 AI 识别手写公式）"
+            >
+              <Lasso size={18} />
+            </button>
+
+            <div style={{ width: 28, height: 1, background: 'var(--line-subtle)' }} />
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5, alignItems: 'center' }}>
+              {[2, 3.5, 6].map((w) => (
+                <button
+                  key={w}
+                  onClick={() => setPenWidth(w)}
+                  title={`线宽 ${w}`}
+                  style={{
+                    width: 24,
+                    height: 24,
+                    borderRadius: '50%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    background: Math.abs(penWidth - w) < 0.8 ? 'var(--accent-soft)' : 'transparent'
+                  }}
+                >
+                  <span
+                    style={{
+                      width: w * 2.1,
+                      height: w * 2.1,
+                      borderRadius: '50%',
+                      background: 'var(--text-primary)'
+                    }}
+                  />
+                </button>
+              ))}
+            </div>
+
+            <div style={{ width: 28, height: 1, background: 'var(--line-subtle)' }} />
+
+            {TEXT_INK_COLORS.slice(0, 6).map((c) => {
+              const actual = c === '#17191E' && dark ? '#EDF0F5' : c;
+              return (
+                <button
+                  key={c}
+                  className={`color-swatch-dot ${penColor === actual ? 'active' : ''}`}
+                  style={{ background: actual }}
+                  onClick={() => setPenColor(actual)}
+                  title={actual}
+                />
+              );
+            })}
+
+            {curPage.strokes.length > 0 && (
+              <button
+                className="ink-nib-btn"
+                style={{ color: 'var(--danger)' }}
+                title="清空本页笔迹"
+                onClick={() => patchCurPage((p) => ({ ...p, strokes: [] }))}
+              >
+                <Trash2 size={17} />
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
