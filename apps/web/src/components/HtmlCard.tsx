@@ -8,6 +8,8 @@ export function createHtmlCard(file: NoteFile, x: number, y: number): CanvasMedi
   return { id: uid('html'), kind: 'html', src: file.id, x, y, w: 320, h: 230 };
 }
 
+export type HtmlCardInsertHandler = (file: NoteFile) => void;
+
 export function HtmlFileChoices({ files = [], onInsert }: { files?: NoteFile[]; onInsert: (file: NoteFile) => void }) {
   const entries = files.filter(isHtmlFile);
   return (

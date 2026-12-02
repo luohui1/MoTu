@@ -274,7 +274,7 @@ export async function loadWorkspace(accountEmail?: string): Promise<WorkspaceDat
   return seed;
 }
 
-export async function saveWorkspace(data: WorkspaceData, accountEmail?: string, obsoleteMedia?: string): Promise<void> {
+export async function saveWorkspace(data: WorkspaceData, accountEmail?: string, obsoleteMedia?: string[]): Promise<void> {
   const dbKey = getDbKey(accountEmail);
   const lsKey = getLsKey(accountEmail);
 
@@ -291,28 +291,33 @@ export async function saveWorkspace(data: WorkspaceData, accountEmail?: string, 
   }
 }
 
-async function saveWorkspaceToDb(dbKey: string, data: WorkspaceData, obsoleteMedia?: string): Promise<void> {
+async function saveWorkspaceToDb(dbKey: string, data: WorkspaceData, obsoleteMedia?: string[]): Promise<void> {
   const db = await openDb();
   try {
     await new Promise<void>((resolve, reject) => {
-      const src = obsoleteMedia?.startsWith('idb://') ? obsoleteMedia : undefined;
-      const tx = db.transaction(src ? [STORE_NAME, MEDIA_STORE] : STORE_NAME, 'readwrite');
+      const candidates = new Set(obsoleteMedia?.filter((src) => src.startsWith('idb://')));
+      const tx = db.transaction(candidates.size ? [STORE_NAME, MEDIA_STORE] : STORE_NAME, 'readwrite');
       const workspace = tx.objectStore(STORE_NAME);
       workspace.put(data, dbKey);
-      if (src) {
+      if (candidates.size) {
         const request = workspace.openCursor();
         request.onsuccess = () => {
           const cursor = request.result;
           if (cursor) {
             try {
-              if (!usesMedia(cursor.value as WorkspaceData, src)) cursor.continue();
+              for (const src of candidates) {
+                if (usesMedia(cursor.value as WorkspaceData, src)) candidates.delete(src);
+              }
+              if (candidates.size) cursor.continue();
             } catch {
               // 无法验证引用时保留附件。
             }
             return;
           }
-          if (!usesMediaInLocalWorkspaces(src) && ![...activeBackupReferences].some((refs) => refs.has(src))) {
-            tx.objectStore(MEDIA_STORE).delete(src.slice('idb://'.length));
+          for (const src of candidates) {
+            if (!usesMediaInLocalWorkspaces(src) && ![...activeBackupReferences].some((refs) => refs.has(src))) {
+              tx.objectStore(MEDIA_STORE).delete(src.slice('idb://'.length));
+            }
           }
         };
       }

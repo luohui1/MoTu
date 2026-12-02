@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import {
   ArrowLeft,
   DotsThree,
@@ -40,7 +40,7 @@ import { MathView } from '../formula/MathView';
 import { recognizeStrokesFormula } from '../formula/formulaOcr';
 import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
 import { mediaDrop } from '../components/mediaDrop';
-import { createHtmlCard, HtmlFileChoices } from '../components/HtmlCard';
+import { createHtmlCard, HtmlFileChoices, type HtmlCardInsertHandler } from '../components/HtmlCard';
 import type { SelectedShapePayload, ShapeStyleConfig } from '../components/ShapeStudioPanel';
 import { CanvasWidgetsOverlay } from '../components/CanvasWidgetsOverlay';
 import { FormulaWidgetsLayer } from '../formula/FormulaWidgetsLayer';
@@ -49,6 +49,7 @@ import { InlineFormulaAnchor, InlineMathToolbar } from '../formula/InlineMathToo
 const ShapeStudioPanel = lazy(() => import('../components/ShapeStudioPanel').then((module) => ({ default: module.ShapeStudioPanel })));
 
 interface InkNoteEditorProps {
+  htmlInsertRef?: React.Ref<HtmlCardInsertHandler>;
   note: NoteItem;
   papers: PaperCatalogItem[];
   shapesCatalog?: ShapeCatalogItem[];
@@ -83,6 +84,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   aiVision,
   initialPenPopoverOpen,
   onOpenMediaModal,
+  htmlInsertRef,
   onBack,
   onUpdateNote
 }) => {
@@ -648,6 +650,15 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   const isHandMode = activeBrush.tool === 'hand';
   const canvasCursor = isHandMode ? 'grab' : activeBrush.tool === 'eraser' ? 'cell' : 'crosshair';
 
+  const insertHtmlFile: HtmlCardInsertHandler = (file) => {
+    const offset = ((curPage.media?.length ?? 0) % 5) * 24;
+    const card = createHtmlCard(file, 180 + offset, 220 + offset);
+    patchCurPage((page) => ({ ...page, media: [...(page.media ?? []), card] }));
+    setSelectedWidget({ kind: 'media', id: card.id });
+    setInsertOpen(false);
+  };
+  useImperativeHandle(htmlInsertRef, () => insertHtmlFile);
+
   const insertMedia = (results: MediaInsertResult[]) => {
     const pageId = doc.pages[pageIdx].id;
     const current = docRef.current;
@@ -1028,13 +1039,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
 
       {insertOpen && (
         <div className="popover-menu" style={{ position: 'absolute', top: 62, left: '50%', zIndex: 30 }}>
-          <HtmlFileChoices files={note.files} onInsert={(file) => {
-            const offset = ((curPage.media?.length ?? 0) % 5) * 24;
-            const card = createHtmlCard(file, 180 + offset, 220 + offset);
-            patchCurPage((page) => ({ ...page, media: [...(page.media ?? []), card] }));
-            setSelectedWidget({ kind: 'media', id: card.id });
-            setInsertOpen(false);
-          }} />
+          <HtmlFileChoices files={note.files} onInsert={insertHtmlFile} />
           <button type="button" title="原地插入可编辑公式组件" onClick={() => { setInsertOpen(false); openInlineMathOnInkPage(); }}>
             <FunctionIcon size={14} />公式
           </button>

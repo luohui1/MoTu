@@ -1,6 +1,6 @@
-import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { mediaDrop } from '../components/mediaDrop';
-import { createHtmlCard, HtmlFileChoices } from '../components/HtmlCard';
+import { createHtmlCard, HtmlFileChoices, type HtmlCardInsertHandler } from '../components/HtmlCard';
 import {
   ArrowBendUpRight,
   ArrowLeft,
@@ -81,6 +81,7 @@ import { InlineFormulaAnchor, InlineMathToolbar } from '../formula/InlineMathToo
 const ShapeStudioPanel = lazy(() => import('../components/ShapeStudioPanel').then((module) => ({ default: module.ShapeStudioPanel })));
 
 interface MindMapEditorProps {
+  htmlInsertRef?: React.Ref<HtmlCardInsertHandler>;
   note: NoteItem;
   themes: ThemeCatalogItem[];
   shapesCatalog?: ShapeCatalogItem[];
@@ -125,6 +126,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   onSelectNodeId,
   onJumpToPdfPage,
   onOpenMediaModal,
+  htmlInsertRef,
   onBack,
   onUpdateNote
 }) => {
@@ -1153,6 +1155,17 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     setCompMenuOpen(false);
   };
 
+  const insertHtmlFile: HtmlCardInsertHandler = (file) => {
+    const current = docRef.current;
+    const offset = ((current.mediaItems?.length ?? 0) % 5) * 24;
+    const card = createHtmlCard(file, Math.round((vpSize.w / 2 - pan.x) / zoom - 160 + offset),
+      Math.round((vpSize.h / 2 - pan.y) / zoom - 115 + offset));
+    commitDoc({ ...current, mediaItems: [...(current.mediaItems ?? []), card] });
+    setSelectedWidget({ kind: 'media', id: card.id });
+    setCompMenuOpen(false);
+  };
+  useImperativeHandle(htmlInsertRef, () => insertHtmlFile);
+
   const insertMediaWidgets = (results: MediaInsertResult[]) => {
     const cx = Math.round((vpSize.w / 2 - pan.x) / zoom - 150);
     const cy = Math.round((vpSize.h / 2 - pan.y) / zoom - 100);
@@ -2179,15 +2192,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-tertiary)', padding: '2px 8px 6px' }}>
               插入画布素材
             </div>
-            <HtmlFileChoices files={note.files} onInsert={(file) => {
-              const current = docRef.current;
-              const offset = ((current.mediaItems?.length ?? 0) % 5) * 24;
-              const card = createHtmlCard(file, Math.round((vpSize.w / 2 - pan.x) / zoom - 160 + offset),
-                Math.round((vpSize.h / 2 - pan.y) / zoom - 115 + offset));
-              commitDoc({ ...current, mediaItems: [...(current.mediaItems ?? []), card] });
-              setSelectedWidget({ kind: 'media', id: card.id });
-              setCompMenuOpen(false);
-            }} />
+            <HtmlFileChoices files={note.files} onInsert={insertHtmlFile} />
             <button
               type="button"
               onMouseDown={(e) => e.preventDefault()}

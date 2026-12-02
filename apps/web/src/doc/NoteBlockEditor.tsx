@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -57,7 +57,7 @@ import { drawInkStroke, hitTestStroke } from '../ink/strokeRenderer';
 import { PenCaseDock } from '../ink/PenCaseDock';
 import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
 import { mediaDrop } from '../components/mediaDrop';
-import { createHtmlCard, HtmlFileChoices } from '../components/HtmlCard';
+import { createHtmlCard, HtmlFileChoices, type HtmlCardInsertHandler } from '../components/HtmlCard';
 import { SmartAudioPlayer, SmartImage, SmartVideoPlayer } from '../components/MediaRenderer';
 import type { SelectedShapePayload, ShapeStyleConfig } from '../components/ShapeStudioPanel';
 import { CanvasWidgetsOverlay, type SelectedWidget } from '../components/CanvasWidgetsOverlay';
@@ -69,6 +69,7 @@ import { InlineFormulaAnchor, InlineMathToolbar } from '../formula/InlineMathToo
 const ShapeStudioPanel = lazy(() => import('../components/ShapeStudioPanel').then((module) => ({ default: module.ShapeStudioPanel })));
 
 interface NoteBlockEditorProps {
+  htmlInsertRef?: React.Ref<HtmlCardInsertHandler>;
   note: NoteItem;
   allNotes: NoteItem[];
   appearance: Appearance;
@@ -444,6 +445,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   onUpdateNote,
   onBack,
   onOpenMediaModal,
+  htmlInsertRef,
   onOpenOrCreateWikiNote,
   onExportMarkdown
 }) => {
@@ -1216,6 +1218,15 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
     commitPaper({ cards, strokes: moveCardInk(docStrokesRef.current, htmlCards, cards) }, removed);
   };
 
+  const insertHtmlFile: HtmlCardInsertHandler = (file) => {
+    const offset = (htmlCards.length % 5) * 24;
+    const card = createHtmlCard(file, 72 + offset, 145 + offset);
+    changeHtmlCards([...htmlCards, card]);
+    setSelectedWidget({ kind: 'media', id: card.id });
+    setInsertMenuOpen(false);
+  };
+  useImperativeHandle(htmlInsertRef, () => insertHtmlFile);
+
   const handleInsertComponent = (type: DocBlockType) => {
     setInsertMenuOpen(false);
     if ((type === 'image' || type === 'video' || type === 'audio') && onOpenMediaModal) {
@@ -1321,13 +1332,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
         <>
           <div style={{ position: 'fixed', inset: 0, zIndex: 170 }} onClick={() => setInsertMenuOpen(false)} />
           <div className="doc-insert-popover">
-            <HtmlFileChoices files={note.files} onInsert={(file) => {
-              const offset = (htmlCards.length % 5) * 24;
-              const card = createHtmlCard(file, 72 + offset, 145 + offset);
-              changeHtmlCards([...htmlCards, card]);
-              setSelectedWidget({ kind: 'media', id: card.id });
-              setInsertMenuOpen(false);
-            }} />
+            <HtmlFileChoices files={note.files} onInsert={insertHtmlFile} />
             <button
               type="button"
               className="doc-insert-item"

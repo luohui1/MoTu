@@ -20,7 +20,7 @@ export function noteFilePath(input: string): string {
   return parts.join('/');
 }
 
-export function uniqueNoteFilePath(path: string, files: NoteFile[]): string {
+export function uniqueNoteFilePath(path: string, files: { path: string }[]): string {
   const occupied = new Set(files.map((file) => file.path));
   if (!occupied.has(path)) return path;
   const dot = path.lastIndexOf('.');
@@ -28,6 +28,18 @@ export function uniqueNoteFilePath(path: string, files: NoteFile[]): string {
   let attempt = 2;
   while (occupied.has(`${path.slice(0, split)} (${attempt})${path.slice(split)}`)) attempt++;
   return `${path.slice(0, split)} (${attempt})${path.slice(split)}`;
+}
+
+export function noteFileFolders(note: NoteItem, files = noteFiles(note)): string[] {
+  const folders = new Set<string>();
+  const add = (path: string) => {
+    for (let i = path.length; i > 0; i = path.lastIndexOf('/', i - 1)) {
+      folders.add(path.slice(0, i));
+    }
+  };
+  (note.fileFolders ?? []).forEach(add);
+  for (const { path } of files) add(path.slice(0, Math.max(0, path.lastIndexOf('/'))));
+  return [...folders].sort((a, b) => a.localeCompare(b, 'zh-CN'));
 }
 
 export function updateNoteMedia(note: NoteItem, replace: (src: string, kind: string, label?: string) => string): NoteItem {

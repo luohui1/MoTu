@@ -111,9 +111,9 @@ export async function prepareHtmlTemplate(kind: HtmlTemplateKind, media?: File) 
   })));
 }
 
-export function addHtmlTemplate(existing: NoteFile[], template: NoteFile[], kind: HtmlTemplateKind) {
+export function addHtmlTemplate(existing: NoteFile[], template: NoteFile[], kind: HtmlTemplateKind, folders: string[]) {
   const base = HTML_TEMPLATE_NAMES[kind];
-  const occupied = new Set(existing.map((file) => file.path.split('/')[0]));
+  const occupied = new Set([...folders, ...existing.map((file) => file.path)].map((path) => path.split('/')[0]));
   let folder = base;
   for (let i = 2; occupied.has(folder); i++) folder = `${base} (${i})`;
   return [...existing, ...template.map((file) => ({ ...file, path: `${folder}/${file.path}` }))];

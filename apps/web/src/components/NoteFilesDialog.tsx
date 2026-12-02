@@ -1,79 +1,99 @@
-import React, { useEffect, useState } from 'react';
-import { X } from '@phosphor-icons/react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  CaretRight, Code, File as FileIcon, Folder, FolderSimplePlus, Function as FunctionIcon,
+  Image, PencilSimple, Plus, Stack, Swap, Trash, UploadSimple, Video, WaveSine, X
+} from '@phosphor-icons/react';
 import type { NoteFile, NoteItem } from '../types';
-import { isHtmlFile, noteFilePath, noteFiles, noteUsesHtmlFile, uniqueNoteFilePath, updateNoteMedia } from '../store/noteFiles';
+import { isHtmlFile, noteFileFolders, noteFilePath, noteFiles, noteUsesHtmlFile, uniqueNoteFilePath, updateNoteMedia } from '../store/noteFiles';
 import { loadMediaBlob, saveMediaBlob, uid } from '../store/storage';
 import { addHtmlTemplate, HTML_TEMPLATE_NAMES, prepareHtmlTemplate, type HtmlTemplateKind } from '../store/htmlTemplates';
 import { htmlFileDependencies } from '../store/htmlPreview';
+import './NoteFilesDialog.css';
 
 interface NoteFilesDialogProps {
   note: NoteItem;
-  onUpdate: (update: (current: NoteItem) => NoteItem, relink?: boolean, obsolete?: string) => void;
+  onUpdate: (update: (current: NoteItem) => NoteItem, relink?: boolean, obsolete?: string[]) => void;
+  onInsert?: (file: NoteFile) => void;
   onClose: () => void;
 }
 
-function FileTree({ files, render }: { files: NoteFile[]; render: (file: NoteFile) => React.ReactNode }) {
-  const folders = new Map<string, NoteFile[]>();
-  const leaves: NoteFile[] = [];
-  for (const file of files) {
-    const slash = file.path.indexOf('/');
-    if (slash < 0) {
-      leaves.push(file);
-    } else {
-      const name = file.path.slice(0, slash);
-      if (!folders.has(name)) folders.set(name, []);
-      folders.get(name)!.push({ ...file, path: file.path.slice(slash + 1) });
-    }
-  }
-  return (
-    <ul>
-      {[...folders.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, children]) => (
-        <li key={`dir:${name}`}><details open><summary>{name}</summary><FileTree files={children} render={render} /></details></li>
-      ))}
-      {leaves.sort((a, b) => a.path.localeCompare(b.path)).map((file) => <li key={file.id}>{render(file)}</li>)}
-    </ul>
-  );
+type TreeItem = { kind: 'folder'; path: string } | { kind: 'file'; path: string; file: NoteFile };
+type PathAction = { kind: 'folder' } | { kind: 'rename' | 'move'; item: TreeItem };
+const templates = [
+  { kind: 'function', icon: FunctionIcon, description: '绘制曲线，调节函数参数' },
+  { kind: 'wave', icon: WaveSine, description: '切换振型，观察驻波变化' },
+  { kind: 'image', icon: Image, description: '把本地图片嵌入 HTML' },
+  { kind: 'video', icon: Video, description: '用 HTML 播放本地视频' }
+] as const;
+
+const parentPath = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
+const basename = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+const within = (path: string, folder: string) => path === folder || path.startsWith(folder + '/');
+const join = (dir: string, name: string) => dir ? `${dir}/${name}` : name;
+const contains = (item: TreeItem, path: string) => item.kind === 'folder' ? within(path, item.path) : path === item.path;
+
+function fileIcon(file: NoteFile) {
+  if (isHtmlFile(file)) return Code;
+  if (file.type.startsWith('image/')) return Image;
+  if (file.type.startsWith('video/')) return Video;
+  return FileIcon;
 }
 
-export function NoteFilesDialog({ note, onUpdate, onClose }: NoteFilesDialogProps) {
+export function NoteFilesDialog({ note, onUpdate, onInsert, onClose }: NoteFilesDialogProps) {
+  const uploadInput = useRef<HTMLInputElement>(null);
+  const mediaInputs = useRef<Partial<Record<'image' | 'video', HTMLInputElement | null>>>({});
   const [directory, setDirectory] = useState('');
+  const [closedFolders, setClosedFolders] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
-  const [missing, setMissing] = useState<Set<string> | null>(null);
+  const [missing, setMissing] = useState<Set<string>>(new Set());
+  const [lastTemplateId, setLastTemplateId] = useState('');
+  const [pathAction, setPathAction] = useState<PathAction | null>(null);
+  const [pathValue, setPathValue] = useState('');
   const [editing, setEditing] = useState<{ id?: string; path: string; html: string } | null>(null);
   const files = noteFiles(note);
+  const folders = noteFileFolders(note, files);
+  const currentDirectory = folders.includes(directory) ? directory : '';
   const sources = JSON.stringify(files.map((file) => file.src));
+  const lastTemplate = files.find((file) => file.id === lastTemplateId);
+
   useEffect(() => {
     let cancelled = false;
-    setMissing(null);
     void Promise.all((JSON.parse(sources) as string[]).map(async (src) => await loadMediaBlob(src) ? null : src))
       .then((list) => { if (!cancelled) setMissing(new Set(list.filter((src): src is string => src !== null))); });
     return () => { cancelled = true; };
   }, [sources]);
 
-  const run = async (action: () => Promise<void>) => {
+  const run = async (action: () => void | Promise<void>) => {
     if (busy) return;
     setBusy(true);
     setError('');
     try {
       await action();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '文件无法保存。');
+      setError(cause instanceof Error ? cause.message : '文件操作失败，请重试。');
     } finally {
       setBusy(false);
     }
   };
 
   const add = (uploads: File[]) => run(async () => {
+    if (!uploads.length) return;
     const pending = await Promise.all(uploads.map(async (file): Promise<NoteFile> => ({
       id: uid('file'),
-      path: noteFilePath([directory.trim(), file.name].filter(Boolean).join('/')),
+      path: noteFilePath(join(currentDirectory, file.name)),
       type: file.type,
       src: await saveMediaBlob(file, true)
     })));
     onUpdate((current) => {
       const files = noteFiles(current);
-      for (const file of pending) files.push({ ...file, path: uniqueNoteFilePath(file.path, files) });
+      const occupied = [...files, ...noteFileFolders(current, files).map((path) => ({ path }))];
+      for (const file of pending) {
+        const entry = { ...file, path: uniqueNoteFilePath(file.path, occupied) };
+        files.push(entry);
+        occupied.push(entry);
+      }
       return { ...current, files };
     });
   });
@@ -90,121 +110,319 @@ export function NoteFilesDialog({ note, onUpdate, onClose }: NoteFilesDialogProp
     }, true);
   });
 
-  const remove = (file: NoteFile) => run(async () => {
-    let referenced = false;
-    updateNoteMedia(note, (src) => {
-      if (src === file.src) referenced = true;
-      return src;
-    });
-    if (referenced || noteUsesHtmlFile(note, file.id)) {
-      throw new Error('此文件仍被媒体卡片或正文引用，请先删除相关内容。');
-    }
-    const entries = files.filter((entry) => entry.id !== file.id && isHtmlFile(entry));
+  const describeDependencies = async (changed: NoteFile[], includeMovedEntries = false) => {
+    const paths = new Set(changed.map((file) => file.path));
+    const entries = files.filter((file) => isHtmlFile(file) && (includeMovedEntries || !paths.has(file.path)));
     const affected = await Promise.all(entries.map(async (entry) => {
-      if (missing?.has(entry.src)) return null;
-      return (await htmlFileDependencies(entry, files)).has(file.path) ? entry.path : null;
+      if (missing.has(entry.src)) return null;
+      const dependencies = await htmlFileDependencies(entry, files);
+      return (dependencies.size && paths.has(entry.path) || [...dependencies].some((path) => paths.has(path))) ? entry.path : null;
     }));
     const affectedPaths = affected.filter(Boolean);
-    const warning = affectedPaths.length ? `\n以下 HTML 文件引用了此附件，移除后可能无法正常显示：\n${affectedPaths.join('\n')}` : '';
-    if (window.confirm(`从此笔记移除「${file.path}」？${warning}`)) {
-      onUpdate((current) => ({
-        ...current,
-        files: noteFiles(current).filter((entry) => entry.id !== file.id || entry.src !== file.src)
-      }), false, file.id.startsWith('legacy:') ? undefined : file.src);
+    return affectedPaths.length ? `\n以下 HTML 文件的相对路径引用可能失效：\n${affectedPaths.join('\n')}` : '';
+  };
+
+  const remove = (item: TreeItem) => run(async () => {
+    const removed = files.filter((file) => contains(item, file.path));
+    const sources = new Set(removed.map((file) => file.src));
+    let referenced = false;
+    updateNoteMedia(note, (src) => {
+      if (sources.has(src)) referenced = true;
+      return src;
+    });
+    if (referenced || removed.some((file) => noteUsesHtmlFile(note, file.id))) {
+      throw new Error('所选内容仍被卡片或正文引用，请先移除相关卡片或正文。');
     }
+    const detail = item.kind === 'folder' && removed.length ? `及其中的 ${removed.length} 个文件` : '';
+    if (!window.confirm(`从此笔记移除「${item.path}」${detail}？${await describeDependencies(removed)}`)) return;
+    const removedIds = new Set(removed.map(({ id }) => id));
+    onUpdate((current) => {
+      const currentFiles = noteFiles(current);
+      return {
+        ...current,
+        files: currentFiles.filter((file) => !removedIds.has(file.id)),
+        fileFolders: noteFileFolders(current, currentFiles).filter((path) => item.kind !== 'folder' || !within(path, item.path))
+      };
+    }, false, removed.filter((file) => !file.id.startsWith('legacy:')).map((file) => file.src));
+  });
+
+  const showPathAction = (action: PathAction) => {
+    setError('');
+    setEditing(null);
+    setPathAction(action);
+    setPathValue(action.kind === 'folder' ? '' : action.kind === 'rename' ? basename(action.item.path) : parentPath(action.item.path));
+  };
+
+  const savePathAction = () => run(async () => {
+    if (!pathAction) return;
+    if (pathAction.kind === 'folder') {
+      const path = noteFilePath(join(currentDirectory, pathValue));
+      if (folders.includes(path) || files.some((file) => file.path === path || within(path, file.path))) {
+        throw new Error('目标路径已存在或被文件占用。');
+      }
+      onUpdate((current) => ({ ...current, fileFolders: [...(current.fileFolders ?? []), path] }));
+    } else {
+      const { item, kind } = pathAction;
+      const name = kind === 'rename' ? noteFilePath(pathValue) : basename(item.path);
+      if (name.includes('/')) throw new Error('名称不能包含斜杠。');
+      if (item.kind === 'file' && isHtmlFile(item.file) && !/\.html?$/i.test(name)) {
+        throw new Error('HTML 文件名需要以 .html 或 .htm 结尾。');
+      }
+      const next = join(kind === 'move' ? pathValue : parentPath(item.path), name);
+      if (next !== item.path) {
+        if (folders.includes(next) || files.some((file) => file.path === next)) throw new Error('目标路径已存在。');
+        if (item.kind === 'folder' && within(next, item.path)) throw new Error('不能移动到自己的子文件夹。');
+        const moved = files.filter((file) => contains(item, file.path));
+        const warning = await describeDependencies(moved, true);
+        if (warning && !window.confirm(`更改「${item.path}」的路径？${warning}`)) return;
+        const rebase = (path: string) => contains(item, path) ? next + path.slice(item.path.length) : path;
+        onUpdate((current) => {
+          const files = noteFiles(current);
+          return {
+            ...current,
+            files: files.map((file) => {
+              const path = rebase(file.path);
+              return path === file.path ? file : { ...file, path };
+            }),
+            fileFolders: noteFileFolders(current, files).map((path) => item.kind === 'folder' ? rebase(path) : path)
+          };
+        });
+        if (item.kind === 'folder') setDirectory((value) => rebase(value));
+      }
+    }
+    setPathAction(null);
+  });
+
+  const editHtml = (file: NoteFile) => run(async () => {
+    const blob = await loadMediaBlob(file.src);
+    if (!blob) throw new Error('HTML 入口附件缺失，请重新关联。');
+    setPathAction(null);
+    setEditing({ id: file.id, path: file.path, html: await blob.text() });
   });
 
   const saveHtml = () => run(async () => {
     if (!editing) return;
     const path = noteFilePath(editing.path);
     if (!/\.html?$/i.test(path)) throw new Error('HTML 文件名需要以 .html 或 .htm 结尾。');
-    if (files.some((file) => file.id !== editing.id && file.path === path)) throw new Error('此路径下已有文件。');
+    if (folders.includes(path) || files.some((file) => file.id !== editing.id && within(path, file.path))) {
+      throw new Error('目标路径已存在或被文件占用。');
+    }
+    const previous = files.find((entry) => entry.id === editing.id);
     const src = await saveMediaBlob(new Blob([editing.html], { type: 'text/html' }), true);
     const file = { id: editing.id ?? uid('file'), path, type: 'text/html', src };
-    const previous = files.find((entry) => entry.id === editing.id);
     onUpdate((current) => ({
       ...current,
       files: [...noteFiles(current).filter((entry) => entry.id !== file.id), file]
-    }), false, previous?.id.startsWith('legacy:') ? undefined : previous?.src);
+    }), false, previous && !previous.id.startsWith('legacy:') ? [previous.src] : []);
     setEditing(null);
   });
 
   const addTemplate = (kind: HtmlTemplateKind, media?: File) => run(async () => {
     const template = await prepareHtmlTemplate(kind, media);
-    onUpdate((current) => ({ ...current, files: addHtmlTemplate(noteFiles(current), template, kind) }));
+    onUpdate((current) => {
+      const files = noteFiles(current);
+      return { ...current, files: addHtmlTemplate(files, template, kind, noteFileFolders(current, files)) };
+    });
+    setLastTemplateId(template[0].id);
   });
 
-  return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <section className="modal-card" role="dialog" aria-modal="true" aria-label="笔记文件空间" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-head">
-          <strong>{note.title || '无标题笔记'} · 文件空间</strong>
-          <button className="icon-round-btn" type="button" autoFocus onClick={onClose} aria-label="关闭文件空间"><X size={16} /></button>
-        </div>
-        <div className="modal-body">
-          <div onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
-            onDrop={(event) => {
-              event.preventDefault();
-              void add(Array.from(event.dataTransfer.files));
-            }}>
-            <label>上传到目录（可选） <input value={directory} onChange={(e) => setDirectory(e.target.value)} placeholder="例如：函数演示/assets" /></label>
-            <label style={{ display: 'block', marginTop: 8 }}>添加或拖入文件 <input type="file" multiple disabled={busy} onChange={(e) => {
-              void add(Array.from(e.currentTarget.files ?? []));
-              e.currentTarget.value = '';
-            }} /></label>
-          </div>
-          {error && <p role="alert">{error}</p>}
-          <button type="button" disabled={busy} onClick={() => setEditing({
-            path: [directory.trim(), 'index.html'].filter(Boolean).join('/'),
-            html: '<h1>HTML 容器</h1>\n'
-          })}>新建 HTML</button>
-          <details>
-            <summary>从 HTML 模板新建</summary>
-            <button type="button" disabled={busy} onClick={() => void addTemplate('function')}>函数图像</button>
-            <button type="button" disabled={busy} onClick={() => void addTemplate('wave')}>驻波演示</button>
-            {(['image', 'video'] as const).map((kind) => (
-              <label key={kind} style={{ display: 'block' }}>
-                {HTML_TEMPLATE_NAMES[kind]}模板 <input type="file" accept={`${kind}/*`} disabled={busy} onChange={(e) => {
-                  const file = e.currentTarget.files?.[0];
-                  if (file) void addTemplate(kind, file);
-                  e.currentTarget.value = '';
-                }} />
-              </label>
-            ))}
-          </details>
-          {editing && (
-            <div className="doc-code-box">
-              <label>HTML 文件路径 <input value={editing.path} onChange={(e) => setEditing({ ...editing, path: e.target.value })} /></label>
-              <textarea className="doc-code-textarea" aria-label="HTML 源码" spellCheck={false} rows={12} value={editing.html}
-                onChange={(e) => setEditing({ ...editing, html: e.target.value })} />
-              <button type="button" disabled={busy} onClick={() => void saveHtml()}>保存 HTML</button>
-              <button type="button" onClick={() => setEditing(null)}>取消编辑</button>
-            </div>
-          )}
-          {!files.length && <p>这篇笔记还没有文件。</p>}
-          <div aria-label="文件清单">
-            <FileTree files={files} render={(leaf) => {
-              const file = files.find((entry) => entry.id === leaf.id)!;
-              return <>
-                <span title={file.path}>{leaf.path}</span>{' '}
-                {isHtmlFile(file) && !missing?.has(file.src) && (
-                  <button type="button" disabled={busy} onClick={() => void run(async () => {
-                    const blob = await loadMediaBlob(file.src);
-                    if (!blob) throw new Error('HTML 入口附件缺失，请重新关联。');
-                    setEditing({ id: file.id, path: file.path, html: await blob.text() });
-                  })}>编辑 HTML</button>
-                )}
-                {missing?.has(file.src) && (
-                  <label>附件缺失，重新关联 <input type="file" disabled={busy} onChange={(e) => {
+  const actions = (item: TreeItem) => (
+    <>
+      <button type="button" className="icon-round-btn" disabled={busy} onClick={() => showPathAction({ kind: 'rename', item })}
+        title="重命名" aria-label={`重命名 ${item.path}`}><PencilSimple size={16} /></button>
+      <button type="button" className="icon-round-btn" disabled={busy} onClick={() => showPathAction({ kind: 'move', item })}
+        title="移动" aria-label={`移动 ${item.path}`}><Swap size={16} /></button>
+      <button type="button" className="icon-round-btn note-files-delete" disabled={busy} onClick={() => void remove(item)}
+        title="删除" aria-label={`删除 ${item.path}`}><Trash size={16} /></button>
+    </>
+  );
+
+  const tree = new Map<string, TreeItem[]>();
+  const addToTree = (item: TreeItem) => {
+    const parent = parentPath(item.path);
+    const items = tree.get(parent) ?? [];
+    items.push(item);
+    tree.set(parent, items);
+  };
+  folders.forEach((path) => addToTree({ kind: 'folder', path }));
+  [...files].sort((a, b) => a.path.localeCompare(b.path, 'zh-CN'))
+    .forEach((file) => addToTree({ kind: 'file', path: file.path, file }));
+
+  const renderTree = (parent: string): ReactNode => {
+    const items = tree.get(parent);
+    if (!items?.length) return null;
+    return (
+      <ul className="note-files-tree">
+        {items.map((item) => {
+          const { path } = item;
+          if (item.kind === 'folder') {
+            const open = !closedFolders.has(path);
+            return (
+              <li key={`folder:${path}`}>
+                <div className="note-files-row">
+                  <button type="button" className="note-files-name note-files-folder" aria-expanded={open} title={path}
+                    onClick={() => setClosedFolders((old) => {
+                      const next = new Set(old);
+                      if (open) next.add(path);
+                      else next.delete(path);
+                      return next;
+                    })}>
+                    <CaretRight size={12} className={open ? 'is-open' : ''} /><Folder size={18} weight="duotone" /> <span>{basename(path)}</span>
+                  </button>
+                  <div className="note-files-row-actions">{actions(item)}</div>
+                </div>
+                {open && renderTree(path)}
+              </li>
+            );
+          }
+          const { file } = item;
+          const Icon = fileIcon(file);
+          const unavailable = missing.has(file.src);
+          return (
+            <li key={file.id} className="note-files-row">
+              <div className="note-files-name" title={file.path}>
+                <Icon size={17} weight="duotone" /><span>{basename(path)}</span>
+              </div>
+              <div className="note-files-row-actions">
+                {isHtmlFile(file) && !unavailable && <>
+                  <button type="button" className="btn-secondary" disabled={busy} onClick={() => void editHtml(file)}>编辑</button>
+                  {onInsert && <button type="button" className="btn-secondary note-files-insert" disabled={busy}
+                    onClick={() => onInsert(file)}>插入画布</button>}
+                </>}
+                {unavailable && <label className="btn-secondary note-files-relink">
+                  附件缺失，重新关联
+                  <input type="file" disabled={busy} aria-label={`重新关联 ${path}`} onChange={(e) => {
                     const replacement = e.currentTarget.files?.[0];
-                    if (replacement) void relink(file, replacement);
                     e.currentTarget.value = '';
-                  }} /></label>
-                )}
-                <button type="button" disabled={busy} onClick={() => remove(file)}>移除</button>
-              </>;
-            }} />
+                    if (replacement) void relink(file, replacement);
+                  }} />
+                </label>}
+                {actions(item)}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    );
+  };
+
+  const pathTitle = pathAction?.kind === 'folder' ? '新建文件夹' : pathAction?.kind === 'rename' ? '重命名' : '移动到';
+
+  return (
+    <div className="modal-backdrop" onClick={busy ? undefined : onClose}>
+      <section className="modal-card note-files-dialog" role="dialog" aria-modal="true" aria-label="笔记文件空间"
+        onClick={(e) => e.stopPropagation()} onKeyDown={(e) => {
+          if (e.key === 'Escape' && !busy) {
+            if (editing || pathAction) { setEditing(null); setPathAction(null); }
+            else onClose();
+          }
+        }}>
+        <header className="modal-head">
+          <div><h2>笔记文件空间</h2><p>{note.title || '无标题笔记'} · 仅存于此笔记</p></div>
+          <button className="icon-round-btn" type="button" autoFocus disabled={busy} onClick={onClose}
+            aria-label="关闭文件空间"><X size={17} /></button>
+        </header>
+        <div className="modal-body">
+          <div className={`note-files-drop${dragging ? ' is-dragging' : ''}`}
+            onDragOver={(e) => {
+              if (!busy && e.dataTransfer.types.includes('Files')) {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'copy';
+                setDragging(true);
+              }
+            }}
+            onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); }}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+              if (!busy) void add(Array.from(e.dataTransfer.files));
+            }}>
+            <div className="note-files-toolbar">
+              <button type="button" className="btn-primary" disabled={busy} onClick={() => uploadInput.current?.click()}>
+                <UploadSimple size={16} />上传文件
+              </button>
+              <input ref={uploadInput} hidden type="file" multiple onChange={(e) => {
+                const uploads = Array.from(e.currentTarget.files ?? []);
+                e.currentTarget.value = '';
+                void add(uploads);
+              }} />
+              <button type="button" className="btn-secondary" disabled={busy} onClick={() => {
+                setPathAction(null);
+                setEditing({ path: join(currentDirectory, 'index.html'), html: '<h1>HTML 容器</h1>\n' });
+              }}><Plus size={16} />新建 HTML</button>
+              <button type="button" className="btn-secondary" disabled={busy}
+                onClick={() => showPathAction({ kind: 'folder' })}><FolderSimplePlus size={16} />新建文件夹</button>
+            </div>
+            <div className="note-files-drop-caption">
+              <span>也可将 HTML、图片、视频等文件拖到这里</span>
+              <label>目标目录 <select value={currentDirectory} disabled={busy} onChange={(e) => setDirectory(e.target.value)}>
+                <option value="">根目录</option>
+                {folders.map((path) => <option key={path} value={path}>{path}</option>)}
+              </select></label>
+            </div>
           </div>
+          <section aria-label="HTML 模板">
+            <h3>从 HTML 模板新建</h3>
+            <div className="note-files-templates">
+              {templates.map(({ kind, icon: Icon, description }) => (
+                <div key={kind}>
+                  <button type="button" className="note-files-template" disabled={busy} onClick={() => {
+                    if (kind === 'image' || kind === 'video') mediaInputs.current[kind]?.click();
+                    else void addTemplate(kind);
+                  }}>
+                    <Icon size={22} weight="duotone" />
+                    <strong>{HTML_TEMPLATE_NAMES[kind]}</strong><span>{description}</span>
+                  </button>
+                  {(kind === 'image' || kind === 'video') && <input ref={(input) => { mediaInputs.current[kind] = input; }}
+                    type="file" hidden aria-label={`${HTML_TEMPLATE_NAMES[kind]}模板附件`} accept={`${kind}/*`} onChange={(e) => {
+                      const file = e.currentTarget.files?.[0];
+                      e.currentTarget.value = '';
+                      if (file) void addTemplate(kind, file);
+                    }} />}
+                </div>
+              ))}
+            </div>
+            {lastTemplate && <div className="note-files-result" role="status">
+              <span>已创建 <strong>{lastTemplate.path}</strong></span>
+              {onInsert && <button type="button" className="btn-primary" disabled={busy} onClick={() => onInsert(lastTemplate)}>插入画布</button>}
+            </div>}
+          </section>
+          {error && <p className="note-files-error" role="alert">{error}</p>}
+          {pathAction && (
+            <form className="note-files-form" onSubmit={(e) => { e.preventDefault(); void savePathAction(); }}>
+              <label>{pathTitle}{pathAction.kind === 'move'
+                ? <select autoFocus value={pathValue} onChange={(e) => setPathValue(e.target.value)}>
+                  <option value="">根目录</option>
+                  {folders.filter((path) => pathAction.item.kind !== 'folder' || !within(path, pathAction.item.path))
+                    .map((path) => <option key={path} value={path}>{path}</option>)}
+                </select>
+                : <input autoFocus required value={pathValue} onChange={(e) => setPathValue(e.target.value)} />}</label>
+              <div className="note-files-toolbar">
+                <button type="submit" className="btn-primary" disabled={busy}>{pathAction.kind === 'folder' ? '创建' : '保存'}</button>
+                <button type="button" className="btn-secondary" onClick={() => setPathAction(null)}>取消</button>
+              </div>
+            </form>
+          )}
+          {editing && (
+            <form className="note-files-form" onSubmit={(e) => { e.preventDefault(); void saveHtml(); }}>
+              <label>HTML 文件路径 <input autoFocus required value={editing.path} readOnly={!!editing.id}
+                onChange={(e) => setEditing({ ...editing, path: e.target.value })} /></label>
+              <textarea className="doc-code-textarea" aria-label="HTML 源码" spellCheck={false} rows={10} value={editing.html}
+                onChange={(e) => setEditing({ ...editing, html: e.target.value })} />
+              <div className="note-files-toolbar">
+                <button type="submit" className="btn-primary" disabled={busy}>保存 HTML</button>
+                <button type="button" className="btn-secondary" onClick={() => setEditing(null)}>取消编辑</button>
+              </div>
+            </form>
+          )}
+          <section aria-label="文件清单">
+            <div className="note-files-list-heading"><h3>全部文件</h3><span>{files.length} 个文件</span></div>
+            {tree.size ? renderTree('') : <div className="note-files-empty">
+              <Stack size={28} weight="duotone" />
+              <strong>还没有文件</strong>
+              <span>上传素材或从模板开始，让这篇笔记拥有自己的文件。</span>
+            </div>}
+          </section>
         </div>
       </section>
     </div>
