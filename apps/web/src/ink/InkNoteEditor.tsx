@@ -33,7 +33,7 @@ import {
   StrokeTool
 } from '../types';
 import { drawInkStroke, exportInkPagePng, hitTestStroke } from './strokeRenderer';
-import { cardAt, moveCardInk } from './cardInk';
+import { cardAt, CardBox, moveCardInk } from './cardInk';
 import { EASTERN_INKS, PenCaseDock } from './PenCaseDock';
 import { uid } from '../store/storage';
 import { MathView } from '../formula/MathView';
@@ -225,32 +225,52 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     patchCurPage((page) => ({ ...page, formulas }), 'save');
   };
 
-  const changeCards = <K extends 'media' | 'stickies'>(key: K, cards: NonNullable<InkPage[K]>) => {
+  const syncCardHistory = (
+    key: 'media' | 'stickies',
+    pageId: string,
+    changedCards: Array<CanvasMediaItem | StickyNoteItem>
+  ) => {
+    if (!changedCards.length) return;
+    const byId = new Map(changedCards.map((card) => [card.id, card]));
+    const updateHistory = (history: InkDocument[]) =>
+      history.map((snapshot) => ({
+        pages: snapshot.pages.map((page) => {
+          const previous = page[key] ?? [];
+          if (page.id !== pageId || !previous.some((card) => byId.has(card.id))) return page;
+          const next = previous.map((card) => byId.get(card.id) ?? card);
+          return { ...page, [key]: next, strokes: moveCardInk(page.strokes, previous, next) };
+        })
+      }));
+    setUndoStack(updateHistory);
+    setRedoStack(updateHistory);
+  };
+
+  const changeCards = <K extends 'media' | 'stickies'>(key: K, cards: NonNullable<InkPage[K]>, preview = false) => {
     const currentPage = docRef.current.pages[pageIdx];
     const previous = currentPage[key] ?? [];
-    const nextById = new Map(cards.map((card) => [card.id, card]));
-    const removed = previous.some((card) => !nextById.has(card.id));
-    if (!removed) {
-      const changedIds = new Set(previous.filter((card) => nextById.get(card.id) !== card).map((card) => card.id));
-      if (changedIds.size) {
-        const updateHistory = (history: InkDocument[]) =>
-          history.map((snapshot) => ({
-            pages: snapshot.pages.map((page) => {
-              const oldCards = page[key] ?? [];
-              if (page.id !== currentPage.id || !oldCards.some((card) => changedIds.has(card.id))) return page;
-              const nextCards = oldCards.map((card) => changedIds.has(card.id) ? nextById.get(card.id) ?? card : card);
-              return { ...page, [key]: nextCards, strokes: moveCardInk(page.strokes, oldCards, nextCards) };
-            })
-          }));
-        setUndoStack(updateHistory);
-        setRedoStack(updateHistory);
+    let removed = false;
+    if (!preview) {
+      const nextById = new Map(cards.map((card) => [card.id, card]));
+      removed = previous.some((card) => !nextById.has(card.id));
+      if (!removed) {
+        const previousById = new Map(previous.map((card) => [card.id, card]));
+        syncCardHistory(key, currentPage.id, cards.filter((card) => previousById.has(card.id) && previousById.get(card.id) !== card));
       }
     }
     patchCurPage((page) => ({
       ...page,
       [key]: cards,
       strokes: moveCardInk(page.strokes, previous, cards)
-    }), removed ? 'undoable' : 'save');
+    }), preview ? 'preview' : removed ? 'undoable' : 'save');
+  };
+
+  const finishCardDrag = (kind: 'media' | 'sticky', initial: CardBox) => {
+    const key = kind === 'media' ? 'media' : 'stickies';
+    const currentPage = docRef.current.pages[pageIdx];
+    const card = currentPage[key]?.find((item) => item.id === initial.id);
+    if (!card || (card.x === initial.x && card.y === initial.y && card.w === initial.w && card.h === initial.h)) return;
+    syncCardHistory(key, currentPage.id, [card]);
+    commitDoc(docRef.current, false);
   };
 
   const handleUndo = () => {
@@ -882,8 +902,9 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                   if (w) setSelectedFormulaId(null);
                 }}
                 onChangeShapes={(shapes) => patchCurPage((p) => ({ ...p, shapes }), 'save')}
-                onChangeMedia={(media) => changeCards('media', media)}
-                onChangeStickies={(stickies) => changeCards('stickies', stickies)}
+                onChangeMedia={(media, preview) => changeCards('media', media, preview)}
+                onChangeStickies={(stickies, preview) => changeCards('stickies', stickies, preview)}
+                onCardDragEnd={finishCardDrag}
               />
             </div>
 

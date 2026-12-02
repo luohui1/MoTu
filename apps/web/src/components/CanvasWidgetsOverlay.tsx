@@ -10,7 +10,7 @@ import {
   StickyNoteItem
 } from '../types';
 import { safeSvgViewBox } from '../store/storage';
-import { resizeCardBox, ResizeCorner } from '../ink/cardInk';
+import { CardBox, resizeCardBox, ResizeCorner } from '../ink/cardInk';
 import { SmartImage, SmartVideoPlayer } from './MediaRenderer';
 import {
   buildParametricSvg,
@@ -45,8 +45,9 @@ interface CanvasWidgetsOverlayProps {
   selected: SelectedWidget;
   onSelect: (sel: SelectedWidget) => void;
   onChangeShapes: (next: InkShapeItem[]) => void;
-  onChangeMedia: (next: CanvasMediaItem[]) => void;
-  onChangeStickies: (next: StickyNoteItem[]) => void;
+  onChangeMedia: (next: CanvasMediaItem[], preview?: boolean) => void;
+  onChangeStickies: (next: StickyNoteItem[], preview?: boolean) => void;
+  onCardDragEnd?: (kind: 'media' | 'sticky', initial: CardBox) => void;
 }
 
 interface DragSession {
@@ -60,6 +61,7 @@ interface DragSession {
   origY: number;
   origW: number;
   origH: number;
+  pointerId?: number;
   corner?: ResizeCorner;
   origParamLen?: number;
   origParamWidth?: number;
@@ -105,7 +107,8 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
   onSelect,
   onChangeShapes,
   onChangeMedia,
-  onChangeStickies
+  onChangeStickies,
+  onCardDragEnd
 }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
@@ -127,6 +130,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
   useEffect(() => {
     if (!drag) return;
     const onMove = (e: PointerEvent) => {
+      if (drag.pointerId !== undefined && e.pointerId !== drag.pointerId) return;
       const dx = (e.clientX - drag.startX) / scale;
       const dy = (e.clientY - drag.startY) / scale;
       const resize = (minW: number, minH: number) =>
@@ -205,7 +209,8 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
               : drag.mode === 'move'
                 ? { ...m, x: Math.round(drag.origX + dx), y: Math.round(drag.origY + dy) }
                 : { ...m, ...resize(120, 84) }
-          )
+          ),
+          Boolean(onCardDragEnd)
         );
       } else {
         onChangeStickies(
@@ -215,11 +220,18 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
               : drag.mode === 'move'
                 ? { ...st, x: Math.round(drag.origX + dx), y: Math.round(drag.origY + dy) }
                 : { ...st, ...resize(120, 88) }
-          )
+          ),
+          Boolean(onCardDragEnd)
         );
       }
     };
-    const onUp = () => setDrag(null);
+    const onUp = (e: PointerEvent) => {
+      if (drag.pointerId !== undefined && e.pointerId !== drag.pointerId) return;
+      if (drag.kind === 'media' || drag.kind === 'sticky') {
+        onCardDragEnd?.(drag.kind, { id: drag.id, x: drag.origX, y: drag.origY, w: drag.origW, h: drag.origH });
+      }
+      setDrag(null);
+    };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
@@ -228,7 +240,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
     };
-  }, [drag, scale, shapes, mediaItems, stickies, onChangeShapes, onChangeMedia, onChangeStickies]);
+  }, [drag, scale, shapes, mediaItems, stickies, onChangeShapes, onChangeMedia, onChangeStickies, onCardDragEnd]);
 
   const startDrag = (
     e: React.PointerEvent,
@@ -250,6 +262,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
       origY: item.y,
       origW: item.w,
       origH: item.h,
+      pointerId: e.pointerId,
       corner
     });
   };
