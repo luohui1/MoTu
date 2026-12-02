@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { mediaDrop } from '../components/mediaDrop';
 import {
   ArrowBendUpRight,
   ArrowLeft,
@@ -1147,23 +1148,24 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     setCompMenuOpen(false);
   };
 
-  const insertMediaWidget = (res: MediaInsertResult) => {
-    if (res.kind === 'audio') return;
+  const insertMediaWidgets = (results: MediaInsertResult[]) => {
     const cx = Math.round((vpSize.w / 2 - pan.x) / zoom - 150);
     const cy = Math.round((vpSize.h / 2 - pan.y) / zoom - 100);
-    const item: CanvasMediaItem = {
+    const items = results.flatMap((res, index): CanvasMediaItem[] => res.kind === 'audio' ? [] : [{
       id: uid('mmed'),
       kind: res.kind,
       src: res.src,
       caption: res.caption,
-      x: cx,
-      y: cy,
+      x: cx + index * 24,
+      y: cy + index * 24,
       w: res.kind === 'video' ? 320 : 260,
       h: res.kind === 'video' ? 210 : 180
-    };
-    commitDoc({ ...doc, mediaItems: [...(doc.mediaItems ?? []), item] });
+    }]);
+    if (!items.length) return;
+    const current = docRef.current;
+    commitDoc({ ...current, mediaItems: [...(current.mediaItems ?? []), ...items] });
     setBrush({ ...activeBrush, tool: 'hand' });
-    setSelectedWidget({ kind: 'media', id: item.id });
+    setSelectedWidget({ kind: 'media', id: items[items.length - 1].id });
     setSelectedFormulaId(null);
   };
 
@@ -1301,7 +1303,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const dotGap = (themeVariant?.canvas.patternGap ?? 24) * zoom;
 
   return (
-    <div className="editor-shell" style={{ background: canvasBg }}>
+    <div className="editor-shell" style={{ background: canvasBg }} {...mediaDrop(insertMediaWidgets)}>
       {/* 无边界统一交互视口（直接承接节点交互 + 真实压感涂鸦） */}
       <div
         ref={viewportRef}
@@ -2105,23 +2107,6 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             </button>
             <button
               type="button"
-              className="unified-tool-btn"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                const targetId = editingId ?? selectedNode?.id ?? null;
-                if (targetId) {
-                  openInlineMathForNode(targetId);
-                } else {
-                  openInlineMathForCanvas();
-                }
-              }}
-              title="原地插入内联或画布公式（无需弹窗）"
-            >
-              <FunctionIcon size={14} />
-              <span>公式</span>
-            </button>
-            <button
-              type="button"
               className={`unified-tool-btn ${compMenuOpen ? 'active' : ''}`}
               onClick={() => {
                 setCompMenuOpen((v) => !v);
@@ -2129,8 +2114,9 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 setTopMoreOpen(false);
               }}
               title="插入图片、视频、便签或总结框"
+              aria-expanded={compMenuOpen}
             >
-              <ImageIcon size={14} />
+              <Plus size={14} weight="bold" />
               <span>插入</span>
             </button>
           </div>
@@ -2185,13 +2171,30 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
               插入画布素材
             </div>
             <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setCompMenuOpen(false);
+                const targetId = editingId ?? selectedNode?.id ?? null;
+                if (targetId) {
+                  openInlineMathForNode(targetId);
+                } else {
+                  openInlineMathForCanvas();
+                }
+              }}
+              title="原地插入内联或画布公式（无需弹窗）"
+            >
+              <FunctionIcon size={14} />
+              <span>公式</span>
+            </button>
+            <button
               onClick={() => {
                 setCompMenuOpen(false);
                 if (onOpenMediaModal) {
                   onOpenMediaModal({
                     mode: 'image',
                     title: '向导图画布插入图片或动图',
-                    onApply: insertMediaWidget
+                    onApply: (res) => insertMediaWidgets([res])
                   });
                 } else {
                   fileInputRef.current?.click();
@@ -2208,7 +2211,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   onOpenMediaModal({
                     mode: 'video',
                     title: '向导图画布插入教学视频窗',
-                    onApply: insertMediaWidget
+                    onApply: (res) => insertMediaWidgets([res])
                   });
                 }}
               >

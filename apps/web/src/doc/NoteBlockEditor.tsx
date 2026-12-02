@@ -55,6 +55,7 @@ import { HANDWRITE_FORMULA_PRESETS, recognizeStrokesFormula } from '../formula/f
 import { drawInkStroke, hitTestStroke } from '../ink/strokeRenderer';
 import { PenCaseDock } from '../ink/PenCaseDock';
 import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
+import { mediaDrop } from '../components/mediaDrop';
 import { SmartAudioPlayer, SmartImage, SmartVideoPlayer } from '../components/MediaRenderer';
 import type { SelectedShapePayload, ShapeStyleConfig } from '../components/ShapeStudioPanel';
 import { CanvasWidgetsOverlay } from '../components/CanvasWidgetsOverlay';
@@ -1042,15 +1043,18 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
     setBlocks((prev) => prev.map((b) => (b.id === id ? next : b)));
   };
 
-  const insertBlockAfter = (afterId: string | null, newBlock: DocBlock) => {
+  const insertBlocksAfter = (afterId: string | null, newBlocks: DocBlock[]) => {
+    if (!newBlocks.length) return;
     setBlocks((prev) => {
-      if (!afterId) return [...prev, newBlock];
+      if (!afterId) return [...prev, ...newBlocks];
       const idx = prev.findIndex((b) => b.id === afterId);
-      if (idx === -1) return [...prev, newBlock];
-      return [...prev.slice(0, idx + 1), newBlock, ...prev.slice(idx + 1)];
+      if (idx === -1) return [...prev, ...newBlocks];
+      return [...prev.slice(0, idx + 1), ...newBlocks, ...prev.slice(idx + 1)];
     });
-    setFocusedBlockId(newBlock.id);
+    setFocusedBlockId(newBlocks[newBlocks.length - 1].id);
   };
+
+  const insertBlockAfter = (afterId: string | null, newBlock: DocBlock) => insertBlocksAfter(afterId, [newBlock]);
 
   const moveBlock = (id: string, dir: -1 | 1) => {
     setBlocks((prev) => {
@@ -1177,21 +1181,22 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
     setShapePickerBlockId(null);
   };
 
+  const insertMedia = (items: MediaInsertResult[]) => {
+    insertBlocksAfter(focusedBlockId, items.map((res): DocBlock => {
+      const id = uid('blk');
+      if (res.kind === 'audio') return { id, type: 'audio', src: res.src, title: res.caption };
+      if (res.kind === 'video') return { id, type: 'video', src: res.src, caption: res.caption };
+      return { id, type: 'image', src: res.src, caption: res.caption, widthPct: 100 };
+    }));
+  };
+
   const handleInsertComponent = (type: DocBlockType) => {
     setInsertMenuOpen(false);
     if ((type === 'image' || type === 'video' || type === 'audio') && onOpenMediaModal) {
       onOpenMediaModal({
         mode: type,
         title: type === 'video' ? '插入视频播放器块' : type === 'audio' ? '插入语音录音或音频块' : '插入高清图片块',
-        onApply: (res) => {
-          if (res.kind === 'video') {
-            insertBlockAfter(focusedBlockId, { id: uid('blk'), type: 'video', src: res.src, caption: res.caption });
-          } else if (res.kind === 'audio') {
-            insertBlockAfter(focusedBlockId, { id: uid('blk'), type: 'audio', src: res.src, title: res.caption });
-          } else {
-            insertBlockAfter(focusedBlockId, { id: uid('blk'), type: 'image', src: res.src, caption: res.caption, widthPct: 100 });
-          }
-        }
+        onApply: (res) => insertMedia([res])
       });
       return;
     }
@@ -1210,7 +1215,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   };
 
   return (
-    <div className="doc-workspace doc-editor-root">
+    <div className="doc-workspace doc-editor-root" {...mediaDrop(insertMedia, true)}>
       {/* 顶部简洁单排栏 */}
       <div className="doc-topbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
@@ -1244,41 +1249,11 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
           <button
             type="button"
             className={`unified-tool-btn ${insertMenuOpen ? 'active' : ''}`}
-            onClick={() => setInsertMenuOpen((v) => !v)}
-            title="插入视频、图片、图形画板、双栏或折叠问答块"
+            onClick={() => { setInsertMenuOpen((v) => !v); setMoreBlocksOpen(false); }}
+            aria-expanded={insertMenuOpen}
           >
             <Plus size={14} weight="bold" />
-            <span>插入块</span>
-          </button>
-          <span className="unified-tool-sep" />
-          <button
-            type="button"
-            className="unified-tool-btn"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              const targetId = focusedBlockId ?? lastTextBlockIdRef.current;
-              const targetBlk = targetId ? blocks.find((b) => b.id === targetId) : undefined;
-              const isTextTarget = Boolean(targetBlk && 'text' in targetBlk);
-              if (isTextTarget && targetId) {
-                openInlineMathForDocBlock(targetId);
-              } else {
-                const newId = addFloatingFormula('\\square');
-                requestAnimationFrame(() => openInlineMathForDocWidget(newId, '\\square'));
-              }
-            }}
-            title="在当前文字光标处插入公式（无需切出正文）"
-          >
-            <FunctionIcon size={14} />
-            <span>公式</span>
-          </button>
-          <button
-            type="button"
-            className="unified-tool-btn"
-            onClick={() => handleInsertComponent('ink')}
-            title="插入内嵌手写演算区"
-          >
-            <PenNib size={14} />
-            <span>手写块</span>
+            <span>插入</span>
           </button>
         </div>
 
@@ -1320,6 +1295,27 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
         <>
           <div style={{ position: 'fixed', inset: 0, zIndex: 170 }} onClick={() => setInsertMenuOpen(false)} />
           <div className="doc-insert-popover">
+            <button
+              type="button"
+              className="doc-insert-item"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setInsertMenuOpen(false);
+                const targetId = focusedBlockId ?? lastTextBlockIdRef.current;
+                const targetBlk = targetId ? blocks.find((b) => b.id === targetId) : undefined;
+                const isTextTarget = Boolean(targetBlk && 'text' in targetBlk);
+                if (isTextTarget && targetId) {
+                  openInlineMathForDocBlock(targetId);
+                } else {
+                  const newId = addFloatingFormula('\\square');
+                  requestAnimationFrame(() => openInlineMathForDocWidget(newId, '\\square'));
+                }
+              }}
+              title="在当前文字光标处插入公式（无需切出正文）"
+            >
+              <FunctionIcon size={14} />
+              <span>公式</span>
+            </button>
             {SLASH_COMMANDS.filter((c) => c.type !== 'paragraph' && c.type !== 'math' && (moreBlocksOpen || c.type !== 'canvas')).map((cmd) => (
               <button
                 key={cmd.type}
