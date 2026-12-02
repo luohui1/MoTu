@@ -1435,7 +1435,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
           >
             {htmlCards.length > 0 && (
               <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 17 }}>
-                <CanvasWidgetsOverlay shapes={[]} mediaItems={htmlCards} stickies={[]} files={note.files}
+                <CanvasWidgetsOverlay shapes={[]} mediaItems={htmlCards} stickies={[]} files={note.files} allowHtmlRelink
                   dark={appearance === 'dark'} interactive={isHandMode} selected={selectedWidget}
                   onSelect={setSelectedWidget} onChangeShapes={() => {}} onChangeStickies={() => {}}
                   onChangeMedia={changeHtmlCards} />

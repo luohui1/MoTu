@@ -49,6 +49,7 @@ interface CanvasWidgetsOverlayProps {
   onSelect: (sel: SelectedWidget) => void;
   onChangeShapes: (next: InkShapeItem[]) => void;
   onChangeMedia: (next: CanvasMediaItem[], preview?: boolean) => void;
+  allowHtmlRelink?: boolean;
   onChangeStickies: (next: StickyNoteItem[], preview?: boolean) => void;
   onCardDragEnd?: (kind: 'media' | 'sticky', initial: CardBox) => void;
 }
@@ -111,6 +112,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
   onSelect,
   onChangeShapes,
   onChangeMedia,
+  allowHtmlRelink = false,
   onChangeStickies,
   onCardDragEnd
 }) => {
@@ -805,7 +807,10 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
               }}
             >
               {m.kind === 'html' ? (
-                <HtmlCard entryFileId={m.src} files={files} interactive={interactive} />
+                <HtmlCard entryFileId={m.src} files={files} interactive={interactive}
+                  onRelink={allowHtmlRelink ? (file) => {
+                    onChangeMedia(mediaItems.map((item) => item.id === m.id ? { ...item, src: file.id } : item));
+                  } : undefined} />
               ) : m.kind === 'image' ? (
                 <SmartImage
                   src={m.src}
