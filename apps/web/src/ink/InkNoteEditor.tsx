@@ -378,6 +378,8 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     if (e.button === 2) return;
     const effective = pointerTool(e.pointerType, activeBrush);
     if (effective === 'hand' || inkPointer.current !== null) return;
+    if (e.pointerType === 'mouse' && effective !== 'eraser' && effective !== 'lasso' &&
+      (e.target as Element).closest('.formula-drag-handle')) return;
 
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
