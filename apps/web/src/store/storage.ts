@@ -16,6 +16,8 @@ const DB_VERSION = 3;
 const STORE_NAME = 'workspace';
 const PDF_STORE = 'pdf_blobs';
 const MEDIA_STORE = 'media_blobs';
+const PENDING_MEDIA_KEY = 'pending_media_gc';
+const WORKSPACE_LOCK = 'motu-workspace-session';
 const DB_KEY = 'current_v2';
 const LS_FALLBACK_KEY = 'motu_web_v2_fallback';
 const PRIMARY_OWNER_EMAIL = '3053763193@qq.com';
@@ -295,18 +297,45 @@ async function saveWorkspaceToDb(dbKey: string, data: WorkspaceData, obsoleteMed
   const db = await openDb();
   try {
     await new Promise<void>((resolve, reject) => {
-      const candidates = new Set(obsoleteMedia?.filter((src) => src.startsWith('idb://')));
-      const tx = db.transaction(candidates.size ? [STORE_NAME, MEDIA_STORE] : STORE_NAME, 'readwrite');
+      const candidates = obsoleteMedia?.filter((src) => src.startsWith('idb://')) ?? [];
+      const tx = db.transaction(STORE_NAME, 'readwrite');
       const workspace = tx.objectStore(STORE_NAME);
       workspace.put(data, dbKey);
-      if (candidates.size) {
+      if (candidates.length) {
+        const pending = workspace.get(PENDING_MEDIA_KEY);
+        pending.onsuccess = () => {
+          workspace.put([...new Set([...((pending.result as string[] | undefined) ?? []), ...candidates])], PENDING_MEDIA_KEY);
+        };
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function collectObsoleteMedia(): Promise<void> {
+  const db = await openDb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([STORE_NAME, MEDIA_STORE], 'readwrite');
+      const workspace = tx.objectStore(STORE_NAME);
+      const pending = workspace.get(PENDING_MEDIA_KEY);
+      pending.onsuccess = () => {
+        const queued = new Set<string>(pending.result ?? []);
+        const candidates = new Set(queued);
+        if (!candidates.size) return;
         const request = workspace.openCursor();
         request.onsuccess = () => {
           const cursor = request.result;
           if (cursor) {
             try {
-              for (const src of candidates) {
-                if (usesMedia(cursor.value as WorkspaceData, src)) candidates.delete(src);
+              if (cursor.key !== PENDING_MEDIA_KEY) {
+                for (const src of candidates) {
+                  if (usesMedia(cursor.value as WorkspaceData, src)) candidates.delete(src);
+                }
               }
               if (candidates.size) cursor.continue();
             } catch {
@@ -317,10 +346,12 @@ async function saveWorkspaceToDb(dbKey: string, data: WorkspaceData, obsoleteMed
           for (const src of candidates) {
             if (!usesMediaInLocalWorkspaces(src) && ![...activeBackupReferences].some((refs) => refs.has(src))) {
               tx.objectStore(MEDIA_STORE).delete(src.slice('idb://'.length));
+              queued.delete(src);
             }
           }
+          workspace.put([...queued], PENDING_MEDIA_KEY);
         };
-      }
+      };
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error);
@@ -328,6 +359,21 @@ async function saveWorkspaceToDb(dbKey: string, data: WorkspaceData, obsoleteMed
   } finally {
     db.close();
   }
+}
+
+export async function prepareWorkspaceSession(): Promise<void> {
+  const locks = navigator.locks;
+  if (!locks) return;
+  await locks.request(WORKSPACE_LOCK, { ifAvailable: true }, (lock) =>
+    lock ? collectObsoleteMedia() : undefined
+  ).catch(() => undefined);
+  await new Promise<void>((ready) => {
+    void locks.request(WORKSPACE_LOCK, { mode: 'shared' }, () => {
+      ready();
+      // 页面关闭时由浏览器释放锁。
+      return new Promise<void>(() => {});
+    }).catch(() => ready());
+  });
 }
 
 /** 持久化上传的本地 PDF 二进制流到 IndexedDB */
