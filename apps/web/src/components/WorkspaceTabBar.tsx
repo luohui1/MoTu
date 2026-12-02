@@ -3,6 +3,7 @@ import {
   BookOpenText,
   Columns,
   Graph,
+  FolderSimple,
   House,
   Notebook as NotebookIcon,
   PenNib,
@@ -23,6 +24,7 @@ interface WorkspaceTabBarProps {
   onToggleSplitForNote: (noteId: string) => void;
   onQuickToggleSplit: () => void;
   onCreateBlankNote: (kind: NoteKind) => void;
+  onOpenNoteFiles?: () => void;
 }
 
 function renderKindIcon(kind: NoteKind) {
@@ -49,7 +51,8 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
   onOpenNote,
   onToggleSplitForNote,
   onQuickToggleSplit,
-  onCreateBlankNote
+  onCreateBlankNote,
+  onOpenNoteFiles
 }) => {
   const [addMenuOpen, setAddMenuOpen] = useState(false);
 
@@ -212,6 +215,11 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
         </div>
       </div>
 
+      {onOpenNoteFiles && (
+        <button type="button" className="workspace-split-btn" onClick={onOpenNoteFiles}>
+          <FolderSimple size={14} /><span>文件空间</span>
+        </button>
+      )}
       {activeTabId !== null && activeNotesCount >= 2 && (
         <button
           type="button"

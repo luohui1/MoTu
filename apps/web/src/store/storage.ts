@@ -9,6 +9,7 @@ import {
   WorkspaceData
 } from '../types';
 import { createSeedWorkspace } from './seed';
+import { noteFiles, updateNoteMedia } from './noteFiles';
 
 const DB_NAME = 'motu_web_db';
 const DB_VERSION = 3;
@@ -19,6 +20,25 @@ const DB_KEY = 'current_v2';
 const LS_FALLBACK_KEY = 'motu_web_v2_fallback';
 const PRIMARY_OWNER_EMAIL = '3053763193@qq.com';
 const mediaUrlCache = new Map<string, string>();
+const activeBackupReferences = new Set<Set<string>>();
+
+function usesMedia(data: WorkspaceData, src: string): boolean {
+  return data.notes.some((note) => noteFiles(note).some((file) => file.src === src));
+}
+
+function usesMediaInLocalWorkspaces(src: string): boolean {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key !== LS_FALLBACK_KEY && (!key?.startsWith('motu_ws_') || key.endsWith('_vision_key'))) continue;
+      const data = JSON.parse(localStorage.getItem(key!) ?? 'null') as WorkspaceData | null;
+      if (data && usesMedia(data, src)) return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
 
 function normalizeAccount(accountEmail?: string): string {
   return (accountEmail ?? '').trim().toLowerCase();
@@ -254,7 +274,7 @@ export async function loadWorkspace(accountEmail?: string): Promise<WorkspaceDat
   return seed;
 }
 
-export async function saveWorkspace(data: WorkspaceData, accountEmail?: string): Promise<void> {
+export async function saveWorkspace(data: WorkspaceData, accountEmail?: string, obsoleteMedia?: string): Promise<void> {
   const dbKey = getDbKey(accountEmail);
   const lsKey = getLsKey(accountEmail);
 
@@ -265,20 +285,40 @@ export async function saveWorkspace(data: WorkspaceData, accountEmail?: string):
     // localStorage 空间满时不阻塞 IndexedDB 写入
   }
   try {
-    await saveWorkspaceToDb(dbKey, sanitized);
+    await saveWorkspaceToDb(dbKey, sanitized, obsoleteMedia);
   } catch {
     // 已回退 localStorage
   }
 }
 
-async function saveWorkspaceToDb(dbKey: string, data: WorkspaceData): Promise<void> {
+async function saveWorkspaceToDb(dbKey: string, data: WorkspaceData, obsoleteMedia?: string): Promise<void> {
   const db = await openDb();
   try {
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).put(data, dbKey);
+      const src = obsoleteMedia?.startsWith('idb://') ? obsoleteMedia : undefined;
+      const tx = db.transaction(src ? [STORE_NAME, MEDIA_STORE] : STORE_NAME, 'readwrite');
+      const workspace = tx.objectStore(STORE_NAME);
+      workspace.put(data, dbKey);
+      if (src) {
+        const request = workspace.openCursor();
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (cursor) {
+            try {
+              if (!usesMedia(cursor.value as WorkspaceData, src)) cursor.continue();
+            } catch {
+              // 无法验证引用时保留附件。
+            }
+            return;
+          }
+          if (!usesMediaInLocalWorkspaces(src) && ![...activeBackupReferences].some((refs) => refs.has(src))) {
+            tx.objectStore(MEDIA_STORE).delete(src.slice('idb://'.length));
+          }
+        };
+      }
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
     });
   } finally {
     db.close();
@@ -316,6 +356,17 @@ export async function loadPdfBlob(key: string): Promise<Uint8Array | null> {
 }
 
 export async function exportWorkspaceBackup(data: WorkspaceData): Promise<number> {
+  const notes = data.notes.map((note) => ({ ...note, files: noteFiles(note) }));
+  const references = new Set(notes.flatMap(({ files }) => files.map(({ src }) => src)));
+  activeBackupReferences.add(references);
+  try {
+    return await downloadWorkspaceBackup({ ...data, notes });
+  } finally {
+    activeBackupReferences.delete(references);
+  }
+}
+
+async function downloadWorkspaceBackup(data: WorkspaceData & { notes: (WorkspaceData['notes'][number] & { files: ReturnType<typeof noteFiles> })[] }): Promise<number> {
   const keys = new Set(data.notes.flatMap((note) => note.studyDoc?.pdfBlobKey ? [note.studyDoc.pdfBlobKey] : []));
   const pdfAttachments: Record<string, string> = Object.create(null);
   let missing = 0;
@@ -325,30 +376,70 @@ export async function exportWorkspaceBackup(data: WorkspaceData): Promise<number
       missing++;
       continue;
     }
-    let binary = '';
-    for (let i = 0; i < bytes.length; i += 0x8000) {
-      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    pdfAttachments[key] = encodeBytes(bytes);
+  }
+  const { notes } = data;
+  const mediaAttachments: Record<string, { type: string; data: string } | null> = Object.create(null);
+  for (const { files } of notes) {
+    for (const { src } of files) {
+      if (Object.hasOwn(mediaAttachments, src)) continue;
+      const blob = await loadMediaBlob(src);
+      if (!blob) missing++;
+      mediaAttachments[src] = blob ? { type: blob.type, data: encodeBytes(new Uint8Array(await blob.arrayBuffer())) } : null;
     }
-    pdfAttachments[key] = btoa(binary);
   }
   downloadJson(`motu-backup-${new Date().toISOString().slice(0, 10)}.json`, {
     ...separateVisionKey(data).data,
-    pdfAttachments
+    notes,
+    pdfAttachments,
+    fileSpace: { version: 1, attachments: mediaAttachments }
   });
   return missing;
 }
 
+function encodeBytes(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
 export async function restoreWorkspaceBackup(text: string): Promise<WorkspaceData> {
-  const backup = JSON.parse(text) as (WorkspaceData & { pdfAttachments?: Record<string, string> }) | null;
+  const backup = JSON.parse(text) as (WorkspaceData & {
+    pdfAttachments?: Record<string, string>;
+    fileSpace?: { version: number; attachments: Record<string, { type: string; data: string } | null> };
+  }) | null;
   if (!backup || !Array.isArray(backup.notes) || !Array.isArray(backup.notebooks) ||
       !Array.isArray(backup.folders) || !Array.isArray(backup.tags) || !backup.prefs || typeof backup.prefs !== 'object') {
     throw new Error('备份格式无效');
   }
-  const { pdfAttachments, ...raw } = backup;
+  const { pdfAttachments = {}, fileSpace, ...raw } = backup;
   const data = migrateWorkspace(separateVisionKey(raw).data);
-  if (!pdfAttachments) return data;
-  if (typeof pdfAttachments !== 'object' || Array.isArray(pdfAttachments)) {
+  if (!pdfAttachments || typeof pdfAttachments !== 'object' || Array.isArray(pdfAttachments)) {
     throw new Error('备份中的 PDF 附件格式无效');
+  }
+  if (fileSpace !== undefined && (
+    !fileSpace || fileSpace.version !== 1 || !fileSpace.attachments ||
+    typeof fileSpace.attachments !== 'object' || Array.isArray(fileSpace.attachments)
+  )) throw new Error('备份中的文件空间格式无效');
+  const mediaKeys = new Map<string, string>();
+  if (fileSpace) {
+    for (const note of data.notes) {
+      for (const file of noteFiles(note)) {
+        if (mediaKeys.has(file.src)) continue;
+        const value = Object.hasOwn(fileSpace.attachments, file.src) ? fileSpace.attachments[file.src] : null;
+        if (value === null) {
+          mediaKeys.set(file.src, `idb://${uid('missing')}`);
+          continue;
+        }
+        if (!value || typeof value.type !== 'string' || typeof value.data !== 'string') {
+          throw new Error('备份中的附件格式无效');
+        }
+        const bytes = Uint8Array.from(atob(value.data), (ch) => ch.charCodeAt(0));
+        mediaKeys.set(file.src, await saveMediaBlob(new Blob([bytes], { type: value.type }), true));
+      }
+    }
   }
   const restoredKeys = new Map<string, string>();
   for (const note of data.notes) {
@@ -366,7 +457,13 @@ export async function restoreWorkspaceBackup(text: string): Promise<WorkspaceDat
     notes: data.notes.map((note) => {
       const studyDoc = note.studyDoc;
       const restoredKey = studyDoc?.pdfBlobKey && restoredKeys.get(studyDoc.pdfBlobKey);
-      return studyDoc && restoredKey ? { ...note, studyDoc: { ...studyDoc, pdfBlobKey: restoredKey } } : note;
+      const files = noteFiles(note);
+      const restored = mediaKeys.size ? updateNoteMedia(note, (src) => mediaKeys.get(src) ?? src) : note;
+      return {
+        ...restored,
+        files: files.length ? files.map((file) => ({ ...file, src: mediaKeys.get(file.src) ?? file.src })) : undefined,
+        studyDoc: studyDoc && restoredKey ? { ...studyDoc, pdfBlobKey: restoredKey } : studyDoc
+      };
     })
   };
 }
@@ -387,32 +484,32 @@ export async function deletePdfBlob(key: string): Promise<void> {
 }
 
 /** 持久化本地上传的图片、视频或现场录音 Blob 到 IndexedDB */
-export async function saveMediaBlob(blob: Blob): Promise<string> {
+export async function saveMediaBlob(blob: Blob, requirePersistence = false): Promise<string> {
   const key = uid('media');
   const uri = `idb://${key}`;
-  const objUrl = URL.createObjectURL(blob);
-  mediaUrlCache.set(uri, objUrl);
   try {
     const db = await openDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(MEDIA_STORE, 'readwrite');
-      tx.objectStore(MEDIA_STORE).put(blob, key);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-    db.close();
-  } catch {
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(MEDIA_STORE, 'readwrite');
+        tx.objectStore(MEDIA_STORE).put(blob, key);
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+  } catch (error) {
+    if (requirePersistence) throw error;
     // 若无 IndexedDB，仍可在本会话使用 objUrl
-    mediaUrlCache.set(uri, objUrl);
+    mediaUrlCache.set(uri, URL.createObjectURL(blob));
   }
   return uri;
 }
 
 /** 解析 idb:// 媒体键为可直接渲染播放的 ObjectURL */
-export async function resolveMediaSrc(src: string): Promise<string> {
-  if (!src || !src.startsWith('idb://')) return src;
-  const cached = mediaUrlCache.get(src);
-  if (cached) return cached;
+export async function loadMediaBlob(src: string): Promise<Blob | null> {
+  if (!src.startsWith('idb://')) return null;
   const key = src.slice('idb://'.length);
   try {
     const db = await openDb();
@@ -423,19 +520,31 @@ export async function resolveMediaSrc(src: string): Promise<string> {
       req.onerror = () => reject(req.error);
     });
     db.close();
-    if (!res) return '';
-    const blob =
+    if (!res) return null;
+    return (
       res instanceof Blob
         ? res
         : res instanceof Uint8Array
           ? new Blob([res.slice()])
-          : new Blob([res]);
+          : new Blob([res]));
+  } catch {
+    return null;
+  }
+}
+
+export async function resolveMediaSrc(src: string): Promise<string> {
+  if (!src || !src.startsWith('idb://')) return src;
+  const cached = mediaUrlCache.get(src);
+  if (cached) return cached;
+  const blob = await loadMediaBlob(src);
+  if (blob) {
+    const existing = mediaUrlCache.get(src);
+    if (existing) return existing;
     const url = URL.createObjectURL(blob);
     mediaUrlCache.set(src, url);
     return url;
-  } catch {
-    return '';
   }
+  return '';
 }
 
 export interface AssetCatalogs {

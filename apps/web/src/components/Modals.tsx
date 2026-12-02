@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
-import { Check, Download, KeyRound, LogOut, RotateCcw, Sun, Upload, UserCheck, X } from 'lucide-react';
+import { Check, Download, KeyRound, LogOut, RotateCcw, Upload, UserCheck, X } from 'lucide-react';
 import { AuthUser } from '../auth/authStore';
 import {
   AiVisionPrefs,
-  Appearance,
   Folder,
   Notebook,
   NoteItem,
@@ -289,11 +288,9 @@ export const MoveNotesModal: React.FC<{
 };
 
 export const SettingsModal: React.FC<{
-  appearance: Appearance;
   aiVision?: AiVisionPrefs;
   backupBusy: boolean;
   currentUser?: AuthUser;
-  onToggleAppearance: (next: Appearance) => void;
   onChangeAiVision: (next: AiVisionPrefs) => void;
   onChangePassword?: (currentPassword: string, newPassword: string) => Promise<void>;
   onLogout?: () => void;
@@ -302,11 +299,9 @@ export const SettingsModal: React.FC<{
   onResetDemo: () => void;
   onClose: () => void;
 }> = ({
-  appearance,
   aiVision = { enabled: false, baseUrl: 'https://api.openai.com/v1', apiKey: '', model: 'gpt-4o-mini' },
   backupBusy,
   currentUser,
-  onToggleAppearance,
   onChangeAiVision,
   onChangePassword,
   onLogout,
@@ -481,32 +476,6 @@ export const SettingsModal: React.FC<{
               )}
             </div>
           )}
-
-          <div
-            style={{
-              padding: '10px 12px',
-              borderRadius: 12,
-              border: '1px solid var(--line-subtle)',
-              background: 'var(--bg-paper)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between'
-            }}
-          >
-            <div>
-              <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)' }}>纯净浅色视觉主题</div>
-              <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>澄明纸面 · 高对比无干扰工作区</div>
-            </div>
-            <button
-              type="button"
-              className="pill-tab active"
-              style={{ fontSize: 11.5 }}
-              onClick={() => onToggleAppearance(appearance === 'light' ? 'light' : 'light')}
-            >
-              <Sun size={14} style={{ marginRight: 4, verticalAlign: '-2px' }} />
-              浅色已启用
-            </button>
-          </div>
 
           <div
             style={{

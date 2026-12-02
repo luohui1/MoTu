@@ -221,9 +221,7 @@ function syncRuntimes() {
   const ortSrc = path.join(webRoot, 'node_modules/onnxruntime-web/dist');
   if (fs.existsSync(ortSrc)) {
     ensureCleanDir(ortOutRoot);
-    const ortFiles = fs
-      .readdirSync(ortSrc)
-      .filter((f) => f.startsWith('ort-wasm') && (f.endsWith('.wasm') || f.endsWith('.mjs')));
+    const ortFiles = ['ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm'];
     for (const f of ortFiles) {
       fs.copyFileSync(path.join(ortSrc, f), path.join(ortOutRoot, f));
       ortCount += 1;
@@ -251,6 +249,15 @@ function syncRuntimes() {
   return { ortCount, pdfWorkerOk };
 }
 
+function syncHtmlTemplateAssets() {
+  const source = path.join(webRoot, 'node_modules/function-plot');
+  const library = fs.readFileSync(path.join(source, 'dist/function-plot.js'), 'utf8');
+  const license = fs.readFileSync(path.join(source, 'LICENSE'), 'utf8');
+  const target = path.join(outRoot, 'html-templates');
+  fs.mkdirSync(target, { recursive: true });
+  fs.writeFileSync(path.join(target, 'function-plot.js'), `/*!\n${license}\n*/\n${library.replace(/\/\/# sourceMappingURL=.*$/m, '')}`);
+}
+
 if (!fs.existsSync(assetsRoot)) {
   console.error(`[motu-web] 未找到素材目录: ${assetsRoot}`);
   process.exit(1);
@@ -267,6 +274,7 @@ const shapesCount = syncShapes();
 const samplesCount = syncSamples();
 const vocabOk = syncMfrVocab();
 const { ortCount, pdfWorkerOk } = syncRuntimes();
+syncHtmlTemplateAssets();
 
 console.log(
   `[motu-web] 已同步素材 -> 主题 ${themesCount} 套、导图模板 ${templatesCount} 套、笔记模板 ${noteTemplatesCount} 套、纸张 ${papersCount} 种、图片 ${imagesCount} 张、符号组 ${symbolGroups} 组、图形 ${shapesCount} 个、示例 ${samplesCount} 篇、MFR词表=${vocabOk}、ORT文件=${ortCount}、PDFWorker=${pdfWorkerOk}`

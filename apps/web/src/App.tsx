@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   BookOpenText,
@@ -26,7 +26,6 @@ import {
   SemanticColor,
   ShapeCatalogItem,
   SortMode,
-  SymbolGroup,
   ThemeCatalogItem,
   WorkspaceData
 } from './types';
@@ -46,11 +45,10 @@ import { createSeedWorkspace } from './store/seed';
 import { Sidebar } from './components/Sidebar';
 import { HomeView } from './components/HomeView';
 import { WorkspaceTabBar } from './components/WorkspaceTabBar';
+import { NoteFilesDialog } from './components/NoteFilesDialog';
 import { MindMapEditor } from './mindmap/MindMapEditor';
 import { InkNoteEditor } from './ink/InkNoteEditor';
 import { NoteBlockEditor } from './doc/NoteBlockEditor';
-import { StudySetWorkspace } from './study/StudySetWorkspace';
-import { FormulaStudioModal } from './formula/FormulaStudioModal';
 import { MediaInsertModal, MediaInsertResult, MediaModalMode } from './components/MediaInsertModal';
 import { AuthUser, changeAccountPassword, loadCurrentSession, logoutSession } from './auth/authStore';
 import { AuthView } from './auth/AuthView';
@@ -62,6 +60,8 @@ import {
   TagPickerModal,
   TextPromptDialog
 } from './components/Modals';
+
+const StudySetWorkspace = lazy(() => import('./study/StudySetWorkspace').then((module) => ({ default: module.StudySetWorkspace })));
 
 const AuthenticatedWorkspace: React.FC<{
   currentUser: AuthUser;
@@ -86,7 +86,6 @@ const AuthenticatedWorkspace: React.FC<{
   });
   const [themes, setThemes] = useState<ThemeCatalogItem[]>([]);
   const [papers, setPapers] = useState<PaperCatalogItem[]>([]);
-  const [symbolGroups, setSymbolGroups] = useState<SymbolGroup[]>([]);
   const [shapesCatalog, setShapesCatalog] = useState<ShapeCatalogItem[]>([]);
   const [visionKey, setVisionKey] = useState(() => readVisionApiKey(currentUser.email));
   const aiVision = ws.prefs.aiVision && { ...ws.prefs.aiVision, apiKey: visionKey };
@@ -135,19 +134,8 @@ const AuthenticatedWorkspace: React.FC<{
   const [newTagModal, setNewTagModal] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
-  const [formulaModal, setFormulaModal] = useState<{
-    open: boolean;
-    initialLatex: string;
-    initialTab: 'symbols' | 'handwrite';
-    inlineTargetLabel?: string;
-    onApply: (latex: string) => void;
-    onConfirmFloating?: (latex: string) => void;
-  }>({
-    open: false,
-    initialLatex: '',
-    initialTab: 'handwrite',
-    onApply: () => {}
-  });
+  const [fileSpaceNoteId, setFileSpaceNoteId] = useState<string | null>(null);
+  const [fileRelinkVersions, setFileRelinkVersions] = useState<Record<string, number>>({});
   const [mediaModal, setMediaModal] = useState<{
     open: boolean;
     mode: MediaModalMode;
@@ -165,14 +153,6 @@ const AuthenticatedWorkspace: React.FC<{
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', 'light');
     const params = new URLSearchParams(window.location.search);
-    if (params.get('modal') === 'formula') {
-      setFormulaModal({
-        open: true,
-        initialLatex: 'e^{i\\pi}+1=0',
-        initialTab: 'handwrite',
-        onApply: () => {}
-      });
-    }
     loadWorkspace(currentUser.email).then((data) => {
       setVisionKey(readVisionApiKey(currentUser.email));
       if (dirtyRef.current) return;
@@ -195,7 +175,6 @@ const AuthenticatedWorkspace: React.FC<{
     loadAssetCatalogs().then((cat) => {
       setThemes(cat.themes);
       setPapers(cat.papers);
-      setSymbolGroups(cat.symbols);
       setShapesCatalog(cat.shapes);
     });
   }, [currentUser.email]);
@@ -205,11 +184,11 @@ const AuthenticatedWorkspace: React.FC<{
     setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 2500);
   };
 
-  const commitWs = (updater: (prev: WorkspaceData) => WorkspaceData) => {
+  const commitWs = (updater: (prev: WorkspaceData) => WorkspaceData, obsoleteMedia?: string) => {
     dirtyRef.current = true;
     setWs((prev) => {
       const next = updater(prev);
-      saveWorkspace(next, currentUser.email);
+      saveWorkspace(next, currentUser.email, obsoleteMedia);
       return next;
     });
   };
@@ -225,7 +204,7 @@ const AuthenticatedWorkspace: React.FC<{
     try {
       const missing = await exportWorkspaceBackup(ws);
       if (reset) {
-        const warning = missing ? `（有 ${missing} 份 PDF 附件缺失）` : '';
+        const warning = missing ? `（有 ${missing} 份附件缺失）` : '';
         if (!window.confirm(`请确认备份文件已保存${warning}。是否继续重置？`)) {
           showToast('已取消重置，工作区未更改');
           return;
@@ -238,7 +217,7 @@ const AuthenticatedWorkspace: React.FC<{
         setSettingsOpen(false);
       }
       const action = reset ? '已下载备份并重置示例书案' : '已导出 JSON 备份';
-      showToast(missing ? `${action}（${missing} 份 PDF 附件缺失）` : action);
+      showToast(missing ? `${action}（${missing} 份附件缺失）` : action);
     } catch {
       showToast(reset ? '备份失败，未重置工作区' : '备份导出失败');
     } finally {
@@ -255,7 +234,7 @@ const AuthenticatedWorkspace: React.FC<{
       setSettingsOpen(false);
       showToast('已成功从备份恢复');
     } catch {
-      showToast('无法恢复：备份或 PDF 附件不可读取');
+      showToast('无法恢复：备份或附件不可读取');
     } finally {
       setBackupBusy(false);
     }
@@ -281,6 +260,7 @@ const AuthenticatedWorkspace: React.FC<{
 
   const isDualSplit = Boolean(activeNote && splitNote);
   const focusedNote = isDualSplit ? (focusedSplitSide === 'right' ? splitNote : activeNote) : activeNote;
+  const fileSpaceNote = ws.notes.find((note) => note.id === fileSpaceNoteId);
 
   useEffect(() => {
     if (focusedNote?.kind === 'ink') {
@@ -291,23 +271,6 @@ const AuthenticatedWorkspace: React.FC<{
   const setAppearance = (_next: Appearance) => {
     document.documentElement.setAttribute('data-theme', 'light');
     commitWs((prev) => ({ ...prev, prefs: { ...prev.prefs, appearance: 'light' } }));
-  };
-
-  const openFormulaStudio = (opts: {
-    initialLatex: string;
-    initialTab?: 'symbols' | 'handwrite';
-    inlineTargetLabel?: string;
-    onApply: (latex: string) => void;
-    onConfirmFloating?: (latex: string) => void;
-  }) => {
-    setFormulaModal({
-      open: true,
-      initialLatex: opts.initialLatex,
-      initialTab: opts.initialTab ?? 'handwrite',
-      inlineTargetLabel: opts.inlineTargetLabel,
-      onApply: opts.onApply,
-      onConfirmFloating: opts.onConfirmFloating
-    });
   };
 
   const openMediaModal = (opts: {
@@ -584,6 +547,7 @@ const AuthenticatedWorkspace: React.FC<{
   );
 
   const renderNoteEditor = (targetNote: NoteItem, opts?: { hidePenDock?: boolean; compact?: boolean }) => {
+    const editorKey = `${targetNote.id}:${fileRelinkVersions[targetNote.id] ?? 0}`;
     const goBackToDesk = () => {
       setFocusedSplitSide('left');
       commitTabPrefs(openTabIds, null, null);
@@ -592,7 +556,7 @@ const AuthenticatedWorkspace: React.FC<{
     if (targetNote.kind === 'doc') {
       return (
         <NoteBlockEditor
-          key={targetNote.id}
+          key={editorKey}
           note={targetNote}
           allNotes={ws.notes}
           appearance={ws.prefs.appearance}
@@ -612,7 +576,7 @@ const AuthenticatedWorkspace: React.FC<{
           }
           onBack={goBackToDesk}
           onToggleAppearance={() => setAppearance(dark ? 'light' : 'dark')}
-          onOpenFormulaStudio={openFormulaStudio}
+
           onOpenMediaModal={openMediaModal}
           onOpenOrCreateWikiNote={openOrCreateWikiNote}
           onExportMarkdown={(fn, txt) => {
@@ -625,36 +589,36 @@ const AuthenticatedWorkspace: React.FC<{
 
     if (targetNote.kind === 'study') {
       return (
-        <StudySetWorkspace
-          key={targetNote.id}
-          note={targetNote}
-          themes={themes}
-          shapesCatalog={shapesCatalog}
-          symbolGroups={symbolGroups}
-          appearance={ws.prefs.appearance}
-          brush={brushSettings}
-          onChangeBrush={setBrushSettings}
-          hidePenDock={opts?.hidePenDock}
-          compact={opts?.compact}
-          aiVision={aiVision}
-          onUpdateNote={(patch) =>
-            commitWs((prev) => ({
-              ...prev,
-              notes: prev.notes.map((n) => (n.id === targetNote.id ? { ...n, ...patch } : n))
-            }))
-          }
-          onBack={goBackToDesk}
-          onToggleAppearance={() => setAppearance(dark ? 'light' : 'dark')}
-          onOpenFormulaStudio={openFormulaStudio}
-          onOpenMediaModal={openMediaModal}
-        />
+        <Suspense fallback={<p role="status">正在加载 PDF 学习集…</p>}>
+          <StudySetWorkspace
+            key={editorKey}
+            note={targetNote}
+            themes={themes}
+            shapesCatalog={shapesCatalog}
+            appearance={ws.prefs.appearance}
+            brush={brushSettings}
+            onChangeBrush={setBrushSettings}
+            hidePenDock={opts?.hidePenDock}
+            compact={opts?.compact}
+            aiVision={aiVision}
+            onUpdateNote={(patch) =>
+              commitWs((prev) => ({
+                ...prev,
+                notes: prev.notes.map((n) => (n.id === targetNote.id ? { ...n, ...patch } : n))
+              }))
+            }
+            onBack={goBackToDesk}
+            onToggleAppearance={() => setAppearance(dark ? 'light' : 'dark')}
+            onOpenMediaModal={openMediaModal}
+          />
+        </Suspense>
       );
     }
 
     if (targetNote.kind === 'ink') {
       return (
         <InkNoteEditor
-          key={targetNote.id}
+          key={editorKey}
           note={targetNote}
           papers={papers}
           shapesCatalog={shapesCatalog}
@@ -665,7 +629,7 @@ const AuthenticatedWorkspace: React.FC<{
           compact={opts?.compact}
           aiVision={aiVision}
           initialPenPopoverOpen={initialPenOpen}
-          onOpenFormulaStudio={openFormulaStudio}
+
           onOpenMediaModal={openMediaModal}
           onBack={goBackToDesk}
           onUpdateNote={(patch) =>
@@ -680,7 +644,8 @@ const AuthenticatedWorkspace: React.FC<{
 
     return (
       <MindMapEditor
-        key={targetNote.id}
+        key={editorKey}
+        suspendShortcuts={!!fileSpaceNote}
         note={targetNote}
         themes={themes}
         shapesCatalog={shapesCatalog}
@@ -692,7 +657,7 @@ const AuthenticatedWorkspace: React.FC<{
         aiVision={aiVision}
         initialPenPopoverOpen={initialPenOpen}
         onBack={goBackToDesk}
-        onOpenFormulaStudio={openFormulaStudio}
+
         onOpenMediaModal={openMediaModal}
         onUpdateNote={(patch) =>
           commitWs((prev) => ({
@@ -1201,11 +1166,9 @@ const AuthenticatedWorkspace: React.FC<{
 
         {settingsOpen && (
           <SettingsModal
-            appearance="light"
             aiVision={aiVision}
             backupBusy={backupBusy}
             currentUser={currentUser}
-            onToggleAppearance={setAppearance}
             onChangeAiVision={({ apiKey, ...aiVision }) => {
               if (apiKey !== visionKey) {
                 writeVisionApiKey(apiKey, currentUser.email);
@@ -1246,27 +1209,25 @@ const AuthenticatedWorkspace: React.FC<{
           onToggleSplitForNote={toggleSplitForNote}
           onQuickToggleSplit={quickToggleSplit}
           onCreateBlankNote={(kind) => createBlankNote(kind)}
+          onOpenNoteFiles={focusedNote ? () => setFileSpaceNoteId(focusedNote.id) : undefined}
         />
       )}
 
       <div className="motu-workspace-stage" ref={splitHostRef}>
         {renderWorkspaceContent()}
       </div>
-
-      {/* 全局公式工坊与 AI 手写公式识别模态框 */}
-      <FormulaStudioModal
-        open={formulaModal.open}
-        initialLatex={formulaModal.initialLatex}
-        initialTab={formulaModal.initialTab}
-        inlineTargetLabel={formulaModal.inlineTargetLabel}
-        symbolGroups={symbolGroups}
-        aiVision={aiVision}
-        onClose={() => setFormulaModal((prev) => ({ ...prev, open: false }))}
-        onConfirm={(latex) => {
-          formulaModal.onApply(latex);
-        }}
-        onConfirmFloating={formulaModal.onConfirmFloating}
-      />
+      {fileSpaceNote && (
+        <NoteFilesDialog
+          key={fileSpaceNote.id}
+          note={fileSpaceNote}
+          onClose={() => setFileSpaceNoteId(null)}
+          onUpdate={(update, relink, obsoleteMedia) => {
+            const id = fileSpaceNote.id;
+            commitWs((current) => ({ ...current, notes: current.notes.map((note) => note.id === id ? update(note) : note) }), obsoleteMedia);
+            if (relink) setFileRelinkVersions((current) => ({ ...current, [id]: (current[id] ?? 0) + 1 }));
+          }}
+        />
+      )}
 
       {/* 全局多模态媒体插入模态框（本地图片 / 视频 / 语音录音 / B站 & YouTube） */}
       <MediaInsertModal

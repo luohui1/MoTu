@@ -8,8 +8,7 @@ import {
   CaretRight,
   CaretUp,
   Check,
-  DotsSixVertical,
-  Function as FunctionIcon
+  DotsSixVertical
 } from '@phosphor-icons/react';
 import { ActiveCanvasTool, BrushSettings, PenDockPlacement, StrokeTool } from '../types';
 import { PenNibSvg } from './PenNibSvg';
@@ -53,7 +52,6 @@ interface PenCaseDockProps {
   canRedo: boolean;
   onUndo: () => void;
   onRedo: () => void;
-  onOpenFormula?: () => void;
   onDone?: () => void;
   dark: boolean;
   allowMask?: boolean;
@@ -93,7 +91,6 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
   canRedo,
   onUndo,
   onRedo,
-  onOpenFormula,
   onDone,
   dark,
   allowMask = false,
@@ -553,16 +550,6 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
               >
                 <ArrowUUpRight size={16} />
               </button>
-              {onOpenFormula && (
-                <button
-                  type="button"
-                  className="pencase-action-btn"
-                  onClick={onOpenFormula}
-                  title="公式工坊与 AI 手写公式识别"
-                >
-                  <FunctionIcon size={17} weight="bold" />
-                </button>
-              )}
               <button
                 type="button"
                 className="pencase-action-btn"

@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  Cube,
+  DotsThree,
   DownloadSimple,
   Eye,
   EyeSlash,
@@ -39,10 +39,14 @@ import { uid } from '../store/storage';
 import { MathView } from '../formula/MathView';
 import { recognizeStrokesFormula } from '../formula/formulaOcr';
 import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
-import { ShapeStudioPanel, ShapeStyleConfig, SelectedShapePayload } from '../components/ShapeStudioPanel';
+import { mediaDrop } from '../components/mediaDrop';
+import { createHtmlCard, HtmlFileChoices } from '../components/HtmlCard';
+import type { SelectedShapePayload, ShapeStyleConfig } from '../components/ShapeStudioPanel';
 import { CanvasWidgetsOverlay } from '../components/CanvasWidgetsOverlay';
 import { FormulaWidgetsLayer } from '../formula/FormulaWidgetsLayer';
 import { InlineFormulaAnchor, InlineMathToolbar } from '../formula/InlineMathToolbar';
+
+const ShapeStudioPanel = lazy(() => import('../components/ShapeStudioPanel').then((module) => ({ default: module.ShapeStudioPanel })));
 
 interface InkNoteEditorProps {
   note: NoteItem;
@@ -55,11 +59,6 @@ interface InkNoteEditorProps {
   compact?: boolean;
   aiVision?: AiVisionPrefs;
   initialPenPopoverOpen?: boolean;
-  onOpenFormulaStudio?: (opts: {
-    initialLatex: string;
-    initialTab?: 'symbols' | 'handwrite';
-    onApply: (latex: string) => void;
-  }) => void;
   onOpenMediaModal?: (opts: {
     mode: MediaModalMode;
     title?: string;
@@ -112,6 +111,8 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   const [paperModal, setPaperModal] = useState(false);
   const [railOpen, setRailOpen] = useState(false);
   const [shapesOpen, setShapesOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [insertOpen, setInsertOpen] = useState(false);
   const [selectedWidget, setSelectedWidget] = useState<
     | { kind: 'shape'; id: string }
     | { kind: 'media'; id: string }
@@ -647,9 +648,27 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   const isHandMode = activeBrush.tool === 'hand';
   const canvasCursor = isHandMode ? 'grab' : activeBrush.tool === 'eraser' ? 'cell' : 'crosshair';
 
+  const insertMedia = (results: MediaInsertResult[]) => {
+    const pageId = doc.pages[pageIdx].id;
+    const current = docRef.current;
+    if (!current.pages.some((page) => page.id === pageId)) return;
+    const items = results.flatMap((res, index): CanvasMediaItem[] => res.kind === 'audio' ? [] : [{
+      id: uid('imed'), kind: res.kind, src: res.src, caption: res.caption,
+      x: 180 + index * 24, y: 220 + index * 24,
+      w: res.kind === 'video' ? 320 : 280, h: res.kind === 'video' ? 210 : 190
+    }]);
+    if (!items.length) return;
+    commitDoc({ ...current, pages: current.pages.map((page) => page.id === pageId
+      ? { ...page, media: [...(page.media ?? []), ...items] }
+      : page) });
+    setBrush({ ...activeBrush, tool: 'hand' });
+    setSelectedWidget({ kind: 'media', id: items[items.length - 1].id });
+  };
+
   return (
     <div
       className="editor-shell"
+      {...mediaDrop(insertMedia)}
       style={{ position: 'relative', height: '100%', flex: 1, minWidth: 0, overflow: 'hidden', background: 'var(--bg-canvas)' }}
     >
       {/* 统一三段式顶栏 */}
@@ -687,61 +706,9 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
         </div>
 
         <div className="unified-tool-island">
-          <button
-            type="button"
-            className="unified-tool-btn"
-            onClick={openInlineMathOnInkPage}
-            title="原地插入可编辑公式组件"
-          >
-            <FunctionIcon size={14} />
-            <span>公式</span>
-          </button>
-          {shapesCatalog.length > 0 && (
-            <button
-              type="button"
-              className={`unified-tool-btn ${shapesOpen ? 'active' : ''}`}
-              onClick={() => setShapesOpen((s) => !s)}
-              title="插入立体几何与标准图形"
-            >
-              <Cube size={14} weight={shapesOpen ? 'duotone' : 'regular'} />
-              <span>图形</span>
-            </button>
-          )}
-          {onOpenMediaModal && (
-            <button
-              type="button"
-              className="unified-tool-btn"
-              onClick={() =>
-                onOpenMediaModal({
-                  mode: 'any',
-                  title: '向手账插入图片或教学视频',
-                  onApply: (res) => {
-                    if (res.kind === 'audio') return;
-                    const item: CanvasMediaItem = {
-                      id: uid('imed'),
-                      kind: res.kind,
-                      src: res.src,
-                      caption: res.caption,
-                      x: 180,
-                      y: 220,
-                      w: res.kind === 'video' ? 320 : 280,
-                      h: res.kind === 'video' ? 210 : 190
-                    };
-                    patchCurPage((p) => ({ ...p, media: [...(p.media ?? []), item] }));
-                    setBrush({ ...activeBrush, tool: 'hand' });
-                    setSelectedWidget({ kind: 'media', id: item.id });
-                  }
-                })
-              }
-              title="插入图片或视频贴纸"
-            >
-              <ImageIcon size={14} />
-              <span>图文</span>
-            </button>
-          )}
-          <button type="button" className="unified-tool-btn" onClick={insertStickyToPage} title="贴入纸质便签">
-            <NoteIcon size={14} />
-            <span>便签</span>
+          <button type="button" className="unified-tool-btn" aria-expanded={insertOpen}
+            onClick={() => { setInsertOpen((open) => !open); setMoreOpen(false); }}>
+            <Plus size={14} weight="bold" /><span>插入</span>
           </button>
         </div>
 
@@ -892,6 +859,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
               <CanvasWidgetsOverlay
                 shapes={curPage.shapes ?? []}
                 mediaItems={curPage.media ?? []}
+                files={note.files}
                 stickies={curPage.stickies ?? []}
                 dark={dark}
                 interactive={isHandMode}
@@ -1058,15 +1026,53 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
         </div>
       </div>
 
+      {insertOpen && (
+        <div className="popover-menu" style={{ position: 'absolute', top: 62, left: '50%', zIndex: 30 }}>
+          <HtmlFileChoices files={note.files} onInsert={(file) => {
+            const offset = ((curPage.media?.length ?? 0) % 5) * 24;
+            const card = createHtmlCard(file, 180 + offset, 220 + offset);
+            patchCurPage((page) => ({ ...page, media: [...(page.media ?? []), card] }));
+            setSelectedWidget({ kind: 'media', id: card.id });
+            setInsertOpen(false);
+          }} />
+          <button type="button" title="原地插入可编辑公式组件" onClick={() => { setInsertOpen(false); openInlineMathOnInkPage(); }}>
+            <FunctionIcon size={14} />公式
+          </button>
+          {onOpenMediaModal && (
+            <button type="button" title="插入图片或视频贴纸" onClick={() => {
+              setInsertOpen(false);
+              onOpenMediaModal({ mode: 'any', title: '向手账插入图片或教学视频', onApply: (res) => insertMedia([res]) });
+            }}>
+              <ImageIcon size={14} />图片 / 视频
+            </button>
+          )}
+          <button type="button" title="贴入纸质便签" onClick={() => { setInsertOpen(false); insertStickyToPage(); }}>
+            <NoteIcon size={14} />便签
+          </button>
+          {shapesCatalog.length > 0 && (
+            <button type="button" aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)}>
+              <DotsThree size={14} weight="bold" />更多
+            </button>
+          )}
+          {moreOpen && (
+            <button type="button" onClick={() => { setInsertOpen(false); setShapesOpen(true); }}>
+              图形与立体几何工作台
+            </button>
+          )}
+        </div>
+      )}
+
       {/* 右侧浮动图形库工作台 */}
       {shapesOpen && shapesCatalog.length > 0 && (
         <aside className="map-detail-drawer" style={{ top: 66 }} onPointerDown={(e) => e.stopPropagation()}>
-          <ShapeStudioPanel
-            shapes={shapesCatalog}
-            dark={dark}
-            onSelect={insertShapeToPage}
-            onClose={() => setShapesOpen(false)}
-          />
+          <Suspense fallback={<div role="status">正在加载图形…</div>}>
+            <ShapeStudioPanel
+              shapes={shapesCatalog}
+              dark={dark}
+              onSelect={insertShapeToPage}
+              onClose={() => setShapesOpen(false)}
+            />
+          </Suspense>
         </aside>
       )}
 

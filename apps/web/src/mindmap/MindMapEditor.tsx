@@ -1,4 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { mediaDrop } from '../components/mediaDrop';
+import { createHtmlCard, HtmlFileChoices } from '../components/HtmlCard';
 import {
   ArrowBendUpRight,
   ArrowLeft,
@@ -6,7 +8,6 @@ import {
   CheckSquare,
   Copy,
   CornersOut,
-  Cube,
   DotsSixVertical,
   DotsThree,
   DownloadSimple,
@@ -71,11 +72,13 @@ import { RichInlineText } from '../formula/MathView';
 import { recognizeStrokesFormula } from '../formula/formulaOcr';
 import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
 import { SmartImage, SmartVideoPlayer } from '../components/MediaRenderer';
-import { ShapeStudioPanel, ShapeStyleConfig, SelectedShapePayload } from '../components/ShapeStudioPanel';
+import type { SelectedShapePayload, ShapeStyleConfig } from '../components/ShapeStudioPanel';
 import { CanvasWidgetsOverlay, CardResizeHandles } from '../components/CanvasWidgetsOverlay';
 import { EditableMathBox } from '../formula/EditableMathBox';
 import { FormulaWidgetsLayer } from '../formula/FormulaWidgetsLayer';
 import { InlineFormulaAnchor, InlineMathToolbar } from '../formula/InlineMathToolbar';
+
+const ShapeStudioPanel = lazy(() => import('../components/ShapeStudioPanel').then((module) => ({ default: module.ShapeStudioPanel })));
 
 interface MindMapEditorProps {
   note: NoteItem;
@@ -89,17 +92,11 @@ interface MindMapEditorProps {
   hidePenDock?: boolean;
   compact?: boolean;
   embedded?: boolean;
+  suspendShortcuts?: boolean;
   externalSyncTick?: number;
   selectedIdOverride?: string | null;
   onSelectNodeId?: (id: string | null) => void;
   onJumpToPdfPage?: (page: number) => void;
-  onOpenFormulaStudio?: (opts: {
-    initialLatex: string;
-    initialTab?: 'symbols' | 'handwrite';
-    inlineTargetLabel?: string;
-    onApply: (latex: string) => void;
-    onConfirmFloating?: (latex: string) => void;
-  }) => void;
   onOpenMediaModal?: (opts: {
     mode: MediaModalMode;
     title?: string;
@@ -122,6 +119,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   hidePenDock = false,
   compact = false,
   embedded = false,
+  suspendShortcuts = false,
   externalSyncTick,
   selectedIdOverride,
   onSelectNodeId,
@@ -806,8 +804,10 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (suspendShortcuts || e.defaultPrevented) return;
+      const target = e.target;
+      if (target instanceof HTMLElement &&
+        (target.isContentEditable || target.closest('input, textarea, select, [role="dialog"]'))) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) handleRedo();
@@ -1153,23 +1153,24 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     setCompMenuOpen(false);
   };
 
-  const insertMediaWidget = (res: MediaInsertResult) => {
-    if (res.kind === 'audio') return;
+  const insertMediaWidgets = (results: MediaInsertResult[]) => {
     const cx = Math.round((vpSize.w / 2 - pan.x) / zoom - 150);
     const cy = Math.round((vpSize.h / 2 - pan.y) / zoom - 100);
-    const item: CanvasMediaItem = {
+    const items = results.flatMap((res, index): CanvasMediaItem[] => res.kind === 'audio' ? [] : [{
       id: uid('mmed'),
       kind: res.kind,
       src: res.src,
       caption: res.caption,
-      x: cx,
-      y: cy,
+      x: cx + index * 24,
+      y: cy + index * 24,
       w: res.kind === 'video' ? 320 : 260,
       h: res.kind === 'video' ? 210 : 180
-    };
-    commitDoc({ ...doc, mediaItems: [...(doc.mediaItems ?? []), item] });
+    }]);
+    if (!items.length) return;
+    const current = docRef.current;
+    commitDoc({ ...current, mediaItems: [...(current.mediaItems ?? []), ...items] });
     setBrush({ ...activeBrush, tool: 'hand' });
-    setSelectedWidget({ kind: 'media', id: item.id });
+    setSelectedWidget({ kind: 'media', id: items[items.length - 1].id });
     setSelectedFormulaId(null);
   };
 
@@ -1307,7 +1308,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const dotGap = (themeVariant?.canvas.patternGap ?? 24) * zoom;
 
   return (
-    <div className="editor-shell" style={{ background: canvasBg }}>
+    <div className="editor-shell" style={{ background: canvasBg }} {...mediaDrop(insertMediaWidgets)}>
       {/* 无边界统一交互视口（直接承接节点交互 + 真实压感涂鸦） */}
       <div
         ref={viewportRef}
@@ -1612,6 +1613,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           <CanvasWidgetsOverlay
             shapes={doc.shapes ?? []}
             mediaItems={doc.mediaItems ?? []}
+            files={note.files}
             stickies={doc.stickies ?? []}
             dark={dark}
             interactive={isHand}
@@ -2111,47 +2113,19 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             </button>
             <button
               type="button"
-              className="unified-tool-btn"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                const targetId = editingId ?? selectedNode?.id ?? null;
-                if (targetId) {
-                  openInlineMathForNode(targetId);
-                } else {
-                  openInlineMathForCanvas();
-                }
-              }}
-              title="原地插入内联或画布公式（无需弹窗）"
-            >
-              <FunctionIcon size={14} />
-              <span>公式</span>
-            </button>
-            {shapesCatalog.length > 0 && (
-              <button
-                type="button"
-                className={`unified-tool-btn ${shapesOpen ? 'active' : ''}`}
-                onClick={() => {
-                  setShapesOpen((s) => !s);
-                  setDetailOpen(false);
-                  setCompMenuOpen(false);
-                }}
-                title="插入立体几何与矢量图形"
-              >
-                <Cube size={14} weight={shapesOpen ? 'duotone' : 'regular'} />
-                <span>图形</span>
-              </button>
-            )}
-            <button
-              type="button"
               className={`unified-tool-btn ${compMenuOpen ? 'active' : ''}`}
+              onMouseDown={(e) => {
+                if (editingId) e.preventDefault();
+              }}
               onClick={() => {
                 setCompMenuOpen((v) => !v);
                 setLayoutOpen(false);
                 setTopMoreOpen(false);
               }}
               title="插入图片、视频、便签或总结框"
+              aria-expanded={compMenuOpen}
             >
-              <ImageIcon size={14} />
+              <Plus size={14} weight="bold" />
               <span>插入</span>
             </button>
           </div>
@@ -2205,6 +2179,32 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-tertiary)', padding: '2px 8px 6px' }}>
               插入画布素材
             </div>
+            <HtmlFileChoices files={note.files} onInsert={(file) => {
+              const current = docRef.current;
+              const offset = ((current.mediaItems?.length ?? 0) % 5) * 24;
+              const card = createHtmlCard(file, Math.round((vpSize.w / 2 - pan.x) / zoom - 160 + offset),
+                Math.round((vpSize.h / 2 - pan.y) / zoom - 115 + offset));
+              commitDoc({ ...current, mediaItems: [...(current.mediaItems ?? []), card] });
+              setSelectedWidget({ kind: 'media', id: card.id });
+              setCompMenuOpen(false);
+            }} />
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setCompMenuOpen(false);
+                const targetId = editingId ?? selectedNode?.id ?? null;
+                if (targetId) {
+                  openInlineMathForNode(targetId);
+                } else {
+                  openInlineMathForCanvas();
+                }
+              }}
+              title="原地插入内联或画布公式（无需弹窗）"
+            >
+              <FunctionIcon size={14} />
+              <span>公式</span>
+            </button>
             <button
               onClick={() => {
                 setCompMenuOpen(false);
@@ -2212,7 +2212,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   onOpenMediaModal({
                     mode: 'image',
                     title: '向导图画布插入图片或动图',
-                    onApply: insertMediaWidget
+                    onApply: (res) => insertMediaWidgets([res])
                   });
                 } else {
                   fileInputRef.current?.click();
@@ -2229,24 +2229,12 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   onOpenMediaModal({
                     mode: 'video',
                     title: '向导图画布插入教学视频窗',
-                    onApply: insertMediaWidget
+                    onApply: (res) => insertMediaWidgets([res])
                   });
                 }}
               >
                 <VideoCamera size={14} />
                 <span>插入视频播放器</span>
-              </button>
-            )}
-            {shapesCatalog.length > 0 && (
-              <button
-                onClick={() => {
-                  setCompMenuOpen(false);
-                  setShapesOpen(true);
-                  setDetailOpen(false);
-                }}
-              >
-                <Shapes size={14} />
-                <span>图形与立体几何工作台</span>
               </button>
             )}
             <button onClick={insertCanvasSticky}>
@@ -2320,6 +2308,12 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
 
         {topMoreOpen && (
           <div className="popover-menu" style={{ top: 62, right: 14, position: 'absolute', width: 204 }} onPointerDown={(e) => e.stopPropagation()}>
+            {shapesCatalog.length > 0 && (
+              <button onClick={() => { setTopMoreOpen(false); setShapesOpen(true); setDetailOpen(false); }}>
+                <Shapes size={14} />
+                <span>图形与立体几何工作台</span>
+              </button>
+            )}
             <button onClick={() => { setDetailOpen((d) => !d); setShapesOpen(false); setTopMoreOpen(false); }}>
               <SlidersHorizontal size={14} />
               <span>卡片属性与待办详情</span>
@@ -2983,12 +2977,14 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         {/* 右侧矢量图形工作台抽屉 */}
         {shapesOpen && shapesCatalog.length > 0 && (
           <aside className="map-detail-drawer" onPointerDown={(e) => e.stopPropagation()}>
-            <ShapeStudioPanel
-              shapes={shapesCatalog}
-              dark={dark}
-              onSelect={insertCanvasShape}
-              onClose={() => setShapesOpen(false)}
-            />
+            <Suspense fallback={<div role="status">正在加载图形…</div>}>
+              <ShapeStudioPanel
+                shapes={shapesCatalog}
+                dark={dark}
+                onSelect={insertCanvasShape}
+                onClose={() => setShapesOpen(false)}
+              />
+            </Suspense>
           </aside>
         )}
 

@@ -24,7 +24,6 @@ import {
   SEMANTIC_COLORS,
   ShapeCatalogItem,
   StudyHighlight,
-  SymbolGroup,
   ThemeCatalogItem
 } from '../types';
 import { loadPdfBlob, savePdfBlob, uid } from '../store/storage';
@@ -41,7 +40,6 @@ interface StudySetWorkspaceProps {
   note: NoteItem;
   themes: ThemeCatalogItem[];
   shapesCatalog: ShapeCatalogItem[];
-  symbolGroups: SymbolGroup[];
   appearance: Appearance;
   brush?: BrushSettings;
   onChangeBrush?: (next: BrushSettings) => void;
@@ -51,13 +49,6 @@ interface StudySetWorkspaceProps {
   onUpdateNote: (patch: Partial<NoteItem>) => void;
   onBack: () => void;
   onToggleAppearance?: () => void;
-  onOpenFormulaStudio: (opts: {
-    initialLatex: string;
-    initialTab?: 'symbols' | 'handwrite';
-    inlineTargetLabel?: string;
-    onApply: (latex: string) => void;
-    onConfirmFloating?: (latex: string) => void;
-  }) => void;
   onOpenMediaModal?: (opts: { mode: MediaModalMode; title?: string; onApply: (res: MediaInsertResult) => void }) => void;
   onStartReview?: () => void;
 }
@@ -84,7 +75,6 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
   aiVision,
   onUpdateNote,
   onBack,
-  onOpenFormulaStudio,
   onOpenMediaModal
 }) => {
   const study = note.studyDoc ?? {
@@ -749,7 +739,6 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
             onJumpToPdfPage={(p) => setActivePage(Math.min(Math.max(1, p), totalPages))}
             onBack={onBack}
             onUpdateNote={onUpdateNote}
-            onOpenFormulaStudio={onOpenFormulaStudio}
             onOpenMediaModal={onOpenMediaModal}
           />
         </section>

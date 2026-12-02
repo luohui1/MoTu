@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -38,6 +38,7 @@ import {
   AiVisionPrefs,
   Appearance,
   BrushSettings,
+  CanvasMediaItem,
   DocBlock,
   DocBlockType,
   FormulaWidgetItem,
@@ -55,12 +56,17 @@ import { HANDWRITE_FORMULA_PRESETS, recognizeStrokesFormula } from '../formula/f
 import { drawInkStroke, hitTestStroke } from '../ink/strokeRenderer';
 import { PenCaseDock } from '../ink/PenCaseDock';
 import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
+import { mediaDrop } from '../components/mediaDrop';
+import { createHtmlCard, HtmlFileChoices } from '../components/HtmlCard';
 import { SmartAudioPlayer, SmartImage, SmartVideoPlayer } from '../components/MediaRenderer';
-import { SelectedShapePayload, ShapeStudioPanel, ShapeStyleConfig } from '../components/ShapeStudioPanel';
-import { CanvasWidgetsOverlay } from '../components/CanvasWidgetsOverlay';
+import type { SelectedShapePayload, ShapeStyleConfig } from '../components/ShapeStudioPanel';
+import { CanvasWidgetsOverlay, type SelectedWidget } from '../components/CanvasWidgetsOverlay';
+import { cardAt, moveCardInk } from '../ink/cardInk';
 import { EditableMathBox } from '../formula/EditableMathBox';
 import { FormulaWidgetsLayer } from '../formula/FormulaWidgetsLayer';
 import { InlineFormulaAnchor, InlineMathToolbar } from '../formula/InlineMathToolbar';
+
+const ShapeStudioPanel = lazy(() => import('../components/ShapeStudioPanel').then((module) => ({ default: module.ShapeStudioPanel })));
 
 interface NoteBlockEditorProps {
   note: NoteItem;
@@ -77,13 +83,6 @@ interface NoteBlockEditorProps {
   onUpdateNote: (updater: (prev: NoteItem) => NoteItem) => void;
   onBack: () => void;
   onToggleAppearance?: () => void;
-  onOpenFormulaStudio?: (opts: {
-    initialLatex: string;
-    initialTab?: 'symbols' | 'handwrite';
-    inlineTargetLabel?: string;
-    onApply: (latex: string) => void;
-    onConfirmFloating?: (latex: string) => void;
-  }) => void;
   onOpenMediaModal?: (opts: { mode: MediaModalMode; title?: string; onApply: (res: MediaInsertResult) => void }) => void;
   onOpenOrCreateWikiNote: (title: string) => void;
   onExportMarkdown: (filename: string, text: string) => void;
@@ -474,6 +473,8 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   const [shapePickerBlockId, setShapePickerBlockId] = useState<string | null>(null);
   const [tocOpen, setTocOpen] = useState(false);
   const [insertMenuOpen, setInsertMenuOpen] = useState(false);
+  const [selectedWidget, setSelectedWidget] = useState<SelectedWidget>(null);
+  const [moreBlocksOpen, setMoreBlocksOpen] = useState(false);
   const [canvasSel, setCanvasSel] = useState<{ kind: 'shape' | 'media' | 'sticky'; id: string } | null>(null);
   const [selectedFormulaId, setSelectedFormulaId] = useState<string | null>(null);
   const [inlineMath, setInlineMath] = useState<{
@@ -493,44 +494,50 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   const [laserStrokes, setLaserStrokes] = useState<InkStroke[]>([]);
   const [lassoPoly, setLassoPoly] = useState<Array<{ x: number; y: number }>>([]);
   const [lassoIds, setLassoIds] = useState<string[]>([]);
-  const [undoStack, setUndoStack] = useState<InkStroke[][]>([]);
-  const [redoStack, setRedoStack] = useState<InkStroke[][]>([]);
+  type PaperSnapshot = { strokes: InkStroke[]; cards: CanvasMediaItem[] };
+  const [undoStack, setUndoStack] = useState<PaperSnapshot[]>([]);
+  const [redoStack, setRedoStack] = useState<PaperSnapshot[]>([]);
   const [ocrBusy, setOcrBusy] = useState(false);
   const [ocrMsg, setOcrMsg] = useState('');
   const textSelectionRef = useRef<{ blockId: string; start: number; end: number } | null>(null);
   const lastTextBlockIdRef = useRef<string | null>(null);
 
   const docStrokes = note.docDoc?.strokes ?? [];
+  const htmlCards = note.docDoc?.htmlCards ?? [];
   const docStrokesRef = useRef(docStrokes);
   docStrokesRef.current = docStrokes;
 
-  const commitDocStrokes = (nextStrokes: InkStroke[], recordUndo = true) => {
+  const commitPaper = (snapshot: PaperSnapshot, recordUndo: boolean) => {
     if (recordUndo) {
-      setUndoStack((s) => [...s.slice(-39), docStrokesRef.current]);
+      setUndoStack((s) => [...s.slice(-39), { strokes: docStrokesRef.current, cards: htmlCards }]);
       setRedoStack([]);
     }
-    docStrokesRef.current = nextStrokes;
+    docStrokesRef.current = snapshot.strokes;
     onUpdateNote((prev) => ({
       ...prev,
       updatedAt: Date.now(),
-      docDoc: { ...(prev.docDoc ?? { blocks }), strokes: nextStrokes }
+      docDoc: { ...(prev.docDoc ?? { blocks }), strokes: snapshot.strokes, htmlCards: snapshot.cards }
     }));
   };
+  const commitDocStrokes = (strokes: InkStroke[], recordUndo = true) =>
+    commitPaper({ strokes, cards: htmlCards }, recordUndo);
 
   const handleDocUndo = () => {
     if (undoStack.length === 0) return;
     const prev = undoStack[undoStack.length - 1];
     setUndoStack((s) => s.slice(0, -1));
-    setRedoStack((r) => [...r, docStrokesRef.current]);
-    commitDocStrokes(prev, false);
+    const current = { strokes: docStrokesRef.current, cards: htmlCards };
+    setRedoStack((r) => [...r, current]);
+    commitPaper(prev, false);
   };
 
   const handleDocRedo = () => {
     if (redoStack.length === 0) return;
     const nxt = redoStack[redoStack.length - 1];
     setRedoStack((r) => r.slice(0, -1));
-    setUndoStack((s) => [...s, docStrokesRef.current]);
-    commitDocStrokes(nxt, false);
+    const current = { strokes: docStrokesRef.current, cards: htmlCards };
+    setUndoStack((s) => [...s, current]);
+    commitPaper(nxt, false);
   };
 
   useEffect(() => {
@@ -662,6 +669,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
     const strokeTool = effective as StrokeTool;
     activeStrokeRef.current = {
       id: uid('st'),
+      cardId: strokeTool === 'laser' ? undefined : cardAt(htmlCards, pt.x, pt.y),
       tool: strokeTool,
       color: activeBrush.color,
       width: strokeTool === 'laser' ? Math.max(4, activeBrush.size * 1.25) : activeBrush.size,
@@ -1046,15 +1054,18 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
     setBlocks((prev) => prev.map((b) => (b.id === id ? next : b)));
   };
 
-  const insertBlockAfter = (afterId: string | null, newBlock: DocBlock) => {
+  const insertBlocksAfter = (afterId: string | null, newBlocks: DocBlock[]) => {
+    if (!newBlocks.length) return;
     setBlocks((prev) => {
-      if (!afterId) return [...prev, newBlock];
+      if (!afterId) return [...prev, ...newBlocks];
       const idx = prev.findIndex((b) => b.id === afterId);
-      if (idx === -1) return [...prev, newBlock];
-      return [...prev.slice(0, idx + 1), newBlock, ...prev.slice(idx + 1)];
+      if (idx === -1) return [...prev, ...newBlocks];
+      return [...prev.slice(0, idx + 1), ...newBlocks, ...prev.slice(idx + 1)];
     });
-    setFocusedBlockId(newBlock.id);
+    setFocusedBlockId(newBlocks[newBlocks.length - 1].id);
   };
+
+  const insertBlockAfter = (afterId: string | null, newBlock: DocBlock) => insertBlocksAfter(afterId, [newBlock]);
 
   const moveBlock = (id: string, dir: -1 | 1) => {
     setBlocks((prev) => {
@@ -1181,21 +1192,37 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
     setShapePickerBlockId(null);
   };
 
+  const insertMedia = (items: MediaInsertResult[]) => {
+    insertBlocksAfter(focusedBlockId, items.map((res): DocBlock => {
+      const id = uid('blk');
+      if (res.kind === 'audio') return { id, type: 'audio', src: res.src, title: res.caption };
+      if (res.kind === 'video') return { id, type: 'video', src: res.src, caption: res.caption };
+      return { id, type: 'image', src: res.src, caption: res.caption, widthPct: 100 };
+    }));
+  };
+
+  const changeHtmlCards = (cards: CanvasMediaItem[]) => {
+    const nextById = new Map(cards.map((card) => [card.id, card]));
+    const removed = htmlCards.some((card) => !nextById.has(card.id));
+    if (!removed) {
+      const added = cards.filter((card) => !htmlCards.some((old) => old.id === card.id));
+      const sync = (history: PaperSnapshot[]) => history.map((snapshot) => {
+        const updated = [...snapshot.cards.map((card) => nextById.get(card.id) ?? card), ...added];
+        return { cards: updated, strokes: moveCardInk(snapshot.strokes, snapshot.cards, updated) };
+      });
+      setUndoStack(sync);
+      setRedoStack(sync);
+    }
+    commitPaper({ cards, strokes: moveCardInk(docStrokesRef.current, htmlCards, cards) }, removed);
+  };
+
   const handleInsertComponent = (type: DocBlockType) => {
     setInsertMenuOpen(false);
     if ((type === 'image' || type === 'video' || type === 'audio') && onOpenMediaModal) {
       onOpenMediaModal({
         mode: type,
         title: type === 'video' ? '插入视频播放器块' : type === 'audio' ? '插入语音录音或音频块' : '插入高清图片块',
-        onApply: (res) => {
-          if (res.kind === 'video') {
-            insertBlockAfter(focusedBlockId, { id: uid('blk'), type: 'video', src: res.src, caption: res.caption });
-          } else if (res.kind === 'audio') {
-            insertBlockAfter(focusedBlockId, { id: uid('blk'), type: 'audio', src: res.src, title: res.caption });
-          } else {
-            insertBlockAfter(focusedBlockId, { id: uid('blk'), type: 'image', src: res.src, caption: res.caption, widthPct: 100 });
-          }
-        }
+        onApply: (res) => insertMedia([res])
       });
       return;
     }
@@ -1214,7 +1241,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   };
 
   return (
-    <div className="doc-workspace doc-editor-root">
+    <div className="doc-workspace doc-editor-root" {...mediaDrop(insertMedia, true)}>
       {/* 顶部简洁单排栏 */}
       <div className="doc-topbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
@@ -1248,50 +1275,11 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
           <button
             type="button"
             className={`unified-tool-btn ${insertMenuOpen ? 'active' : ''}`}
-            onClick={() => setInsertMenuOpen((v) => !v)}
-            title="插入视频、图片、图形画板、双栏或折叠问答块"
+            onClick={() => { setInsertMenuOpen((v) => !v); setMoreBlocksOpen(false); }}
+            aria-expanded={insertMenuOpen}
           >
             <Plus size={14} weight="bold" />
-            <span>插入块</span>
-          </button>
-          <span className="unified-tool-sep" />
-          <button
-            type="button"
-            className="unified-tool-btn"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              const targetId = focusedBlockId ?? lastTextBlockIdRef.current;
-              const targetBlk = targetId ? blocks.find((b) => b.id === targetId) : undefined;
-              const isTextTarget = Boolean(targetBlk && 'text' in targetBlk);
-              if (isTextTarget && targetId) {
-                openInlineMathForDocBlock(targetId);
-              } else {
-                const newId = addFloatingFormula('\\square');
-                requestAnimationFrame(() => openInlineMathForDocWidget(newId, '\\square'));
-              }
-            }}
-            title="在当前文字光标处插入公式（无需切出正文）"
-          >
-            <FunctionIcon size={14} />
-            <span>公式</span>
-          </button>
-          <button
-            type="button"
-            className="unified-tool-btn"
-            onClick={() => handleInsertComponent('canvas')}
-            title="插入交互式图形与立体几何画板"
-          >
-            <Shapes size={14} />
-            <span>图形画板</span>
-          </button>
-          <button
-            type="button"
-            className="unified-tool-btn"
-            onClick={() => handleInsertComponent('ink')}
-            title="插入内嵌手写演算区"
-          >
-            <PenNib size={14} />
-            <span>手写块</span>
+            <span>插入</span>
           </button>
         </div>
 
@@ -1333,7 +1321,35 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
         <>
           <div style={{ position: 'fixed', inset: 0, zIndex: 170 }} onClick={() => setInsertMenuOpen(false)} />
           <div className="doc-insert-popover">
-            {SLASH_COMMANDS.filter((c) => c.type !== 'paragraph' && c.type !== 'math').map((cmd) => (
+            <HtmlFileChoices files={note.files} onInsert={(file) => {
+              const offset = (htmlCards.length % 5) * 24;
+              const card = createHtmlCard(file, 72 + offset, 145 + offset);
+              changeHtmlCards([...htmlCards, card]);
+              setSelectedWidget({ kind: 'media', id: card.id });
+              setInsertMenuOpen(false);
+            }} />
+            <button
+              type="button"
+              className="doc-insert-item"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setInsertMenuOpen(false);
+                const targetId = focusedBlockId ?? lastTextBlockIdRef.current;
+                const targetBlk = targetId ? blocks.find((b) => b.id === targetId) : undefined;
+                const isTextTarget = Boolean(targetBlk && 'text' in targetBlk);
+                if (isTextTarget && targetId) {
+                  openInlineMathForDocBlock(targetId);
+                } else {
+                  const newId = addFloatingFormula('\\square');
+                  requestAnimationFrame(() => openInlineMathForDocWidget(newId, '\\square'));
+                }
+              }}
+              title="在当前文字光标处插入公式（无需切出正文）"
+            >
+              <FunctionIcon size={14} />
+              <span>公式</span>
+            </button>
+            {SLASH_COMMANDS.filter((c) => c.type !== 'paragraph' && c.type !== 'math' && (moreBlocksOpen || c.type !== 'canvas')).map((cmd) => (
               <button
                 key={cmd.type}
                 type="button"
@@ -1357,6 +1373,9 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
                 </div>
               </button>
             ))}
+            {!moreBlocksOpen && (
+              <button type="button" className="doc-insert-item" onClick={() => setMoreBlocksOpen(true)}>更多</button>
+            )}
           </div>
         </>
       )}
@@ -1409,6 +1428,14 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
             }}
             onClick={() => isHandMode && setSelectedFormulaId(null)}
           >
+            {htmlCards.length > 0 && (
+              <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 17 }}>
+                <CanvasWidgetsOverlay shapes={[]} mediaItems={htmlCards} stickies={[]} files={note.files}
+                  dark={appearance === 'dark'} interactive={isHandMode} selected={selectedWidget}
+                  onSelect={setSelectedWidget} onChangeShapes={() => {}} onChangeStickies={() => {}}
+                  onChangeMedia={changeHtmlCards} />
+              </div>
+            )}
             {/* 全文纸面自由批注与荧光笔墨迹层（选择模式下零拦截，切换画笔即书写） */}
             <canvas
               ref={paperInkCanvasRef}
@@ -2055,12 +2082,14 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
                               height: 310
                             }}
                           >
-                            <ShapeStudioPanel
-                              shapes={shapesCatalog}
-                              dark={appearance === 'dark'}
-                              compact
-                              onSelect={(shp, style) => appendShapeToCanvasBlock(block.id, shp, style)}
-                            />
+                            <Suspense fallback={<div role="status">正在加载图形…</div>}>
+                              <ShapeStudioPanel
+                                shapes={shapesCatalog}
+                                dark={appearance === 'dark'}
+                                compact
+                                onSelect={(shp, style) => appendShapeToCanvasBlock(block.id, shp, style)}
+                              />
+                            </Suspense>
                           </div>
                         )}
 

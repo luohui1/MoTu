@@ -12,6 +12,8 @@ import {
 import { safeSvgViewBox } from '../store/storage';
 import { CardBox, resizeCardBox, ResizeCorner } from '../ink/cardInk';
 import { SmartImage, SmartVideoPlayer } from './MediaRenderer';
+import { HtmlCard } from './HtmlCard';
+import type { NoteFile } from '../types';
 import {
   buildParametricSvg,
   deriveOrthographicViews,
@@ -28,7 +30,7 @@ export const STICKY_STYLES: Record<StickyNoteColor, { bg: string; darkBg: string
   peach: { bg: '#FFEAD2', darkBg: '#462C17', border: '#E69F58', ink: '#5C320D' }
 };
 
-type SelectedWidget =
+export type SelectedWidget =
   | { kind: 'shape'; id: string }
   | { kind: 'media'; id: string }
   | { kind: 'sticky'; id: string }
@@ -37,6 +39,7 @@ type SelectedWidget =
 interface CanvasWidgetsOverlayProps {
   shapes: InkShapeItem[];
   mediaItems: CanvasMediaItem[];
+  files?: NoteFile[];
   stickies: StickyNoteItem[];
   dark: boolean;
   /** 为 true（手势选择态）时可拖拽、旋转、三轴调参、点面着色与删除；画笔模式自动穿透 */
@@ -99,6 +102,7 @@ function magneticSnapAngle(val: number, targets: number[], threshold = 5): numbe
 export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
   shapes,
   mediaItems,
+  files,
   stickies,
   dark,
   interactive,
@@ -774,6 +778,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
         return (
           <div
             key={m.id}
+            data-media-id={m.id}
             style={{
               position: 'absolute',
               left: m.x,
@@ -799,7 +804,9 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                 if (m.kind === 'video') e.stopPropagation();
               }}
             >
-              {m.kind === 'image' ? (
+              {m.kind === 'html' ? (
+                <HtmlCard entryFileId={m.src} files={files} interactive={interactive} />
+              ) : m.kind === 'image' ? (
                 <SmartImage
                   src={m.src}
                   alt={m.caption}
