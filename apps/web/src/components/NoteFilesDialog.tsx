@@ -3,6 +3,7 @@ import { X } from '@phosphor-icons/react';
 import type { NoteFile, NoteItem } from '../types';
 import { isHtmlFile, noteFilePath, noteFiles, noteUsesHtmlFile, uniqueNoteFilePath, updateNoteMedia } from '../store/noteFiles';
 import { loadMediaBlob, saveMediaBlob, uid } from '../store/storage';
+import { addHtmlTemplate, HTML_TEMPLATE_NAMES, prepareHtmlTemplate, type HtmlTemplateKind } from '../store/htmlTemplates';
 
 interface NoteFilesDialogProps {
   note: NoteItem;
@@ -115,6 +116,11 @@ export function NoteFilesDialog({ note, onUpdate, onClose }: NoteFilesDialogProp
     setEditing(null);
   });
 
+  const addTemplate = (kind: HtmlTemplateKind, media?: File) => run(async () => {
+    const template = await prepareHtmlTemplate(kind, media);
+    onUpdate((current) => ({ ...current, files: addHtmlTemplate(noteFiles(current), template, kind) }));
+  });
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <section className="modal-card" role="dialog" aria-modal="true" aria-label="笔记文件空间" onClick={(e) => e.stopPropagation()}>
@@ -139,6 +145,20 @@ export function NoteFilesDialog({ note, onUpdate, onClose }: NoteFilesDialogProp
             path: [directory.trim(), 'index.html'].filter(Boolean).join('/'),
             html: '<h1>HTML 容器</h1>\n'
           })}>新建 HTML</button>
+          <details>
+            <summary>从 HTML 模板新建</summary>
+            <button type="button" disabled={busy} onClick={() => void addTemplate('function')}>函数图像</button>
+            <button type="button" disabled={busy} onClick={() => void addTemplate('wave')}>驻波演示</button>
+            {(['image', 'video'] as const).map((kind) => (
+              <label key={kind} style={{ display: 'block' }}>
+                {HTML_TEMPLATE_NAMES[kind]}模板 <input type="file" accept={`${kind}/*`} disabled={busy} onChange={(e) => {
+                  const file = e.currentTarget.files?.[0];
+                  if (file) void addTemplate(kind, file);
+                  e.currentTarget.value = '';
+                }} />
+              </label>
+            ))}
+          </details>
           {editing && (
             <div className="doc-code-box">
               <label>HTML 文件路径 <input value={editing.path} onChange={(e) => setEditing({ ...editing, path: e.target.value })} /></label>
