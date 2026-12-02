@@ -248,7 +248,7 @@ const InlineInkPad: React.FC<{
         appearance === 'dark' && (s.color === '#17191E' || s.color === '#111111' || s.color === '#1C1B19')
           ? '#edf0f5'
           : s.color;
-      drawInkStroke(ctx, displayColor === s.color ? s : { ...s, color: displayColor });
+      drawInkStroke(ctx, displayColor === s.color ? s : { ...s, color: displayColor }, s === drawingRef.current);
     }
     ctx.restore();
   }, [block.strokes, block.height, appearance]);
