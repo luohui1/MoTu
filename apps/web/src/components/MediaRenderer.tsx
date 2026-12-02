@@ -93,7 +93,8 @@ export const SmartVideoPlayer: React.FC<{
   src: string;
   className?: string;
   style?: React.CSSProperties;
-}> = ({ src, className, style }) => {
+  inputDisabled?: boolean;
+}> = ({ src, className, style, inputDisabled = false }) => {
   const resolved = useResolvedMediaUrl(src);
   const parsed = parseEmbedVideoUrl(resolved);
 
@@ -124,6 +125,7 @@ export const SmartVideoPlayer: React.FC<{
         src={parsed.src}
         className={className}
         title="嵌入视频播放器"
+        tabIndex={inputDisabled ? -1 : undefined}
         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
         allowFullScreen
         style={{
@@ -133,7 +135,8 @@ export const SmartVideoPlayer: React.FC<{
           borderRadius: 12,
           background: '#0F1115',
           display: 'block',
-          ...style
+          ...style,
+          pointerEvents: inputDisabled ? 'none' : style?.pointerEvents
         }}
       />
     );
@@ -142,7 +145,7 @@ export const SmartVideoPlayer: React.FC<{
   return (
     <video
       src={parsed.src}
-      controls
+      controls={!inputDisabled}
       playsInline
       preload="metadata"
       className={className}
@@ -151,7 +154,8 @@ export const SmartVideoPlayer: React.FC<{
         borderRadius: 12,
         background: '#111318',
         display: 'block',
-        ...style
+        ...style,
+        pointerEvents: inputDisabled ? 'none' : style?.pointerEvents
       }}
     />
   );

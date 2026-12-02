@@ -89,6 +89,29 @@ export function CardResizeHandles({ onResize }: { onResize: (event: React.Pointe
   ));
 }
 
+function CanvasVideo({ src, interactive }: { src: string; interactive: boolean }) {
+  const [playingMode, setPlayingMode] = useState(false);
+  const playing = interactive && playingMode;
+  useEffect(() => {
+    if (!interactive) setPlayingMode(false);
+  }, [interactive]);
+
+  return (
+    <div style={{ position: 'relative', height: '100%' }}>
+      <div style={{ height: '100%' }} onPointerDown={playing ? (event) => event.stopPropagation() : undefined}>
+        <SmartVideoPlayer src={src} inputDisabled={!playing} style={{ height: '100%' }} />
+      </div>
+      {interactive && (
+        <button type="button" className="pencase-action-btn" aria-pressed={playing}
+          style={{ position: 'absolute', top: 4, right: 4 }}
+          onPointerDown={(event) => event.stopPropagation()} onClick={() => setPlayingMode(!playing)}>
+          {playing ? '返回书写' : '视频交互'}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function magneticSnapAngle(val: number, targets: number[], threshold = 5): number {
   for (const t of targets) {
     if (Math.abs(val - t) <= threshold) return t;
@@ -806,9 +829,6 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
           >
             <div
               style={{ flex: 1, minHeight: 0, borderRadius: 8, overflow: 'hidden' }}
-              onPointerDown={(e) => {
-                if (m.kind === 'video' && interactive) e.stopPropagation();
-              }}
             >
               {m.kind === 'html' ? (
                 <HtmlCard entryFileId={m.src} files={files} interactive={interactive}
@@ -822,7 +842,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                   style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
                 />
               ) : (
-                <SmartVideoPlayer src={m.src} style={{ height: '100%' }} />
+                <CanvasVideo key={m.src} src={m.src} interactive={interactive} />
               )}
             </div>
             {m.caption && (
