@@ -52,7 +52,9 @@ export function NoteFilesDialog({ note, onUpdate, onInsert, onClose }: NoteFiles
   const [lastTemplateId, setLastTemplateId] = useState('');
   const [pathAction, setPathAction] = useState<PathAction | null>(null);
   const [pathValue, setPathValue] = useState('');
-  const [editing, setEditing] = useState<{ id?: string; path: string; html: string } | null>(null);
+  const [editing, setEditing] = useState<{
+    id?: string; path: string; html: string; original: { path: string; html: string };
+  } | null>(null);
   const files = noteFiles(note);
   const folders = noteFileFolders(note, files);
   const currentDirectory = folders.includes(directory) ? directory : '';
@@ -148,10 +150,17 @@ export function NoteFilesDialog({ note, onUpdate, onInsert, onClose }: NoteFiles
   });
 
   const showPathAction = (action: PathAction) => {
+    if (editing && (editing.html !== editing.original.html || editing.path !== editing.original.path) &&
+      !window.confirm('HTML 有未保存的修改。确定放弃修改？选择取消可返回编辑并保存。')) return;
     setError('');
     setEditing(null);
     setPathAction(action);
     setPathValue(action.kind === 'folder' ? '' : action.kind === 'rename' ? basename(action.item.path) : parentPath(action.item.path));
+  };
+
+  const startEditing = (path: string, html: string, id?: string) => {
+    setPathAction(null);
+    setEditing({ id, path, html, original: { path, html } });
   };
 
   const savePathAction = () => run(async () => {
@@ -195,8 +204,7 @@ export function NoteFilesDialog({ note, onUpdate, onInsert, onClose }: NoteFiles
   const editHtml = (file: NoteFile) => run(async () => {
     const blob = await loadMediaBlob(file.src);
     if (!blob) throw new Error('HTML 入口附件缺失，请重新关联。');
-    setPathAction(null);
-    setEditing({ id: file.id, path: file.path, html: await blob.text() });
+    startEditing(file.path, await blob.text(), file.id);
   });
 
   const saveHtml = () => run(async () => {
@@ -345,10 +353,10 @@ export function NoteFilesDialog({ note, onUpdate, onInsert, onClose }: NoteFiles
                 e.currentTarget.value = '';
                 void add(uploads);
               }} />
-              <button type="button" className="btn-secondary" disabled={busy} onClick={() => {
-                setPathAction(null);
-                setEditing({ path: join(currentDirectory, 'index.html'), html: '<h1>HTML 容器</h1>\n' });
-              }}><Plus size={16} />新建 HTML</button>
+              <button type="button" className="btn-secondary" disabled={busy}
+                onClick={() => startEditing(join(currentDirectory, 'index.html'), '<h1>HTML 容器</h1>\n')}>
+                <Plus size={16} />新建 HTML
+              </button>
               <button type="button" className="btn-secondary" disabled={busy}
                 onClick={() => showPathAction({ kind: 'folder' })}><FolderSimplePlus size={16} />新建文件夹</button>
             </div>
