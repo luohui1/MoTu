@@ -211,10 +211,10 @@ export function NoteFilesDialog({ note, onUpdate, onInsert, onClose }: NoteFiles
     if (!editing) return;
     const path = noteFilePath(editing.path);
     if (!/\.html?$/i.test(path)) throw new Error('HTML 文件名需要以 .html 或 .htm 结尾。');
-    if (folders.includes(path) || files.some((file) => file.id !== editing.id && within(path, file.path))) {
+    const previous = files.find((entry) => entry.id === editing.id);
+    if (previous?.path !== path && (folders.includes(path) || files.some((file) => file.id !== editing.id && within(path, file.path)))) {
       throw new Error('目标路径已存在或被文件占用。');
     }
-    const previous = files.find((entry) => entry.id === editing.id);
     const src = await saveMediaBlob(new Blob([editing.html], { type: 'text/html' }), true);
     const file = { id: editing.id ?? uid('file'), path, type: 'text/html', src };
     onUpdate((current) => ({
