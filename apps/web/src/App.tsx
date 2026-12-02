@@ -225,7 +225,10 @@ const AuthenticatedWorkspace: React.FC<{
     try {
       const missing = await exportWorkspaceBackup(ws);
       if (reset) {
-        commitWs(() => createSeedWorkspace());
+        commitWs((prev) => {
+          const fresh = createSeedWorkspace();
+          return { ...fresh, prefs: { ...fresh.prefs, aiVision: prev.prefs.aiVision } };
+        });
         setSection('home');
         setSettingsOpen(false);
       }
@@ -243,7 +246,7 @@ const AuthenticatedWorkspace: React.FC<{
     setBackupBusy(true);
     try {
       const data = await restoreWorkspaceBackup(await file.text());
-      commitWs(() => data);
+      commitWs((prev) => ({ ...data, prefs: { ...data.prefs, aiVision: prev.prefs.aiVision } }));
       setSettingsOpen(false);
       showToast('已成功从备份恢复');
     } catch {
