@@ -225,6 +225,17 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     patchCurPage((page) => ({ ...page, formulas }), 'save');
   };
 
+  const changeCards = <K extends 'media' | 'stickies'>(key: K, cards: NonNullable<InkPage[K]>) => {
+    const previous = docRef.current.pages[pageIdx][key] ?? [];
+    const nextIds = new Set(cards.map((card) => card.id));
+    const removed = previous.some((card) => !nextIds.has(card.id));
+    patchCurPage((page) => ({
+      ...page,
+      [key]: cards,
+      strokes: moveCardInk(page.strokes, previous, cards)
+    }), removed ? 'undoable' : 'save');
+  };
+
   const handleUndo = () => {
     if (undoStack.length === 0) return;
     const prev = undoStack[undoStack.length - 1];
@@ -854,8 +865,8 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                   if (w) setSelectedFormulaId(null);
                 }}
                 onChangeShapes={(shapes) => patchCurPage((p) => ({ ...p, shapes }), 'save')}
-                onChangeMedia={(media) => patchCurPage((p) => ({ ...p, media, strokes: moveCardInk(p.strokes, p.media ?? [], media) }), 'save')}
-                onChangeStickies={(stickies) => patchCurPage((p) => ({ ...p, stickies, strokes: moveCardInk(p.strokes, p.stickies ?? [], stickies) }), 'save')}
+                onChangeMedia={(media) => changeCards('media', media)}
+                onChangeStickies={(stickies) => changeCards('stickies', stickies)}
               />
             </div>
 
