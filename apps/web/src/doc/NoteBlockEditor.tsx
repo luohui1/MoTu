@@ -494,8 +494,9 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   const [laserStrokes, setLaserStrokes] = useState<InkStroke[]>([]);
   const [lassoPoly, setLassoPoly] = useState<Array<{ x: number; y: number }>>([]);
   const [lassoIds, setLassoIds] = useState<string[]>([]);
-  const [undoStack, setUndoStack] = useState<InkStroke[][]>([]);
-  const [redoStack, setRedoStack] = useState<InkStroke[][]>([]);
+  type PaperSnapshot = { strokes: InkStroke[]; cards: CanvasMediaItem[] };
+  const [undoStack, setUndoStack] = useState<PaperSnapshot[]>([]);
+  const [redoStack, setRedoStack] = useState<PaperSnapshot[]>([]);
   const [ocrBusy, setOcrBusy] = useState(false);
   const [ocrMsg, setOcrMsg] = useState('');
   const textSelectionRef = useRef<{ blockId: string; start: number; end: number } | null>(null);
@@ -506,33 +507,37 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   const docStrokesRef = useRef(docStrokes);
   docStrokesRef.current = docStrokes;
 
-  const commitDocStrokes = (nextStrokes: InkStroke[], recordUndo = true) => {
+  const commitPaper = (snapshot: PaperSnapshot, recordUndo: boolean) => {
     if (recordUndo) {
-      setUndoStack((s) => [...s.slice(-39), docStrokesRef.current]);
+      setUndoStack((s) => [...s.slice(-39), { strokes: docStrokesRef.current, cards: htmlCards }]);
       setRedoStack([]);
     }
-    docStrokesRef.current = nextStrokes;
+    docStrokesRef.current = snapshot.strokes;
     onUpdateNote((prev) => ({
       ...prev,
       updatedAt: Date.now(),
-      docDoc: { ...(prev.docDoc ?? { blocks }), strokes: nextStrokes }
+      docDoc: { ...(prev.docDoc ?? { blocks }), strokes: snapshot.strokes, htmlCards: snapshot.cards }
     }));
   };
+  const commitDocStrokes = (strokes: InkStroke[], recordUndo = true) =>
+    commitPaper({ strokes, cards: htmlCards }, recordUndo);
 
   const handleDocUndo = () => {
     if (undoStack.length === 0) return;
     const prev = undoStack[undoStack.length - 1];
     setUndoStack((s) => s.slice(0, -1));
-    setRedoStack((r) => [...r, docStrokesRef.current]);
-    commitDocStrokes(prev, false);
+    const current = { strokes: docStrokesRef.current, cards: htmlCards };
+    setRedoStack((r) => [...r, current]);
+    commitPaper(prev, false);
   };
 
   const handleDocRedo = () => {
     if (redoStack.length === 0) return;
     const nxt = redoStack[redoStack.length - 1];
     setRedoStack((r) => r.slice(0, -1));
-    setUndoStack((s) => [...s, docStrokesRef.current]);
-    commitDocStrokes(nxt, false);
+    const current = { strokes: docStrokesRef.current, cards: htmlCards };
+    setUndoStack((s) => [...s, current]);
+    commitPaper(nxt, false);
   };
 
   useEffect(() => {
@@ -1197,16 +1202,18 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   };
 
   const changeHtmlCards = (cards: CanvasMediaItem[]) => {
-    const sync = (history: InkStroke[][]) => history.map((strokes) => moveCardInk(strokes, htmlCards, cards));
-    setUndoStack(sync);
-    setRedoStack(sync);
-    onUpdateNote((prev) => {
-      const doc = prev.docDoc ?? { blocks };
-      return {
-        ...prev, updatedAt: Date.now(),
-        docDoc: { ...doc, htmlCards: cards, strokes: moveCardInk(doc.strokes ?? [], doc.htmlCards ?? [], cards) }
-      };
-    });
+    const nextById = new Map(cards.map((card) => [card.id, card]));
+    const removed = htmlCards.some((card) => !nextById.has(card.id));
+    if (!removed) {
+      const added = cards.filter((card) => !htmlCards.some((old) => old.id === card.id));
+      const sync = (history: PaperSnapshot[]) => history.map((snapshot) => {
+        const updated = [...snapshot.cards.map((card) => nextById.get(card.id) ?? card), ...added];
+        return { cards: updated, strokes: moveCardInk(snapshot.strokes, snapshot.cards, updated) };
+      });
+      setUndoStack(sync);
+      setRedoStack(sync);
+    }
+    commitPaper({ cards, strokes: moveCardInk(docStrokesRef.current, htmlCards, cards) }, removed);
   };
 
   const handleInsertComponent = (type: DocBlockType) => {
