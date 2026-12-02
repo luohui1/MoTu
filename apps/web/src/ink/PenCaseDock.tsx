@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowUUpLeft,
@@ -104,10 +104,27 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
   const [placeMenuOpen, setPlaceMenuOpen] = useState(false);
   const [dragPreviewEdge, setDragPreviewEdge] = useState<PenDockPlacement | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
+  const cancelGripRef = useRef<(() => void) | null>(null);
 
   const placement: PenDockPlacement = settings.dockPlacement ?? 'bottom';
   const collapsed = Boolean(settings.dockCollapsed);
   const isVertical = placement === 'left' || placement === 'right';
+
+  useEffect(() => {
+    const onFocus = (event: FocusEvent) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || hostRef.current?.contains(target)) return;
+      if (!target.matches('input, textarea') && !target.isContentEditable) return;
+      cancelGripRef.current?.();
+      setPopoverOpen(false);
+      setPlaceMenuOpen(false);
+    };
+    document.addEventListener('focusin', onFocus);
+    return () => {
+      document.removeEventListener('focusin', onFocus);
+      cancelGripRef.current?.();
+    };
+  }, []);
 
   const toolsList: ActiveCanvasTool[] = allowMask
     ? ['hand', 'fountain', 'brush', 'ballpoint', 'pencil', 'highlighter', 'mask', 'eraser', 'lasso']
@@ -163,14 +180,18 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
   };
 
   const startGripPointer = (e: React.PointerEvent) => {
-    if (e.button === 2) return;
+    if (e.button !== 0 || cancelGripRef.current) return;
     e.stopPropagation();
+    const grip = e.currentTarget;
+    const pointerId = e.pointerId;
+    grip.setPointerCapture(pointerId);
     const startX = e.clientX;
     const startY = e.clientY;
     let dragged = false;
     let latestEdge: PenDockPlacement = placement;
 
     const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
       const dist = Math.hypot(ev.clientX - startX, ev.clientY - startY);
       if (!dragged && dist > 6) {
         dragged = true;
@@ -187,11 +208,26 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
       }
     };
 
-    const onUp = () => {
+    const cleanup = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('blur', cleanup);
+      window.removeEventListener('keydown', onKey);
+      grip.removeEventListener('lostpointercapture', onCancel);
+      cancelGripRef.current = null;
+      if (grip.hasPointerCapture(pointerId)) grip.releasePointerCapture(pointerId);
       setDragPreviewEdge(null);
+    };
+    const onCancel = (event: PointerEvent) => {
+      if (event.pointerId === pointerId) cleanup();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') cleanup();
+    };
+    const onUp = (event: PointerEvent) => {
+      if (event.pointerId !== pointerId) return;
+      cleanup();
       if (dragged) {
         onChange({ ...settings, dockPlacement: latestEdge });
       } else {
@@ -200,9 +236,13 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
       }
     };
 
+    cancelGripRef.current = cleanup;
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('blur', cleanup);
+    window.addEventListener('keydown', onKey);
+    grip.addEventListener('lostpointercapture', onCancel);
   };
 
   const snapEdgeLabel = dragPreviewEdge
