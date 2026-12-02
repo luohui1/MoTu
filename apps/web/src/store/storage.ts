@@ -49,12 +49,16 @@ function separateVisionKey(data: WorkspaceData): { data: WorkspaceData; apiKey?:
   return { data: { ...data, prefs: { ...data.prefs, aiVision } }, apiKey: typeof apiKey === 'string' ? apiKey : undefined };
 }
 
-function migrateStoredVision(data: WorkspaceData, accountEmail?: string): WorkspaceData {
+function migrateStoredVision(data: WorkspaceData, accountEmail?: string) {
   const separated = separateVisionKey(data);
-  if (separated.apiKey && localStorage.getItem(`${getLsKey(accountEmail)}_vision_key`) === null) {
-    writeVisionApiKey(separated.apiKey, accountEmail);
+  try {
+    if (separated.apiKey && localStorage.getItem(`${getLsKey(accountEmail)}_vision_key`) === null) {
+      writeVisionApiKey(separated.apiKey, accountEmail);
+    }
+  } catch {
+    return { ...separated, migrated: false };
   }
-  return separated.data;
+  return { ...separated, migrated: true };
 }
 
 function canFallbackToLegacy(accountEmail?: string): boolean {
@@ -162,19 +166,25 @@ function parseWorkspaceJson(raw: string | null): WorkspaceData | null {
 function loadLocalWorkspace(key: string, accountEmail?: string): WorkspaceData | null {
   const data = parseWorkspaceJson(localStorage.getItem(key));
   if (!data) return null;
-  const migrated = migrateStoredVision(data, accountEmail);
-  if (migrated !== data) localStorage.setItem(key, JSON.stringify(migrated));
-  return migrated;
+  const result = migrateStoredVision(data, accountEmail);
+  if (result.migrated && result.data !== data) {
+    try {
+      localStorage.setItem(key, JSON.stringify(result.data));
+    } catch {
+      // 本地缓存写入失败不阻止加载。
+    }
+  }
+  return result;
 }
 
 /** 同步优先加载工作空间（首帧 0ms 秒开），按账号隔离本地缓存并迁移历史数据 */
 export function loadWorkspaceSync(accountEmail?: string): WorkspaceData {
   const scoped = loadLocalWorkspace(getLsKey(accountEmail), accountEmail);
-  if (scoped) return scoped;
+  if (scoped) return scoped.data;
 
   if (canFallbackToLegacy(accountEmail)) {
     const legacy = loadLocalWorkspace(LS_FALLBACK_KEY, accountEmail);
-    if (legacy) return legacy;
+    if (legacy) return legacy.data;
   }
 
   return createSeedWorkspace();
@@ -195,8 +205,8 @@ export async function loadWorkspace(accountEmail?: string): Promise<WorkspaceDat
     db.close();
     if (loaded && Array.isArray(loaded.notes) && Array.isArray(loaded.notebooks)) {
       const sanitized = migrateStoredVision(loaded, accountEmail);
-      const migrated = migrateWorkspace(sanitized);
-      if (sanitized !== loaded) await saveWorkspace(migrated, accountEmail);
+      const migrated = migrateWorkspace(sanitized.data);
+      if (sanitized.migrated && sanitized.data !== loaded) await saveWorkspace(migrated, accountEmail);
       return migrated;
     }
   } catch {
@@ -205,8 +215,8 @@ export async function loadWorkspace(accountEmail?: string): Promise<WorkspaceDat
 
   const scopedLs = loadLocalWorkspace(lsKey, accountEmail);
   if (scopedLs) {
-    await saveWorkspace(scopedLs, accountEmail);
-    return scopedLs;
+    if (scopedLs.migrated) await saveWorkspace(scopedLs.data, accountEmail);
+    return scopedLs.data;
   }
 
   if (canFallbackToLegacy(accountEmail)) {
@@ -221,9 +231,11 @@ export async function loadWorkspace(accountEmail?: string): Promise<WorkspaceDat
       db.close();
       if (legacyDb && Array.isArray(legacyDb.notes) && Array.isArray(legacyDb.notebooks)) {
         const sanitized = migrateStoredVision(legacyDb, accountEmail);
-        const migrated = migrateWorkspace(sanitized);
-        if (sanitized !== legacyDb) await saveWorkspaceToDb(DB_KEY, migrated);
-        await saveWorkspace(migrated, accountEmail);
+        const migrated = migrateWorkspace(sanitized.data);
+        if (sanitized.migrated) {
+          if (sanitized.data !== legacyDb) await saveWorkspaceToDb(DB_KEY, migrated);
+          await saveWorkspace(migrated, accountEmail);
+        }
         return migrated;
       }
     } catch {
@@ -232,8 +244,8 @@ export async function loadWorkspace(accountEmail?: string): Promise<WorkspaceDat
 
     const legacyLs = loadLocalWorkspace(LS_FALLBACK_KEY, accountEmail);
     if (legacyLs) {
-      await saveWorkspace(legacyLs, accountEmail);
-      return legacyLs;
+      if (legacyLs.migrated) await saveWorkspace(legacyLs.data, accountEmail);
+      return legacyLs.data;
     }
   }
 
