@@ -5,7 +5,7 @@
  *   2. 预处理与鸿蒙端 `FormulaRecognizer.ets` 完全同源：非白像素包围盒裁剪 + 12% 留白 + 384×384 白底归一化 [-1, 1]；
  *   3. 贪心自回归解码（START_TOKEN=2, EOS_TOKEN=2）+ GPT-2 字节级 BPE 词表反解。
  */
-import * as ort from 'onnxruntime-web';
+import type * as ort from 'onnxruntime-web/wasm';
 import { AiVisionPrefs, InkStroke } from '../types';
 
 const MODEL_SIZE = 384;
@@ -47,6 +47,7 @@ export class FormulaModelLoadError extends Error {
 }
 
 interface MfrRuntime {
+  Tensor: typeof ort.Tensor;
   encoder: ort.InferenceSession;
   decoder: ort.InferenceSession;
   idToToken: Map<number, string>;
@@ -221,6 +222,7 @@ async function ensureMfrRuntime(onProgress?: (p: MfrProgress) => void): Promise<
   if (initPromise) return initPromise;
 
   initPromise = (async () => {
+    const ort = await import('onnxruntime-web/wasm');
     const baseUrl = new URL(import.meta.env.BASE_URL, document.baseURI);
     ort.env.wasm.wasmPaths = new URL('ort/', baseUrl).href;
     ort.env.wasm.numThreads = 1;
@@ -236,6 +238,7 @@ async function ensureMfrRuntime(onProgress?: (p: MfrProgress) => void): Promise<
     const decoder = await ort.InferenceSession.create(decRes.buffer, { executionProviders: ['wasm'] });
 
     runtimeCache = {
+      Tensor: ort.Tensor,
       encoder,
       decoder,
       idToToken,
@@ -344,10 +347,10 @@ export async function recognizeFormulaCanvas(
   const encInputName = rt.encoder.inputNames[0] ?? 'pixel_values';
   let encOut: ort.InferenceSession.OnnxValueMapType;
   try {
-    const tensor = new ort.Tensor('float32', prep.nchw, [1, 3, MODEL_SIZE, MODEL_SIZE]);
+    const tensor = new rt.Tensor('float32', prep.nchw, [1, 3, MODEL_SIZE, MODEL_SIZE]);
     encOut = await rt.encoder.run({ [encInputName]: tensor });
   } catch {
-    const tensor = new ort.Tensor('float32', prep.nhwc, [1, MODEL_SIZE, MODEL_SIZE, 3]);
+    const tensor = new rt.Tensor('float32', prep.nhwc, [1, MODEL_SIZE, MODEL_SIZE, 3]);
     encOut = await rt.encoder.run({ [encInputName]: tensor });
   }
 
@@ -372,8 +375,8 @@ export async function recognizeFormulaCanvas(
     };
     const buildIdsTensor = () =>
       useInt32
-        ? new ort.Tensor('int32', Int32Array.from(generated), [1, generated.length])
-        : new ort.Tensor('int64', BigInt64Array.from(generated, (v) => BigInt(v)), [1, generated.length]);
+        ? new rt.Tensor('int32', Int32Array.from(generated), [1, generated.length])
+        : new rt.Tensor('int64', BigInt64Array.from(generated, (v) => BigInt(v)), [1, generated.length]);
 
     feeds[idsName] = buildIdsTensor();
 
@@ -382,8 +385,8 @@ export async function recognizeFormulaCanvas(
     if (maskName) {
       const seqLen = Number(hiddenTensor.dims[1] ?? 1);
       feeds[maskName] = useInt32
-        ? new ort.Tensor('int32', new Int32Array(seqLen).fill(1), [1, seqLen])
-        : new ort.Tensor('int64', new BigInt64Array(seqLen).fill(1n), [1, seqLen]);
+        ? new rt.Tensor('int32', new Int32Array(seqLen).fill(1), [1, seqLen])
+        : new rt.Tensor('int64', new BigInt64Array(seqLen).fill(1n), [1, seqLen]);
     }
 
     let decOut: ort.InferenceSession.OnnxValueMapType;

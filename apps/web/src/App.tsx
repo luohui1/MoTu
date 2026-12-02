@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   BookOpenText,
@@ -48,7 +48,6 @@ import { WorkspaceTabBar } from './components/WorkspaceTabBar';
 import { MindMapEditor } from './mindmap/MindMapEditor';
 import { InkNoteEditor } from './ink/InkNoteEditor';
 import { NoteBlockEditor } from './doc/NoteBlockEditor';
-import { StudySetWorkspace } from './study/StudySetWorkspace';
 import { MediaInsertModal, MediaInsertResult, MediaModalMode } from './components/MediaInsertModal';
 import { AuthUser, changeAccountPassword, loadCurrentSession, logoutSession } from './auth/authStore';
 import { AuthView } from './auth/AuthView';
@@ -60,6 +59,8 @@ import {
   TagPickerModal,
   TextPromptDialog
 } from './components/Modals';
+
+const StudySetWorkspace = lazy(() => import('./study/StudySetWorkspace').then((module) => ({ default: module.StudySetWorkspace })));
 
 const AuthenticatedWorkspace: React.FC<{
   currentUser: AuthUser;
@@ -583,28 +584,29 @@ const AuthenticatedWorkspace: React.FC<{
 
     if (targetNote.kind === 'study') {
       return (
-        <StudySetWorkspace
-          key={targetNote.id}
-          note={targetNote}
-          themes={themes}
-          shapesCatalog={shapesCatalog}
-          appearance={ws.prefs.appearance}
-          brush={brushSettings}
-          onChangeBrush={setBrushSettings}
-          hidePenDock={opts?.hidePenDock}
-          compact={opts?.compact}
-          aiVision={aiVision}
-          onUpdateNote={(patch) =>
-            commitWs((prev) => ({
-              ...prev,
-              notes: prev.notes.map((n) => (n.id === targetNote.id ? { ...n, ...patch } : n))
-            }))
-          }
-          onBack={goBackToDesk}
-          onToggleAppearance={() => setAppearance(dark ? 'light' : 'dark')}
-
-          onOpenMediaModal={openMediaModal}
-        />
+        <Suspense fallback={<p role="status">正在加载 PDF 学习集…</p>}>
+          <StudySetWorkspace
+            key={targetNote.id}
+            note={targetNote}
+            themes={themes}
+            shapesCatalog={shapesCatalog}
+            appearance={ws.prefs.appearance}
+            brush={brushSettings}
+            onChangeBrush={setBrushSettings}
+            hidePenDock={opts?.hidePenDock}
+            compact={opts?.compact}
+            aiVision={aiVision}
+            onUpdateNote={(patch) =>
+              commitWs((prev) => ({
+                ...prev,
+                notes: prev.notes.map((n) => (n.id === targetNote.id ? { ...n, ...patch } : n))
+              }))
+            }
+            onBack={goBackToDesk}
+            onToggleAppearance={() => setAppearance(dark ? 'light' : 'dark')}
+            onOpenMediaModal={openMediaModal}
+          />
+        </Suspense>
       );
     }
 

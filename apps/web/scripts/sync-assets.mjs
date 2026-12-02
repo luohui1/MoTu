@@ -221,9 +221,7 @@ function syncRuntimes() {
   const ortSrc = path.join(webRoot, 'node_modules/onnxruntime-web/dist');
   if (fs.existsSync(ortSrc)) {
     ensureCleanDir(ortOutRoot);
-    const ortFiles = fs
-      .readdirSync(ortSrc)
-      .filter((f) => f.startsWith('ort-wasm') && (f.endsWith('.wasm') || f.endsWith('.mjs')));
+    const ortFiles = ['ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm'];
     for (const f of ortFiles) {
       fs.copyFileSync(path.join(ortSrc, f), path.join(ortOutRoot, f));
       ortCount += 1;
