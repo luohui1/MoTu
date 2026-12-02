@@ -94,7 +94,8 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   const [doc, setDoc] = useState<InkDocument>(initialDoc);
   const [undoStack, setUndoStack] = useState<InkDocument[]>([]);
   const [redoStack, setRedoStack] = useState<InkDocument[]>([]);
-  const [pageIdx, setPageIdx] = useState(0);
+  const [selectedPageIdx, setPageIdx] = useState(0);
+  const pageIdx = Math.min(selectedPageIdx, doc.pages.length - 1);
 
   const [localBrush, setLocalBrush] = useState<BrushSettings>(() => ({
     tool: 'fountain',
@@ -142,7 +143,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   const inlineMathRef = useRef(inlineMath);
   inlineMathRef.current = inlineMath;
 
-  const curPage: InkPage = doc.pages[Math.min(pageIdx, doc.pages.length - 1)];
+  const curPage: InkPage = doc.pages[pageIdx];
   const activePaperId = curPage.paperId || note.paperId || 'ruled-7mm';
   const activePaper = papers.find((p) => p.id === activePaperId);
   const paperUrl = activePaper ? (dark ? activePaper.darkUrl : activePaper.lightUrl) : '';
@@ -155,7 +156,10 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     setLassoIds([]);
     setLassoPoly([]);
     setSelectedWidget(null);
-  }, [pageIdx]);
+    setSelectedFormulaId(null);
+    inlineMathRef.current = null;
+    setInlineMath(null);
+  }, [curPage.id]);
 
   useEffect(() => {
     const el = sheetRef.current;
@@ -226,8 +230,8 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     const prev = undoStack[undoStack.length - 1];
     setUndoStack((s) => s.slice(0, -1));
     setRedoStack((s) => [...s, doc]);
-    setDoc(prev);
-    onUpdateNote({ inkDoc: prev, updatedAt: Date.now() });
+    setPageIdx((idx) => Math.min(idx, prev.pages.length - 1));
+    commitDoc(prev, false);
   };
 
   const handleRedo = () => {
@@ -235,8 +239,8 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     const next = redoStack[redoStack.length - 1];
     setRedoStack((s) => s.slice(0, -1));
     setUndoStack((s) => [...s, doc]);
-    setDoc(next);
-    onUpdateNote({ inkDoc: next, updatedAt: Date.now() });
+    setPageIdx((idx) => Math.min(idx, next.pages.length - 1));
+    commitDoc(next, false);
   };
 
   const redrawCanvas = () => {
@@ -1086,9 +1090,11 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
           const current = inlineMathRef.current;
           if (!current || current.widgetId !== inlineMath?.widgetId) return;
           const cleanNext = nextLx || '\\square';
+          const formulas = docRef.current.pages[pageIdx]?.formulas;
+          if (!formulas?.some((formula) => formula.id === current.widgetId)) return;
           saveFormulas(
-            (docRef.current.pages[pageIdx].formulas ?? []).map((x) =>
-                x.id === current.widgetId ? { ...x, latex: cleanNext } : x
+            formulas.map((x) =>
+              x.id === current.widgetId ? { ...x, latex: cleanNext } : x
             )
           );
           setInlineMath({
