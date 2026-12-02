@@ -184,11 +184,11 @@ const AuthenticatedWorkspace: React.FC<{
     setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 2500);
   };
 
-  const commitWs = (updater: (prev: WorkspaceData) => WorkspaceData) => {
+  const commitWs = (updater: (prev: WorkspaceData) => WorkspaceData, obsoleteMedia?: string) => {
     dirtyRef.current = true;
     setWs((prev) => {
       const next = updater(prev);
-      saveWorkspace(next, currentUser.email);
+      saveWorkspace(next, currentUser.email, obsoleteMedia);
       return next;
     });
   };
@@ -1221,9 +1221,9 @@ const AuthenticatedWorkspace: React.FC<{
           key={fileSpaceNote.id}
           note={fileSpaceNote}
           onClose={() => setFileSpaceNoteId(null)}
-          onUpdate={(update, relink) => {
+          onUpdate={(update, relink, obsoleteMedia) => {
             const id = fileSpaceNote.id;
-            commitWs((current) => ({ ...current, notes: current.notes.map((note) => note.id === id ? update(note) : note) }));
+            commitWs((current) => ({ ...current, notes: current.notes.map((note) => note.id === id ? update(note) : note) }), obsoleteMedia);
             if (relink) setFileRelinkVersions((current) => ({ ...current, [id]: (current[id] ?? 0) + 1 }));
           }}
         />

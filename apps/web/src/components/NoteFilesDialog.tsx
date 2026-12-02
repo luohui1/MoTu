@@ -8,7 +8,7 @@ import { htmlFileDependencies } from '../store/htmlPreview';
 
 interface NoteFilesDialogProps {
   note: NoteItem;
-  onUpdate: (update: (current: NoteItem) => NoteItem, relink?: boolean) => void;
+  onUpdate: (update: (current: NoteItem) => NoteItem, relink?: boolean, obsolete?: string) => void;
   onClose: () => void;
 }
 
@@ -107,7 +107,10 @@ export function NoteFilesDialog({ note, onUpdate, onClose }: NoteFilesDialogProp
     const affectedPaths = affected.filter(Boolean);
     const warning = affectedPaths.length ? `\n以下 HTML 文件引用了此附件，移除后可能无法正常显示：\n${affectedPaths.join('\n')}` : '';
     if (window.confirm(`从此笔记移除「${file.path}」？${warning}`)) {
-      onUpdate((current) => ({ ...current, files: noteFiles(current).filter((entry) => entry.id !== file.id) }));
+      onUpdate((current) => ({
+        ...current,
+        files: noteFiles(current).filter((entry) => entry.id !== file.id || entry.src !== file.src)
+      }), false, file.id.startsWith('legacy:') ? undefined : file.src);
     }
   });
 
@@ -118,10 +121,11 @@ export function NoteFilesDialog({ note, onUpdate, onClose }: NoteFilesDialogProp
     if (files.some((file) => file.id !== editing.id && file.path === path)) throw new Error('此路径下已有文件。');
     const src = await saveMediaBlob(new Blob([editing.html], { type: 'text/html' }), true);
     const file = { id: editing.id ?? uid('file'), path, type: 'text/html', src };
+    const previous = files.find((entry) => entry.id === editing.id);
     onUpdate((current) => ({
       ...current,
       files: [...noteFiles(current).filter((entry) => entry.id !== file.id), file]
-    }));
+    }), false, previous?.id.startsWith('legacy:') ? undefined : previous?.src);
     setEditing(null);
   });
 

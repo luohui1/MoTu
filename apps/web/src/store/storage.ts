@@ -20,6 +20,25 @@ const DB_KEY = 'current_v2';
 const LS_FALLBACK_KEY = 'motu_web_v2_fallback';
 const PRIMARY_OWNER_EMAIL = '3053763193@qq.com';
 const mediaUrlCache = new Map<string, string>();
+const activeBackupReferences = new Set<Set<string>>();
+
+function usesMedia(data: WorkspaceData, src: string): boolean {
+  return data.notes.some((note) => noteFiles(note).some((file) => file.src === src));
+}
+
+function usesMediaInLocalWorkspaces(src: string): boolean {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key !== LS_FALLBACK_KEY && (!key?.startsWith('motu_ws_') || key.endsWith('_vision_key'))) continue;
+      const data = JSON.parse(localStorage.getItem(key!) ?? 'null') as WorkspaceData | null;
+      if (data && usesMedia(data, src)) return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
 
 function normalizeAccount(accountEmail?: string): string {
   return (accountEmail ?? '').trim().toLowerCase();
@@ -255,7 +274,7 @@ export async function loadWorkspace(accountEmail?: string): Promise<WorkspaceDat
   return seed;
 }
 
-export async function saveWorkspace(data: WorkspaceData, accountEmail?: string): Promise<void> {
+export async function saveWorkspace(data: WorkspaceData, accountEmail?: string, obsoleteMedia?: string): Promise<void> {
   const dbKey = getDbKey(accountEmail);
   const lsKey = getLsKey(accountEmail);
 
@@ -266,20 +285,40 @@ export async function saveWorkspace(data: WorkspaceData, accountEmail?: string):
     // localStorage 空间满时不阻塞 IndexedDB 写入
   }
   try {
-    await saveWorkspaceToDb(dbKey, sanitized);
+    await saveWorkspaceToDb(dbKey, sanitized, obsoleteMedia);
   } catch {
     // 已回退 localStorage
   }
 }
 
-async function saveWorkspaceToDb(dbKey: string, data: WorkspaceData): Promise<void> {
+async function saveWorkspaceToDb(dbKey: string, data: WorkspaceData, obsoleteMedia?: string): Promise<void> {
   const db = await openDb();
   try {
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).put(data, dbKey);
+      const src = obsoleteMedia?.startsWith('idb://') ? obsoleteMedia : undefined;
+      const tx = db.transaction(src ? [STORE_NAME, MEDIA_STORE] : STORE_NAME, 'readwrite');
+      const workspace = tx.objectStore(STORE_NAME);
+      workspace.put(data, dbKey);
+      if (src) {
+        const request = workspace.openCursor();
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (cursor) {
+            try {
+              if (!usesMedia(cursor.value as WorkspaceData, src)) cursor.continue();
+            } catch {
+              // 无法验证引用时保留附件。
+            }
+            return;
+          }
+          if (!usesMediaInLocalWorkspaces(src) && ![...activeBackupReferences].some((refs) => refs.has(src))) {
+            tx.objectStore(MEDIA_STORE).delete(src.slice('idb://'.length));
+          }
+        };
+      }
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
     });
   } finally {
     db.close();
@@ -317,6 +356,17 @@ export async function loadPdfBlob(key: string): Promise<Uint8Array | null> {
 }
 
 export async function exportWorkspaceBackup(data: WorkspaceData): Promise<number> {
+  const notes = data.notes.map((note) => ({ ...note, files: noteFiles(note) }));
+  const references = new Set(notes.flatMap(({ files }) => files.map(({ src }) => src)));
+  activeBackupReferences.add(references);
+  try {
+    return await downloadWorkspaceBackup({ ...data, notes });
+  } finally {
+    activeBackupReferences.delete(references);
+  }
+}
+
+async function downloadWorkspaceBackup(data: WorkspaceData & { notes: (WorkspaceData['notes'][number] & { files: ReturnType<typeof noteFiles> })[] }): Promise<number> {
   const keys = new Set(data.notes.flatMap((note) => note.studyDoc?.pdfBlobKey ? [note.studyDoc.pdfBlobKey] : []));
   const pdfAttachments: Record<string, string> = Object.create(null);
   let missing = 0;
@@ -328,7 +378,7 @@ export async function exportWorkspaceBackup(data: WorkspaceData): Promise<number
     }
     pdfAttachments[key] = encodeBytes(bytes);
   }
-  const notes = data.notes.map((note) => ({ ...note, files: noteFiles(note) }));
+  const { notes } = data;
   const mediaAttachments: Record<string, { type: string; data: string } | null> = Object.create(null);
   for (const { files } of notes) {
     for (const { src } of files) {
