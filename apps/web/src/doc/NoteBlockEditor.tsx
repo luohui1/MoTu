@@ -644,10 +644,13 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   const paperPointer = useRef<number | null>(null);
 
   const handlePaperPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button === 2 || (e.target as Element).closest('[data-inline-ink-pad], input, select, textarea, button')) return;
+    const target = e.target as Element;
+    const penOnCode = e.pointerType === 'pen' && target.closest('.doc-code-box textarea');
+    if (e.button === 2 || (!penOnCode && target.closest('[data-inline-ink-pad], input, select, textarea, button'))) return;
     const effective = pointerTool(e.pointerType, activeBrush);
     if (effective === 'hand' || paperPointer.current !== null) return;
 
+    if (penOnCode) e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     paperPointer.current = e.pointerId;
