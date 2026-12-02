@@ -179,7 +179,7 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
     }
   };
 
-  const startGripPointer = (e: React.PointerEvent) => {
+  const startGripPointer = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0 || cancelGripRef.current) return;
     e.stopPropagation();
     const grip = e.currentTarget;

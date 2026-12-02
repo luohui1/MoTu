@@ -163,7 +163,7 @@ function parseWorkspaceJson(raw: string | null): WorkspaceData | null {
   return null;
 }
 
-function loadLocalWorkspace(key: string, accountEmail?: string): WorkspaceData | null {
+function loadLocalWorkspace(key: string, accountEmail?: string): ReturnType<typeof migrateStoredVision> | null {
   const data = parseWorkspaceJson(localStorage.getItem(key));
   if (!data) return null;
   const result = migrateStoredVision(data, accountEmail);
