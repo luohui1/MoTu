@@ -11,7 +11,7 @@ import {
 } from '@phosphor-icons/react';
 import { AiVisionPrefs, InkStroke } from '../types';
 import { drawInkStroke } from '../ink/strokeRenderer';
-import { recognizeFormulaCanvas, recognizeStrokesFormula } from './formulaOcr';
+import { FormulaModelLoadError, recognizeStrokesFormula } from './formulaOcr';
 import { insertStructureSnippet, WORD_FORMULA_TEMPLATES, WORD_SYMBOL_PALETTE } from './formulaAst';
 
 export interface InlineFormulaAnchor {
@@ -102,21 +102,14 @@ export const InlineMathToolbar: React.FC<InlineMathToolbarProps> = ({
       if (list.length === 0) return;
       setRecognizing(true);
       try {
-        let recognized = '';
-        if (canvasRef.current) {
-          const canvasRes = await recognizeFormulaCanvas(canvasRef.current, () => {});
-          recognized = canvasRes?.latex?.trim() || '';
-        }
-        if (!recognized) {
-          const res = await recognizeStrokesFormula(list, aiVision, () => {});
-          recognized = res.latex.trim();
-        }
+        const res = await recognizeStrokesFormula(list, aiVision);
+        const recognized = res.latex.trim();
         if (recognized) {
           onChangeLatex(recognized);
           setOcrStatus('已转写');
         }
-      } catch {
-        setOcrStatus('请再书写清晰些');
+      } catch (error) {
+        setOcrStatus(error instanceof FormulaModelLoadError ? error.message : '未识别出公式，请补写笔画后重试。');
       } finally {
         setRecognizing(false);
       }

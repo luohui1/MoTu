@@ -15,6 +15,7 @@ import {
 import { AiVisionPrefs, InkStroke, SymbolGroup } from '../types';
 import { drawInkStroke } from '../ink/strokeRenderer';
 import {
+  FormulaModelLoadError,
   HANDWRITE_FORMULA_PRESETS,
   recognizeFormulaCanvas,
   recognizeFormulaVisionApi,
@@ -136,8 +137,8 @@ export const FormulaStudioModal: React.FC<FormulaStudioModalProps> = ({
           }
           setOcrStatus('暂未识别，请补写笔画或直接点上方结构模板');
           return null;
-        } catch {
-          setOcrStatus('识别服务忙，可直接选用上方结构模板');
+        } catch (error) {
+          setOcrStatus(error instanceof FormulaModelLoadError ? error.message : '未识别出公式，可补写笔画或选用上方结构模板。');
           return null;
         } finally {
           setRecognizing(false);
@@ -295,8 +296,8 @@ export const FormulaStudioModal: React.FC<FormulaStudioModalProps> = ({
           } else {
             setOcrStatus('未能从图片识别到明确公式');
           }
-        } catch {
-          setOcrStatus('图片公式识别失败');
+        } catch (error) {
+          setOcrStatus(error instanceof FormulaModelLoadError ? error.message : '未从图片识别出公式。');
         } finally {
           setRecognizing(false);
         }
