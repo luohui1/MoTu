@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowsClockwise, Trash, X } from '@phosphor-icons/react';
 import {
   CanvasMediaItem,
@@ -112,8 +112,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
 }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
-  const [drag, setDrag] = useState<DragSession | null>(null);
-  const dragPointerId = useRef<number | null>(null);
+  const dragRef = useRef<DragSession | null>(null);
   const [facePaintAnchor, setFacePaintAnchor] = useState<{
     shapeId: string;
     faceId: keyof ParametricFaceColors;
@@ -125,9 +124,8 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
   const faceDownPosRef = useRef<{ x: number; y: number } | null>(null);
 
   const beginDrag = (pointerId: number, session: Omit<DragSession, 'pointerId'>) => {
-    if (dragPointerId.current !== null) return false;
-    dragPointerId.current = pointerId;
-    setDrag({ ...session, pointerId });
+    if (dragRef.current) return false;
+    dragRef.current = { ...session, pointerId };
     return true;
   };
 
@@ -135,10 +133,10 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
     setFacePaintAnchor(null);
   }, [selected?.id, selected?.kind]);
 
-  useEffect(() => {
-    if (!drag) return;
+  useLayoutEffect(() => {
     const onMove = (e: PointerEvent) => {
-      if (e.pointerId !== drag.pointerId) return;
+      const drag = dragRef.current;
+      if (!drag || e.pointerId !== drag.pointerId) return;
       const dx = (e.clientX - drag.startX) / scale;
       const dy = (e.clientY - drag.startY) / scale;
       const resize = (minW: number, minH: number) =>
@@ -233,23 +231,26 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
         );
       }
     };
-    const onUp = (e: PointerEvent) => {
-      if (e.pointerId !== drag.pointerId || dragPointerId.current !== drag.pointerId) return;
-      dragPointerId.current = null;
+    const finishDrag = (e?: PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag || (e && e.pointerId !== drag.pointerId)) return;
+      dragRef.current = null;
       if (drag.kind === 'media' || drag.kind === 'sticky') {
         onCardDragEnd?.(drag.kind, { id: drag.id, x: drag.origX, y: drag.origY, w: drag.origW, h: drag.origH });
       }
-      setDrag(null);
     };
+    const onBlur = () => finishDrag();
     window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
+    window.addEventListener('pointerup', finishDrag, true);
+    window.addEventListener('pointercancel', finishDrag, true);
+    window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('pointerup', finishDrag, true);
+      window.removeEventListener('pointercancel', finishDrag, true);
+      window.removeEventListener('blur', onBlur);
     };
-  }, [drag, scale, shapes, mediaItems, stickies, onChangeShapes, onChangeMedia, onChangeStickies, onCardDragEnd]);
+  }, [scale, shapes, mediaItems, stickies, onChangeShapes, onChangeMedia, onChangeStickies, onCardDragEnd]);
 
   const startDrag = (
     e: React.PointerEvent,
