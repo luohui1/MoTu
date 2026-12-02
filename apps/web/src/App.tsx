@@ -31,13 +31,16 @@ import {
   WorkspaceData
 } from './types';
 import {
-  downloadJson,
   downloadText,
+  exportWorkspaceBackup,
   loadAssetCatalogs,
   loadWorkspace,
   loadWorkspaceSync,
+  readVisionApiKey,
+  restoreWorkspaceBackup,
   saveWorkspace,
-  uid
+  uid,
+  writeVisionApiKey
 } from './store/storage';
 import { createSeedWorkspace } from './store/seed';
 import { Sidebar } from './components/Sidebar';
@@ -85,6 +88,8 @@ const AuthenticatedWorkspace: React.FC<{
   const [papers, setPapers] = useState<PaperCatalogItem[]>([]);
   const [symbolGroups, setSymbolGroups] = useState<SymbolGroup[]>([]);
   const [shapesCatalog, setShapesCatalog] = useState<ShapeCatalogItem[]>([]);
+  const [visionKey, setVisionKey] = useState(() => readVisionApiKey(currentUser.email));
+  const aiVision = ws.prefs.aiVision && { ...ws.prefs.aiVision, apiKey: visionKey };
 
   const [section, setSection] = useState<HomeSection>('home');
   const [notebookId, setNotebookId] = useState('');
@@ -97,12 +102,11 @@ const AuthenticatedWorkspace: React.FC<{
     () => new URLSearchParams(window.location.search).get('penopen') === '1'
   );
   const [brushSettings, setBrushSettings] = useState<BrushSettings>(() => {
-    const initialWs = loadWorkspaceSync(currentUser.email);
-    const isDark = initialWs.prefs.appearance === 'dark';
+    const isDark = ws.prefs.appearance === 'dark';
     const params = new URLSearchParams(window.location.search);
     const qNote = params.get('note');
     const qPenOpen = params.get('penopen') === '1';
-    const targetKind = qNote ? initialWs.notes.find((n) => n.id === qNote)?.kind : undefined;
+    const targetKind = qNote ? ws.notes.find((n) => n.id === qNote)?.kind : undefined;
     return {
       tool: targetKind === 'ink' || qPenOpen ? 'fountain' : 'hand',
       lastPen: 'fountain',
@@ -130,6 +134,7 @@ const AuthenticatedWorkspace: React.FC<{
   const [tagTargetIds, setTagTargetIds] = useState<string[] | null>(null);
   const [newTagModal, setNewTagModal] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(false);
   const [formulaModal, setFormulaModal] = useState<{
     open: boolean;
     initialLatex: string;
@@ -169,6 +174,7 @@ const AuthenticatedWorkspace: React.FC<{
       });
     }
     loadWorkspace(currentUser.email).then((data) => {
+      setVisionKey(readVisionApiKey(currentUser.email));
       if (dirtyRef.current) return;
       document.documentElement.setAttribute('data-theme', 'light');
       const qNote = params.get('note');
@@ -211,6 +217,40 @@ const AuthenticatedWorkspace: React.FC<{
   const handleLogout = () => {
     saveWorkspace(ws, currentUser.email);
     onLogout();
+  };
+
+  const exportBackup = async (reset = false) => {
+    if (backupBusy || (reset && !window.confirm('重置将用示例数据覆盖当前工作区。确认后将先下载 JSON 备份，再重置。是否继续？'))) return;
+    setBackupBusy(true);
+    try {
+      const missing = await exportWorkspaceBackup(ws);
+      if (reset) {
+        commitWs(() => createSeedWorkspace());
+        setSection('home');
+        setSettingsOpen(false);
+      }
+      const action = reset ? '已下载备份并重置示例书案' : '已导出 JSON 备份';
+      showToast(missing ? `${action}（${missing} 份 PDF 附件缺失）` : action);
+    } catch {
+      showToast(reset ? '备份失败，未重置工作区' : '备份导出失败');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const importBackup = async (file: File) => {
+    if (backupBusy) return;
+    setBackupBusy(true);
+    try {
+      const data = await restoreWorkspaceBackup(await file.text());
+      commitWs(() => data);
+      setSettingsOpen(false);
+      showToast('已成功从备份恢复');
+    } catch {
+      showToast('无法恢复：备份或 PDF 附件不可读取');
+    } finally {
+      setBackupBusy(false);
+    }
   };
 
   const dark = false;
@@ -555,7 +595,7 @@ const AuthenticatedWorkspace: React.FC<{
           hidePenDock={opts?.hidePenDock}
           compact={opts?.compact}
           initialPenPopoverOpen={initialPenOpen}
-          aiVision={ws.prefs.aiVision}
+          aiVision={aiVision}
           onUpdateNote={(updater) =>
             commitWs((prev) => ({
               ...prev,
@@ -588,7 +628,7 @@ const AuthenticatedWorkspace: React.FC<{
           onChangeBrush={setBrushSettings}
           hidePenDock={opts?.hidePenDock}
           compact={opts?.compact}
-          aiVision={ws.prefs.aiVision}
+          aiVision={aiVision}
           onUpdateNote={(patch) =>
             commitWs((prev) => ({
               ...prev,
@@ -615,7 +655,7 @@ const AuthenticatedWorkspace: React.FC<{
           onChangeBrush={setBrushSettings}
           hidePenDock={opts?.hidePenDock}
           compact={opts?.compact}
-          aiVision={ws.prefs.aiVision}
+          aiVision={aiVision}
           initialPenPopoverOpen={initialPenOpen}
           onOpenFormulaStudio={openFormulaStudio}
           onOpenMediaModal={openMediaModal}
@@ -641,7 +681,7 @@ const AuthenticatedWorkspace: React.FC<{
         onChangeBrush={setBrushSettings}
         hidePenDock={opts?.hidePenDock}
         compact={opts?.compact}
-        aiVision={ws.prefs.aiVision}
+        aiVision={aiVision}
         initialPenPopoverOpen={initialPenOpen}
         onBack={goBackToDesk}
         onOpenFormulaStudio={openFormulaStudio}
@@ -1154,42 +1194,25 @@ const AuthenticatedWorkspace: React.FC<{
         {settingsOpen && (
           <SettingsModal
             appearance="light"
-            aiVision={ws.prefs.aiVision}
+            aiVision={aiVision}
+            backupBusy={backupBusy}
             currentUser={currentUser}
             onToggleAppearance={setAppearance}
-            onChangeAiVision={(aiVision) =>
-              commitWs((prev) => ({ ...prev, prefs: { ...prev.prefs, aiVision } }))
-            }
+            onChangeAiVision={({ apiKey, ...aiVision }) => {
+              if (apiKey !== visionKey) {
+                writeVisionApiKey(apiKey, currentUser.email);
+                setVisionKey(apiKey);
+              }
+              commitWs((prev) => ({ ...prev, prefs: { ...prev.prefs, aiVision } }));
+            }}
             onChangePassword={async (curPwd, nextPwd) => {
               await changeAccountPassword(currentUser.email, curPwd, nextPwd);
               showToast('登录密码已更新');
             }}
             onLogout={handleLogout}
-            onExportBackup={() => {
-              downloadJson(`motu-backup-${new Date().toISOString().slice(0, 10)}.json`, ws);
-              showToast('已导出 JSON 备份');
-            }}
-            onImportBackup={(text) => {
-              try {
-                const parsed = JSON.parse(text) as WorkspaceData;
-                if (!Array.isArray(parsed.notes) || !Array.isArray(parsed.notebooks)) {
-                  showToast('备份格式无效');
-                  return;
-                }
-                commitWs(() => parsed);
-                setSettingsOpen(false);
-                showToast('已成功从备份恢复');
-              } catch {
-                showToast('JSON 解析失败');
-              }
-            }}
-            onResetDemo={() => {
-              const fresh = createSeedWorkspace();
-              commitWs(() => fresh);
-              setSection('home');
-              setSettingsOpen(false);
-              showToast('已重置示例书案');
-            }}
+            onExportBackup={() => void exportBackup()}
+            onImportBackup={(file) => void importBackup(file)}
+            onResetDemo={() => void exportBackup(true)}
             onClose={() => setSettingsOpen(false)}
           />
         )}
@@ -1229,7 +1252,7 @@ const AuthenticatedWorkspace: React.FC<{
         initialTab={formulaModal.initialTab}
         inlineTargetLabel={formulaModal.inlineTargetLabel}
         symbolGroups={symbolGroups}
-        aiVision={ws.prefs.aiVision}
+        aiVision={aiVision}
         onClose={() => setFormulaModal((prev) => ({ ...prev, open: false }))}
         onConfirm={(latex) => {
           formulaModal.onApply(latex);

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import {
   ArrowLeft,
@@ -109,6 +109,7 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
   const [ocrBusy, setOcrBusy] = useState(false);
   const [ocrBanner, setOcrBanner] = useState<{ latex?: string; msg: string } | null>(null);
   const [loadingPdfMsg, setLoadingPdfMsg] = useState<string>('正在载入 PDF 讲义...');
+  const [missingPdf, setMissingPdf] = useState(false);
   const [selectedMapNodeId, setSelectedMapNodeId] = useState<string | null>(null);
   const [externalSyncTick, setExternalSyncTick] = useState(0);
 
@@ -117,33 +118,43 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
   const splitContainerRef = useRef<HTMLDivElement>(null);
 
   // 加载示例 PDF 或 IndexedDB 中存储的用户 PDF
-  const loadPdfSource = useCallback(async () => {
-    setLoadingPdfMsg('正在解析 PDF 页面...');
-    try {
-      let bytes: Uint8Array | null = null;
-      if (study.pdfBlobKey) {
-        bytes = await loadPdfBlob(study.pdfBlobKey);
-      }
-      if (!bytes) {
-        bytes = buildSampleLecturePdfBytes();
-      }
-      const loadingTask = pdfjsLib.getDocument({
-        data: bytes,
-        standardFontDataUrl: './pdf_standard_fonts/'
-      });
-      const docProxy = await loadingTask.promise;
-      setPdfDoc(docProxy);
-      setTotalPages(docProxy.numPages);
-      setActivePage((cur) => Math.min(Math.max(1, cur), docProxy.numPages));
-      setLoadingPdfMsg('');
-    } catch (e) {
-      setLoadingPdfMsg(`PDF 加载失败: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  }, [study.pdfBlobKey]);
-
   useEffect(() => {
-    void loadPdfSource();
-  }, [loadPdfSource]);
+    let cancelled = false;
+    let loadingTask: ReturnType<typeof pdfjsLib.getDocument> | undefined;
+    setPdfDoc(null);
+    setMissingPdf(false);
+    setTextSpans([]);
+    setLoadingPdfMsg('正在解析 PDF 页面...');
+    void (async () => {
+      try {
+        const bytes = study.pdfBlobKey
+          ? await loadPdfBlob(study.pdfBlobKey)
+          : study.isSamplePdf === false ? null : buildSampleLecturePdfBytes();
+        if (cancelled) return;
+        if (!bytes) {
+          setMissingPdf(true);
+          setLoadingPdfMsg('此学习集缺少原 PDF 附件，请重新关联原文件。');
+          return;
+        }
+        loadingTask = pdfjsLib.getDocument({
+          data: bytes,
+          standardFontDataUrl: './pdf_standard_fonts/'
+        });
+        const docProxy = await loadingTask.promise;
+        if (cancelled) return;
+        setPdfDoc(docProxy);
+        setTotalPages(docProxy.numPages);
+        setActivePage((cur) => Math.min(Math.max(1, cur), docProxy.numPages));
+        setLoadingPdfMsg('');
+      } catch (e) {
+        if (!cancelled) setLoadingPdfMsg(`PDF 加载失败: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      void loadingTask?.destroy().catch(() => {});
+    };
+  }, [study.pdfBlobKey, study.isSamplePdf]);
 
   // 渲染当前 PDF 页与对齐可选择文本层
   useEffect(() => {
@@ -207,21 +218,26 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
   }, [pdfDoc, activePage, scale]);
 
   const handleUploadPdf = async (file: File) => {
-    const buffer = await file.arrayBuffer();
-    const blobKey = uid('pdf');
-    await savePdfBlob(blobKey, buffer);
-    onUpdateNote({
-      studyDoc: {
-        ...study,
-        pdfBlobKey: blobKey,
-        pdfName: file.name,
-        isSamplePdf: false,
-        activePage: 1
-      }
-    });
-    setActivePage(1);
-    setCropReadyRect(null);
-    setSelectedPdfText('');
+    try {
+      const buffer = await file.arrayBuffer();
+      const blobKey = uid('pdf');
+      await savePdfBlob(blobKey, buffer);
+      const nextPage = missingPdf ? activePage : 1;
+      onUpdateNote({
+        studyDoc: {
+          ...study,
+          pdfBlobKey: blobKey,
+          pdfName: file.name,
+          isSamplePdf: false,
+          activePage: nextPage
+        }
+      });
+      setActivePage(nextPage);
+      setCropReadyRect(null);
+      setSelectedPdfText('');
+    } catch {
+      setLoadingPdfMsg('无法保存 PDF 附件，请检查浏览器存储空间并重试。');
+    }
   };
 
   // 将文字/公式/截图写入右侧导图节点
@@ -435,7 +451,7 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
             onClick={() => pdfInputRef.current?.click()}
           >
             <UploadSimple size={14} />
-            <span>导入本地 PDF</span>
+            <span>{missingPdf ? '重新关联 PDF' : '导入本地 PDF'}</span>
           </button>
           <input
             ref={pdfInputRef}
@@ -467,7 +483,7 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
                 <CaretLeft size={15} />
               </button>
               <span style={{ fontSize: 12, fontWeight: 600, minWidth: 56, textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
-                {activePage} / {totalPages}
+                {pdfDoc ? `${activePage} / ${totalPages}` : '—'}
               </span>
               <button
                 type="button"
@@ -547,6 +563,7 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
             <div
               className="pdf-page-box"
               style={{
+                display: pdfDoc ? undefined : 'none',
                 width: pageViewportSize.w,
                 height: pageViewportSize.h,
                 cursor: toolMode === 'crop' ? 'crosshair' : 'text'

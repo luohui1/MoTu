@@ -291,18 +291,20 @@ export const MoveNotesModal: React.FC<{
 export const SettingsModal: React.FC<{
   appearance: Appearance;
   aiVision?: AiVisionPrefs;
+  backupBusy: boolean;
   currentUser?: AuthUser;
   onToggleAppearance: (next: Appearance) => void;
   onChangeAiVision: (next: AiVisionPrefs) => void;
   onChangePassword?: (currentPassword: string, newPassword: string) => Promise<void>;
   onLogout?: () => void;
   onExportBackup: () => void;
-  onImportBackup: (jsonText: string) => void;
+  onImportBackup: (file: File) => void;
   onResetDemo: () => void;
   onClose: () => void;
 }> = ({
   appearance,
   aiVision = { enabled: false, baseUrl: 'https://api.openai.com/v1', apiKey: '', model: 'gpt-4o-mini' },
+  backupBusy,
   currentUser,
   onToggleAppearance,
   onChangeAiVision,
@@ -548,7 +550,7 @@ export const SettingsModal: React.FC<{
                 <input
                   type="password"
                   value={aiVision.apiKey}
-                  placeholder="API Key (仅保存在本地浏览器，不上传任何第三方)"
+                  placeholder="API Key（保存在本浏览器，不写入备份）"
                   onChange={(e) => onChangeAiVision({ ...aiVision, apiKey: e.target.value })}
                   style={{
                     height: 32,
@@ -580,7 +582,7 @@ export const SettingsModal: React.FC<{
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-tertiary)' }}>本地工作空间数据（IndexedDB v2 + 二进制 PDF）</div>
-            <button className="chip-action" style={{ height: 38, justifyContent: 'flex-start' }} onClick={onExportBackup}>
+            <button className="chip-action" style={{ height: 38, justifyContent: 'flex-start' }} disabled={backupBusy} onClick={onExportBackup}>
               <Download size={15} />
               <span>导出全部笔记本与导图（JSON 备份）</span>
             </button>
@@ -590,11 +592,12 @@ export const SettingsModal: React.FC<{
               <input
                 type="file"
                 accept=".json,application/json"
+                disabled={backupBusy}
                 style={{ display: 'none' }}
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (!file) return;
-                  file.text().then(onImportBackup);
+                  onImportBackup(file);
                   e.target.value = '';
                 }}
               />
@@ -602,6 +605,7 @@ export const SettingsModal: React.FC<{
             <button
               className="chip-action"
               style={{ height: 38, justifyContent: 'flex-start', color: 'var(--danger)' }}
+              disabled={backupBusy}
               onClick={onResetDemo}
             >
               <RotateCcw size={15} />

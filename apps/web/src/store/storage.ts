@@ -34,6 +34,29 @@ function getLsKey(accountEmail?: string): string {
   return norm ? `motu_ws_${norm}` : LS_FALLBACK_KEY;
 }
 
+export function readVisionApiKey(accountEmail?: string): string {
+  return localStorage.getItem(`${getLsKey(accountEmail)}_vision_key`) ?? '';
+}
+
+export function writeVisionApiKey(apiKey: string, accountEmail?: string): void {
+  localStorage.setItem(`${getLsKey(accountEmail)}_vision_key`, apiKey);
+}
+
+function separateVisionKey(data: WorkspaceData): { data: WorkspaceData; apiKey?: string } {
+  const vision = data.prefs.aiVision as (NonNullable<WorkspaceData['prefs']['aiVision']> & { apiKey?: unknown }) | undefined;
+  if (!vision || !Object.hasOwn(vision, 'apiKey')) return { data };
+  const { apiKey, ...aiVision } = vision;
+  return { data: { ...data, prefs: { ...data.prefs, aiVision } }, apiKey: typeof apiKey === 'string' ? apiKey : undefined };
+}
+
+function migrateStoredVision(data: WorkspaceData, accountEmail?: string): WorkspaceData {
+  const separated = separateVisionKey(data);
+  if (separated.apiKey && localStorage.getItem(`${getLsKey(accountEmail)}_vision_key`) === null) {
+    writeVisionApiKey(separated.apiKey, accountEmail);
+  }
+  return separated.data;
+}
+
 function canFallbackToLegacy(accountEmail?: string): boolean {
   const norm = normalizeAccount(accountEmail);
   return !norm || norm === PRIMARY_OWNER_EMAIL;
@@ -136,13 +159,21 @@ function parseWorkspaceJson(raw: string | null): WorkspaceData | null {
   return null;
 }
 
+function loadLocalWorkspace(key: string, accountEmail?: string): WorkspaceData | null {
+  const data = parseWorkspaceJson(localStorage.getItem(key));
+  if (!data) return null;
+  const migrated = migrateStoredVision(data, accountEmail);
+  if (migrated !== data) localStorage.setItem(key, JSON.stringify(migrated));
+  return migrated;
+}
+
 /** 同步优先加载工作空间（首帧 0ms 秒开），按账号隔离本地缓存并迁移历史数据 */
 export function loadWorkspaceSync(accountEmail?: string): WorkspaceData {
-  const scoped = parseWorkspaceJson(localStorage.getItem(getLsKey(accountEmail)));
+  const scoped = loadLocalWorkspace(getLsKey(accountEmail), accountEmail);
   if (scoped) return scoped;
 
   if (canFallbackToLegacy(accountEmail)) {
-    const legacy = parseWorkspaceJson(localStorage.getItem(LS_FALLBACK_KEY));
+    const legacy = loadLocalWorkspace(LS_FALLBACK_KEY, accountEmail);
     if (legacy) return legacy;
   }
 
@@ -163,13 +194,16 @@ export async function loadWorkspace(accountEmail?: string): Promise<WorkspaceDat
     });
     db.close();
     if (loaded && Array.isArray(loaded.notes) && Array.isArray(loaded.notebooks)) {
-      return migrateWorkspace(loaded);
+      const sanitized = migrateStoredVision(loaded, accountEmail);
+      const migrated = migrateWorkspace(sanitized);
+      if (sanitized !== loaded) await saveWorkspace(migrated, accountEmail);
+      return migrated;
     }
   } catch {
     // 回退到 localStorage
   }
 
-  const scopedLs = parseWorkspaceJson(localStorage.getItem(lsKey));
+  const scopedLs = loadLocalWorkspace(lsKey, accountEmail);
   if (scopedLs) {
     await saveWorkspace(scopedLs, accountEmail);
     return scopedLs;
@@ -186,7 +220,9 @@ export async function loadWorkspace(accountEmail?: string): Promise<WorkspaceDat
       });
       db.close();
       if (legacyDb && Array.isArray(legacyDb.notes) && Array.isArray(legacyDb.notebooks)) {
-        const migrated = migrateWorkspace(legacyDb);
+        const sanitized = migrateStoredVision(legacyDb, accountEmail);
+        const migrated = migrateWorkspace(sanitized);
+        if (sanitized !== legacyDb) await saveWorkspaceToDb(DB_KEY, migrated);
         await saveWorkspace(migrated, accountEmail);
         return migrated;
       }
@@ -194,7 +230,7 @@ export async function loadWorkspace(accountEmail?: string): Promise<WorkspaceDat
       // 回退到历史 localStorage
     }
 
-    const legacyLs = parseWorkspaceJson(localStorage.getItem(LS_FALLBACK_KEY));
+    const legacyLs = loadLocalWorkspace(LS_FALLBACK_KEY, accountEmail);
     if (legacyLs) {
       await saveWorkspace(legacyLs, accountEmail);
       return legacyLs;
@@ -210,22 +246,30 @@ export async function saveWorkspace(data: WorkspaceData, accountEmail?: string):
   const dbKey = getDbKey(accountEmail);
   const lsKey = getLsKey(accountEmail);
 
+  const sanitized = separateVisionKey(data).data;
   try {
-    localStorage.setItem(lsKey, JSON.stringify(data));
+    localStorage.setItem(lsKey, JSON.stringify(sanitized));
   } catch {
     // localStorage 空间满时不阻塞 IndexedDB 写入
   }
   try {
-    const db = await openDb();
+    await saveWorkspaceToDb(dbKey, sanitized);
+  } catch {
+    // 已回退 localStorage
+  }
+}
+
+async function saveWorkspaceToDb(dbKey: string, data: WorkspaceData): Promise<void> {
+  const db = await openDb();
+  try {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       tx.objectStore(STORE_NAME).put(data, dbKey);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
+  } finally {
     db.close();
-  } catch {
-    // 已回退 localStorage
   }
 }
 
@@ -257,6 +301,62 @@ export async function loadPdfBlob(key: string): Promise<Uint8Array | null> {
   } catch {
     return null;
   }
+}
+
+export async function exportWorkspaceBackup(data: WorkspaceData): Promise<number> {
+  const keys = new Set(data.notes.flatMap((note) => note.studyDoc?.pdfBlobKey ? [note.studyDoc.pdfBlobKey] : []));
+  const pdfAttachments: Record<string, string> = Object.create(null);
+  let missing = 0;
+  for (const key of keys) {
+    const bytes = await loadPdfBlob(key);
+    if (!bytes) {
+      missing++;
+      continue;
+    }
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    }
+    pdfAttachments[key] = btoa(binary);
+  }
+  downloadJson(`motu-backup-${new Date().toISOString().slice(0, 10)}.json`, {
+    ...separateVisionKey(data).data,
+    pdfAttachments
+  });
+  return missing;
+}
+
+export async function restoreWorkspaceBackup(text: string): Promise<WorkspaceData> {
+  const backup = JSON.parse(text) as (WorkspaceData & { pdfAttachments?: Record<string, string> }) | null;
+  if (!backup || !Array.isArray(backup.notes) || !Array.isArray(backup.notebooks) ||
+      !Array.isArray(backup.folders) || !Array.isArray(backup.tags) || !backup.prefs || typeof backup.prefs !== 'object') {
+    throw new Error('备份格式无效');
+  }
+  const { pdfAttachments, ...raw } = backup;
+  const data = migrateWorkspace(separateVisionKey(raw).data);
+  if (!pdfAttachments) return data;
+  if (typeof pdfAttachments !== 'object' || Array.isArray(pdfAttachments)) {
+    throw new Error('备份中的 PDF 附件格式无效');
+  }
+  const restoredKeys = new Map<string, string>();
+  for (const note of data.notes) {
+    const key = note.studyDoc?.pdfBlobKey;
+    if (!key || restoredKeys.has(key) || !Object.hasOwn(pdfAttachments, key)) continue;
+    const encoded = pdfAttachments[key];
+    if (typeof encoded !== 'string' || !encoded) throw new Error('备份中的 PDF 附件格式无效');
+    const bytes = Uint8Array.from(atob(encoded), (ch) => ch.charCodeAt(0));
+    const newKey = uid('pdf');
+    await savePdfBlob(newKey, bytes);
+    restoredKeys.set(key, newKey);
+  }
+  return {
+    ...data,
+    notes: data.notes.map((note) => {
+      const studyDoc = note.studyDoc;
+      const restoredKey = studyDoc?.pdfBlobKey && restoredKeys.get(studyDoc.pdfBlobKey);
+      return studyDoc && restoredKey ? { ...note, studyDoc: { ...studyDoc, pdfBlobKey: restoredKey } } : note;
+    })
+  };
 }
 
 export async function deletePdfBlob(key: string): Promise<void> {

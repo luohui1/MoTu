@@ -425,7 +425,7 @@ export interface AppPrefs {
   openTabIds?: string[];
   activeTabId?: string | null;
   splitTabId?: string | null;
-  aiVision?: AiVisionPrefs;
+  aiVision?: Omit<AiVisionPrefs, 'apiKey'>;
 }
 
 export interface WorkspaceData {
