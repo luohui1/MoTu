@@ -40,6 +40,12 @@ export interface MfrProgress {
   percent?: number;
 }
 
+export class FormulaModelLoadError extends Error {
+  constructor(cause: unknown) {
+    super('离线公式识别模型加载失败，请检查网络或刷新后重试。', { cause });
+  }
+}
+
 interface MfrRuntime {
   encoder: ort.InferenceSession;
   decoder: ort.InferenceSession;
@@ -93,7 +99,8 @@ async function loadVocab(): Promise<Map<number, string>> {
   if (!res.ok) {
     throw new Error(`词表加载失败 (${res.status})`);
   }
-  const raw = (await res.json()) as Record<string, number>;
+  const raw = (await res.json()) as string[] | Record<string, number>;
+  if (Array.isArray(raw)) return new Map(raw.map((token, id) => [id, token]));
   const idToToken = new Map<number, string>();
   for (const [tok, id] of Object.entries(raw)) {
     idToToken.set(id, tok);
@@ -214,7 +221,8 @@ async function ensureMfrRuntime(onProgress?: (p: MfrProgress) => void): Promise<
   if (initPromise) return initPromise;
 
   initPromise = (async () => {
-    ort.env.wasm.wasmPaths = './ort/';
+    const baseUrl = new URL(import.meta.env.BASE_URL, document.baseURI);
+    ort.env.wasm.wasmPaths = new URL('ort/', baseUrl).href;
     ort.env.wasm.numThreads = 1;
 
     onProgress?.({ stage: 'vocab', message: '加载 Pix2Text 公式词表...' });
@@ -234,14 +242,11 @@ async function ensureMfrRuntime(onProgress?: (p: MfrProgress) => void): Promise<
       sourceNote: `${encRes.originLabel} (${idToToken.size} tokens)`
     };
     return runtimeCache;
-  })();
-
-  try {
-    return await initPromise;
-  } catch (err) {
+  })().catch((error: unknown) => {
     initPromise = null;
-    throw err;
-  }
+    throw new FormulaModelLoadError(error);
+  });
+  return initPromise;
 }
 
 /** 按非白像素包围盒裁剪手写/截图区域，缩放居中铺入 384×384 纯白底图像 */
@@ -417,8 +422,9 @@ export async function recognizeFormulaCanvas(
   }
 
   const latex = decodeBpeTokens(generated, rt.idToToken);
+  if (!latex) throw new Error('未识别出公式，请补写清晰的笔画后重试。');
   return {
-    latex: latex || '\\text{(识别结果为空)}',
+    latex,
     engine: 'pix2text-onnx',
     elapsedMs: Math.round(performance.now() - t0),
     sourceNote: rt.sourceNote

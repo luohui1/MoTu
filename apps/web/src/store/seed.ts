@@ -867,7 +867,6 @@ export function createSeedWorkspace(): WorkspaceData {
       aiVision: {
         enabled: false,
         baseUrl: 'https://api.openai.com/v1',
-        apiKey: '',
         model: 'gpt-4o-mini'
       }
     }

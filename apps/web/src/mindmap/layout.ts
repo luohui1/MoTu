@@ -48,7 +48,7 @@ export function measureNodeBox(node: MindNode): NodeBox {
   const formulaW = node.formula ? Math.min(350, node.formula.length * 7.8 + 64) : 0;
   const w = node.w ?? Math.max(minW, Math.min(maxW, Math.round(Math.max(rawW, formulaW))));
   const lines = node.title.length > 0 ? Math.max(1, Math.ceil(rawW / maxW)) : 1;
-  let h = node.h ?? Math.max(minH, lines * Math.round(fs * 1.4) + (isRoot ? 20 : 16));
+  let h = Math.max(minH, lines * Math.round(fs * 1.4) + (isRoot ? 20 : 16));
   if (/\\frac|\\sqrt|\\int|\\sum|\\begin/.test(node.title)) {
     h += 24;
   }
@@ -76,7 +76,7 @@ export function measureNodeBox(node: MindNode): NodeBox {
   if (node.videoUrl) {
     h += 132;
   }
-  return { id: node.id, x: node.x, y: node.y, w, h };
+  return { id: node.id, x: node.x, y: node.y, w, h: Math.max(node.h ?? 0, h) };
 }
 
 /** 计算可见节点集合与每个折叠节点下的隐含子孙数 */

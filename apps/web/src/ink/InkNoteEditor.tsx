@@ -33,6 +33,7 @@ import {
   StrokeTool
 } from '../types';
 import { drawInkStroke, exportInkPagePng, hitTestStroke } from './strokeRenderer';
+import { cardAt, CardBox, moveCardInk } from './cardInk';
 import { EASTERN_INKS, PenCaseDock } from './PenCaseDock';
 import { uid } from '../store/storage';
 import { MathView } from '../formula/MathView';
@@ -93,7 +94,8 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   const [doc, setDoc] = useState<InkDocument>(initialDoc);
   const [undoStack, setUndoStack] = useState<InkDocument[]>([]);
   const [redoStack, setRedoStack] = useState<InkDocument[]>([]);
-  const [pageIdx, setPageIdx] = useState(0);
+  const [selectedPageIdx, setPageIdx] = useState(0);
+  const pageIdx = Math.min(selectedPageIdx, doc.pages.length - 1);
 
   const [localBrush, setLocalBrush] = useState<BrushSettings>(() => ({
     tool: 'fountain',
@@ -138,8 +140,10 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   const draggingLassoRef = useRef<{ startX: number; startY: number } | null>(null);
   const docRef = useRef<InkDocument>(doc);
   docRef.current = doc;
+  const inlineMathRef = useRef(inlineMath);
+  inlineMathRef.current = inlineMath;
 
-  const curPage: InkPage = doc.pages[Math.min(pageIdx, doc.pages.length - 1)];
+  const curPage: InkPage = doc.pages[pageIdx];
   const activePaperId = curPage.paperId || note.paperId || 'ruled-7mm';
   const activePaper = papers.find((p) => p.id === activePaperId);
   const paperUrl = activePaper ? (dark ? activePaper.darkUrl : activePaper.lightUrl) : '';
@@ -152,7 +156,10 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     setLassoIds([]);
     setLassoPoly([]);
     setSelectedWidget(null);
-  }, [pageIdx]);
+    setSelectedFormulaId(null);
+    inlineMathRef.current = null;
+    setInlineMath(null);
+  }, [curPage.id]);
 
   useEffect(() => {
     const el = sheetRef.current;
@@ -167,20 +174,103 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     return () => ro.disconnect();
   }, []);
 
-  const commitDoc = (next: InkDocument) => {
-    setUndoStack((prev) => [...prev.slice(-29), doc]);
-    setRedoStack([]);
+  const commitDoc = (next: InkDocument, pushUndo = true) => {
+    if (pushUndo) {
+      const previous = docRef.current;
+      setUndoStack((prev) => [...prev.slice(-29), previous]);
+      setRedoStack([]);
+    }
+    docRef.current = next;
     setDoc(next);
     onUpdateNote({ inkDoc: next, updatedAt: Date.now() });
   };
 
-  const patchCurPage = (updater: (p: InkPage) => InkPage, pushUndo = true) => {
+  const patchCurPage = (updater: (p: InkPage) => InkPage, mode: 'undoable' | 'save' | 'preview' = 'undoable') => {
     const nextPages = docRef.current.pages.map((p, idx) => (idx === pageIdx ? updater(p) : p));
-    if (pushUndo) {
-      commitDoc({ pages: nextPages });
+    const next = { pages: nextPages };
+    if (mode === 'preview') {
+      docRef.current = next;
+      setDoc(next);
     } else {
-      setDoc({ pages: nextPages });
+      commitDoc(next, mode === 'undoable');
     }
+  };
+
+  const saveFormulas = (formulas: FormulaWidgetItem[]) => {
+    const currentPage = docRef.current.pages[pageIdx];
+    const nextById = new Map(formulas.map((formula) => [formula.id, formula]));
+    const changes = new Map<string, FormulaWidgetItem | undefined>();
+    for (const formula of currentPage.formulas ?? []) {
+      const next = nextById.get(formula.id);
+      if (next !== formula) changes.set(formula.id, next);
+    }
+    const updateHistory = (history: InkDocument[]) =>
+      history.map((snapshot) => ({
+        pages: snapshot.pages.map((page) =>
+          page.id === currentPage.id && page.formulas?.some((formula) => changes.has(formula.id))
+            ? {
+                ...page,
+                formulas: page.formulas.flatMap((formula) => {
+                  const replacement = changes.has(formula.id) ? changes.get(formula.id) : formula;
+                  return replacement ? [replacement] : [];
+                })
+              }
+            : page
+        )
+      }));
+    if (changes.size) {
+      setUndoStack(updateHistory);
+      setRedoStack(updateHistory);
+    }
+    patchCurPage((page) => ({ ...page, formulas }), 'save');
+  };
+
+  const syncCardHistory = (
+    key: 'media' | 'stickies',
+    pageId: string,
+    changedCards: Array<CanvasMediaItem | StickyNoteItem>
+  ) => {
+    if (!changedCards.length) return;
+    const byId = new Map(changedCards.map((card) => [card.id, card]));
+    const updateHistory = (history: InkDocument[]) =>
+      history.map((snapshot) => ({
+        pages: snapshot.pages.map((page) => {
+          const previous = page[key] ?? [];
+          if (page.id !== pageId || !previous.some((card) => byId.has(card.id))) return page;
+          const next = previous.map((card) => byId.get(card.id) ?? card);
+          return { ...page, [key]: next, strokes: moveCardInk(page.strokes, previous, next) };
+        })
+      }));
+    setUndoStack(updateHistory);
+    setRedoStack(updateHistory);
+  };
+
+  const changeCards = <K extends 'media' | 'stickies'>(key: K, cards: NonNullable<InkPage[K]>, preview = false) => {
+    const currentPage = docRef.current.pages[pageIdx];
+    const previous = currentPage[key] ?? [];
+    let removed = false;
+    if (!preview) {
+      const nextById = new Map(cards.map((card) => [card.id, card]));
+      removed = previous.some((card) => !nextById.has(card.id));
+      if (!removed) {
+        const previousById = new Map(previous.map((card) => [card.id, card]));
+        syncCardHistory(key, currentPage.id, cards.filter((card) => previousById.has(card.id) && previousById.get(card.id) !== card));
+      }
+    }
+    patchCurPage((page) => ({
+      ...page,
+      [key]: cards,
+      strokes: moveCardInk(page.strokes, previous, cards)
+    }), preview ? 'preview' : removed ? 'undoable' : 'save');
+  };
+
+  const finishCardDrag = (kind: 'media' | 'sticky', initial: CardBox) => {
+    const key = kind === 'media' ? 'media' : 'stickies';
+    const currentPage = docRef.current.pages[pageIdx];
+    const card = currentPage[key]?.find((item) => item.id === initial.id);
+    if (!card || (card.x === initial.x && card.y === initial.y && card.w === initial.w && card.h === initial.h)) return;
+    syncCardHistory(key, currentPage.id, [card]);
+    commitDoc(docRef.current, false);
   };
 
   const handleUndo = () => {
@@ -188,8 +278,8 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     const prev = undoStack[undoStack.length - 1];
     setUndoStack((s) => s.slice(0, -1));
     setRedoStack((s) => [...s, doc]);
-    setDoc(prev);
-    onUpdateNote({ inkDoc: prev, updatedAt: Date.now() });
+    setPageIdx((idx) => Math.min(idx, prev.pages.length - 1));
+    commitDoc(prev, false);
   };
 
   const handleRedo = () => {
@@ -197,8 +287,8 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     const next = redoStack[redoStack.length - 1];
     setRedoStack((s) => s.slice(0, -1));
     setUndoStack((s) => [...s, doc]);
-    setDoc(next);
-    onUpdateNote({ inkDoc: next, updatedAt: Date.now() });
+    setPageIdx((idx) => Math.min(idx, next.pages.length - 1));
+    commitDoc(next, false);
   };
 
   const redrawCanvas = () => {
@@ -235,7 +325,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
       drawInkStroke(ctx, ls);
     }
     if (activeStrokeRef.current) {
-      drawInkStroke(ctx, activeStrokeRef.current);
+      drawInkStroke(ctx, activeStrokeRef.current, true);
     }
     if (lassoPoly.length > 1) {
       ctx.save();
@@ -270,7 +360,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     redrawCanvas();
   });
 
-  const toLocalCoords = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const toLocalCoords = (e: React.PointerEvent<HTMLElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     return {
       x: ((e.clientX - rect.left) / rect.width) * PAGE_W,
@@ -286,7 +376,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     return activeBrush.tool;
   };
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const handlePointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (e.button === 2) return;
     const effective = resolveEffectiveTool(e.pointerType);
     if (effective === 'hand') {
@@ -324,6 +414,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     const strokeTool = effective as StrokeTool;
     activeStrokeRef.current = {
       id: uid('st'),
+      cardId: strokeTool === 'laser' ? undefined : cardAt([...(curPage.media ?? []), ...(curPage.stickies ?? [])], pt.x, pt.y),
       tool: strokeTool,
       color: activeBrush.color,
       width: strokeTool === 'laser' ? Math.max(4, activeBrush.size * 1.25) : activeBrush.size,
@@ -335,7 +426,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     redrawCanvas();
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
     const effective = resolveEffectiveTool(e.pointerType);
     if (effective === 'hand') return;
 
@@ -368,7 +459,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                 : s
             )
           }),
-          false
+          'preview'
         );
         return;
       }
@@ -754,15 +845,18 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
             overscrollBehavior: 'contain',
             display: 'flex',
             justifyContent: 'center',
+            alignItems: 'flex-start',
             padding: '70px 28px 132px',
             position: 'relative'
           }}
         >
           <div
             ref={sheetRef}
+            onPointerMove={(e) => { if (isHandMode && e.pointerType === 'pen') handlePointerMove(e); }}
+            onPointerUp={(e) => { if (isHandMode && e.pointerType === 'pen') handlePointerUp(); }}
             onPointerDown={(e) => {
               if (isHandMode && e.pointerType === 'pen') {
-                setBrush({ ...activeBrush, tool: activeBrush.lastPen });
+                handlePointerDown(e);
               } else if (isHandMode) {
                 setSelectedWidget(null);
               }
@@ -807,9 +901,10 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                   setSelectedWidget(w);
                   if (w) setSelectedFormulaId(null);
                 }}
-                onChangeShapes={(shapes) => patchCurPage((p) => ({ ...p, shapes }), false)}
-                onChangeMedia={(media) => patchCurPage((p) => ({ ...p, media }), false)}
-                onChangeStickies={(stickies) => patchCurPage((p) => ({ ...p, stickies }), false)}
+                onChangeShapes={(shapes) => patchCurPage((p) => ({ ...p, shapes }), 'save')}
+                onChangeMedia={(media, preview) => changeCards('media', media, preview)}
+                onChangeStickies={(stickies, preview) => changeCards('stickies', stickies, preview)}
+                onCardDragEnd={finishCardDrag}
               />
             </div>
 
@@ -819,8 +914,9 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                 width: '100%',
                 height: '100%',
                 display: 'block',
-                position: 'relative',
-                zIndex: isHandMode ? 1 : 3,
+                position: 'absolute',
+                inset: 0,
+                zIndex: isHandMode ? 7 : 3,
                 pointerEvents: isHandMode ? 'none' : 'auto',
                 touchAction: isHandMode ? 'pan-y' : 'none',
                 cursor: canvasCursor
@@ -854,7 +950,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                   setSelectedFormulaId(fid);
                   if (fid) setSelectedWidget(null);
                 }}
-                onChange={(formulas) => patchCurPage((p) => ({ ...p, formulas }), false)}
+                onChange={saveFormulas}
                 onEditWithModal={(fw) =>
                   setInlineMath({
                     widgetId: fw.id,
@@ -1040,26 +1136,26 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
         targetLabel="手账公式"
         aiVision={aiVision}
         onChangeLatex={(nextLx) => {
+          const current = inlineMathRef.current;
+          if (!current || current.widgetId !== inlineMath?.widgetId) return;
           const cleanNext = nextLx || '\\square';
-          setInlineMath((cur) => {
-            if (!cur) return null;
-            patchCurPage(
-              (p) => ({
-                ...p,
-                formulas: (p.formulas ?? []).map((x) =>
-                  x.id === cur.widgetId ? { ...x, latex: cleanNext } : x
-                )
-              }),
-              false
-            );
-            return {
-              ...cur,
-              latex: cleanNext,
-              anchorRect: getInkWidgetAnchor(cur.widgetId)
-            };
+          const formulas = docRef.current.pages[pageIdx]?.formulas;
+          if (!formulas?.some((formula) => formula.id === current.widgetId)) return;
+          saveFormulas(
+            formulas.map((x) =>
+              x.id === current.widgetId ? { ...x, latex: cleanNext } : x
+            )
+          );
+          setInlineMath({
+            ...current,
+            latex: cleanNext,
+            anchorRect: getInkWidgetAnchor(current.widgetId)
           });
         }}
-        onClose={() => setInlineMath(null)}
+        onClose={() => {
+          inlineMathRef.current = null;
+          setInlineMath(null);
+        }}
       />
 
       {/* 底部常驻 Apple PencilKit 立体笔盒（支持套索识公式与四边停靠/折叠） */}

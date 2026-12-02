@@ -137,6 +137,7 @@ export interface StrokePoint {
 
 export interface InkStroke {
   id: string;
+  cardId?: string;
   tool: StrokeTool;
   color: string;
   width: number;
@@ -425,7 +426,7 @@ export interface AppPrefs {
   openTabIds?: string[];
   activeTabId?: string | null;
   splitTabId?: string | null;
-  aiVision?: AiVisionPrefs;
+  aiVision?: Omit<AiVisionPrefs, 'apiKey'>;
 }
 
 export interface WorkspaceData {
