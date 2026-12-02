@@ -226,9 +226,26 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   };
 
   const changeCards = <K extends 'media' | 'stickies'>(key: K, cards: NonNullable<InkPage[K]>) => {
-    const previous = docRef.current.pages[pageIdx][key] ?? [];
-    const nextIds = new Set(cards.map((card) => card.id));
-    const removed = previous.some((card) => !nextIds.has(card.id));
+    const currentPage = docRef.current.pages[pageIdx];
+    const previous = currentPage[key] ?? [];
+    const nextById = new Map(cards.map((card) => [card.id, card]));
+    const removed = previous.some((card) => !nextById.has(card.id));
+    if (!removed) {
+      const changedIds = new Set(previous.filter((card) => nextById.get(card.id) !== card).map((card) => card.id));
+      if (changedIds.size) {
+        const updateHistory = (history: InkDocument[]) =>
+          history.map((snapshot) => ({
+            pages: snapshot.pages.map((page) => {
+              const oldCards = page[key] ?? [];
+              if (page.id !== currentPage.id || !oldCards.some((card) => changedIds.has(card.id))) return page;
+              const nextCards = oldCards.map((card) => changedIds.has(card.id) ? nextById.get(card.id) ?? card : card);
+              return { ...page, [key]: nextCards, strokes: moveCardInk(page.strokes, oldCards, nextCards) };
+            })
+          }));
+        setUndoStack(updateHistory);
+        setRedoStack(updateHistory);
+      }
+    }
     patchCurPage((page) => ({
       ...page,
       [key]: cards,
