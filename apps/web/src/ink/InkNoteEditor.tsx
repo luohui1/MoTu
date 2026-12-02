@@ -16,7 +16,6 @@ import {
   X
 } from '@phosphor-icons/react';
 import {
-  ActiveCanvasTool,
   AiVisionPrefs,
   BrushSettings,
   CanvasMediaItem,
@@ -33,6 +32,7 @@ import {
   StrokeTool
 } from '../types';
 import { drawInkStroke, exportInkPagePng, hitTestStroke } from './strokeRenderer';
+import { pointerTool } from './pointerTool';
 import { cardAt, CardBox, moveCardInk } from './cardInk';
 import { EASTERN_INKS, PenCaseDock } from './PenCaseDock';
 import { uid } from '../store/storage';
@@ -372,22 +372,16 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     };
   };
 
-  const resolveEffectiveTool = (pointerType: string): ActiveCanvasTool => {
-    if (activeBrush.tool === 'hand' && pointerType === 'pen') {
-      return activeBrush.lastPen;
-    }
-    return activeBrush.tool;
-  };
+  const inkPointer = useRef<number | null>(null);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (e.button === 2) return;
-    const effective = resolveEffectiveTool(e.pointerType);
-    if (effective === 'hand') {
-      setSelectedWidget(null);
-      return;
-    }
+    const effective = pointerTool(e.pointerType, activeBrush);
+    if (effective === 'hand' || inkPointer.current !== null) return;
 
+    e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
+    inkPointer.current = e.pointerId;
     const pt = toLocalCoords(e);
     setOcrMsg('');
 
@@ -430,8 +424,8 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
-    const effective = resolveEffectiveTool(e.pointerType);
-    if (effective === 'hand') return;
+    if (inkPointer.current !== e.pointerId) return;
+    const effective = pointerTool(e.pointerType, activeBrush);
 
     const pt = toLocalCoords(e);
 
@@ -481,7 +475,9 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     }
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLElement>) => {
+    if (inkPointer.current !== e.pointerId) return;
+    inkPointer.current = null;
     if (maskDraft) {
       const x = Math.min(maskDraft.x0, maskDraft.x1);
       const y = Math.min(maskDraft.y0, maskDraft.y1);
@@ -830,15 +826,11 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
         >
           <div
             ref={sheetRef}
-            onPointerMove={(e) => { if (isHandMode && e.pointerType === 'pen') handlePointerMove(e); }}
-            onPointerUp={(e) => { if (isHandMode && e.pointerType === 'pen') handlePointerUp(); }}
-            onPointerDown={(e) => {
-              if (isHandMode && e.pointerType === 'pen') {
-                handlePointerDown(e);
-              } else if (isHandMode) {
-                setSelectedWidget(null);
-              }
-            }}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+            onPointerDownCapture={handlePointerDown}
+            onPointerDown={() => setSelectedWidget(null)}
             style={{
               width: PAGE_W,
               maxWidth: '100%',
@@ -864,7 +856,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                 transformOrigin: '0 0',
                 transform: `scale(${pageScale})`,
                 zIndex: isHandMode ? 6 : 2,
-                pointerEvents: isHandMode ? 'auto' : 'none'
+                pointerEvents: 'none'
               }}
             >
               <CanvasWidgetsOverlay
@@ -874,6 +866,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                 stickies={curPage.stickies ?? []}
                 dark={dark}
                 interactive={isHandMode}
+                touchDrag
                 scale={pageScale}
                 selected={selectedWidget}
                 onSelect={(w) => {
@@ -896,13 +889,9 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                 position: 'absolute',
                 inset: 0,
                 zIndex: isHandMode ? 7 : 3,
-                pointerEvents: isHandMode ? 'none' : 'auto',
-                touchAction: isHandMode ? 'pan-y' : 'none',
+                pointerEvents: 'none',
                 cursor: canvasCursor
               }}
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
             />
 
             {/* 独立公式浮层：始终位于手写画布之上（空白处 pointerEvents:none 放行钢笔落笔，卡片本身在非橡皮/套索模式下均可自由拖动与改数） */}

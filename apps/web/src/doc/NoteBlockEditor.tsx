@@ -34,7 +34,6 @@ import {
   VideoCamera
 } from '@phosphor-icons/react';
 import {
-  ActiveCanvasTool,
   AiVisionPrefs,
   Appearance,
   BrushSettings,
@@ -54,6 +53,7 @@ import { docBlocksToMarkdown, markdownToDocBlocks } from '../store/seed';
 import { MathView, RichInlineText } from '../formula/MathView';
 import { HANDWRITE_FORMULA_PRESETS, recognizeStrokesFormula } from '../formula/formulaOcr';
 import { drawInkStroke, hitTestStroke } from '../ink/strokeRenderer';
+import { pointerTool } from '../ink/pointerTool';
 import { PenCaseDock } from '../ink/PenCaseDock';
 import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
 import { mediaDrop } from '../components/mediaDrop';
@@ -187,27 +187,22 @@ function createEmptyBlock(type: DocBlockType): DocBlock {
   }
 }
 
-const INLINE_INKS: Array<{ hex: string; name: string }> = [
-  { hex: '#1C1B19', name: '松烟黑' },
-  { hex: '#2351C6', name: '群青蓝' },
-  { hex: '#D63E49', name: '朱砂红' },
-  { hex: '#1D9A6C', name: '竹青绿' }
-];
-
 /** 块级内嵌压感手写草稿画布（接入 perfect-freehand 笔锋引擎） */
 const InlineInkPad: React.FC<{
   block: Extract<DocBlock, { type: 'ink' }>;
   appearance: Appearance;
+  brush: BrushSettings;
   aiVision?: AiVisionPrefs;
   onChange: (next: Extract<DocBlock, { type: 'ink' }>) => void;
   onInsertMathBlock: (latex: string) => void;
-}> = ({ block, appearance, aiVision, onChange, onInsertMathBlock }) => {
+}> = ({ block, appearance, brush, aiVision, onChange, onInsertMathBlock }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawingRef = useRef<InkStroke | null>(null);
+  const padPointer = useRef<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
-  const [nib, setNib] = useState<StrokeTool>('fountain');
-  const [inkHex, setInkHex] = useState(appearance === 'dark' ? '#EDF0F5' : '#1C1B19');
+  const [padLasso, setPadLasso] = useState<InkStroke['points']>([]);
+  const [padSelection, setPadSelection] = useState<string[]>([]);
 
   const drawPad = React.useCallback(() => {
     const canvas = canvasRef.current;
@@ -250,8 +245,17 @@ const InlineInkPad: React.FC<{
           : s.color;
       drawInkStroke(ctx, displayColor === s.color ? s : { ...s, color: displayColor }, s === drawingRef.current);
     }
+    if (padLasso.length) {
+      ctx.strokeStyle = '#2351C6';
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(padLasso[0].x, padLasso[0].y);
+      padLasso.slice(1).forEach((p) => ctx.lineTo(p.x, p.y));
+      ctx.closePath();
+      ctx.stroke();
+    }
     ctx.restore();
-  }, [block.strokes, block.height, appearance]);
+  }, [block.strokes, block.height, appearance, padLasso]);
 
   useEffect(() => {
     drawPad();
@@ -266,7 +270,8 @@ const InlineInkPad: React.FC<{
     setBusy(true);
     setMsg('正在加载识别模型...');
     try {
-      const res = await recognizeStrokesFormula(block.strokes, aiVision, (p) => setMsg(p.message));
+      const selected = block.strokes.filter((stroke) => padSelection.includes(stroke.id));
+      const res = await recognizeStrokesFormula(selected.length ? selected : block.strokes, aiVision, (p) => setMsg(p.message));
       onChange({ ...block, recognizedLatex: res.latex });
       setMsg(`识别完成 (${res.elapsedMs}ms)`);
     } catch (e) {
@@ -279,43 +284,7 @@ const InlineInkPad: React.FC<{
   return (
     <div className="doc-ink-card">
       <div className="doc-ink-head">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span>{block.hint ?? '内嵌压感手写板'}</span>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-            {(
-              [
-                ['fountain', '钢笔'],
-                ['brush', '毛笔'],
-                ['highlighter', '荧光']
-              ] as Array<[StrokeTool, string]>
-            ).map(([t, label]) => (
-              <button
-                key={t}
-                type="button"
-                className={`pill-tab ${nib === t ? 'active' : ''}`}
-                style={{ fontSize: 11, padding: '2px 7px' }}
-                onClick={() => setNib(t)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            {INLINE_INKS.map((ink) => {
-              const actual = appearance === 'dark' && ink.hex === '#1C1B19' ? '#EDF0F5' : ink.hex;
-              return (
-                <button
-                  key={ink.hex}
-                  type="button"
-                  className={`inkwell-dot small ${inkHex === actual ? 'active' : ''}`}
-                  style={{ width: 14, height: 14, background: actual }}
-                  title={ink.name}
-                  onClick={() => setInkHex(actual)}
-                />
-              );
-            })}
-          </div>
-        </div>
+        <span>{block.hint ?? '内嵌压感手写板'}{padSelection.length > 0 && ` · 已圈选 ${padSelection.length} 笔`}</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <button
             type="button"
@@ -364,34 +333,76 @@ const InlineInkPad: React.FC<{
 
       <canvas
         ref={canvasRef}
-        style={{ width: '100%', height: block.height || 156, display: 'block', touchAction: 'none', cursor: 'crosshair' }}
+        data-inline-ink-pad
+        style={{ width: '100%', height: block.height || 156, display: 'block', touchAction: 'pan-y pinch-zoom', cursor: 'crosshair' }}
         onPointerDown={(e) => {
-          if (e.button === 2) return;
+          const tool = pointerTool(e.pointerType, brush);
+          if (e.button === 2 || tool === 'hand' || padPointer.current !== null) return;
           e.currentTarget.setPointerCapture(e.pointerId);
+          padPointer.current = e.pointerId;
+          setPadSelection([]);
+          if (tool === 'lasso') {
+            setPadLasso([toPt(e)]);
+            return;
+          }
+          if (tool === 'eraser') {
+            const pt = toPt(e);
+            const strokes = block.strokes.filter((s) => !hitTestStroke(s, pt.x, pt.y));
+            if (strokes.length !== block.strokes.length) onChange({ ...block, strokes });
+            return;
+          }
           drawingRef.current = {
             id: uid('st'),
-            tool: nib,
-            color: inkHex,
-            width: nib === 'highlighter' ? 4.2 : nib === 'brush' ? 5.2 : 3.4,
-            thinning: nib === 'brush' ? 0.78 : nib === 'fountain' ? 0.62 : 0.1,
-            streamline: 0.52,
-            opacity: nib === 'highlighter' ? 0.38 : 1,
+            tool: tool as StrokeTool,
+            color: brush.color,
+            width: brush.size,
+            thinning: brush.thinning,
+            streamline: brush.streamline,
+            opacity: brush.opacity,
             points: [toPt(e)]
           };
           drawPad();
         }}
         onPointerMove={(e) => {
+          if (padPointer.current !== e.pointerId) return;
+          if (padLasso.length) {
+            const pt = toPt(e);
+            setPadLasso((points) => [...points, pt]);
+            return;
+          }
+          if (pointerTool(e.pointerType, brush) === 'eraser') {
+            const pt = toPt(e);
+            const strokes = block.strokes.filter((s) => !hitTestStroke(s, pt.x, pt.y));
+            if (strokes.length !== block.strokes.length) onChange({ ...block, strokes });
+            return;
+          }
           if (!drawingRef.current) return;
           drawingRef.current.points.push(toPt(e));
           drawPad();
         }}
-        onPointerUp={() => {
+        onPointerUp={(e) => {
+          if (padPointer.current !== e.pointerId) return;
+          padPointer.current = null;
+          if (padLasso.length) {
+            const xs = padLasso.map((p) => p.x);
+            const ys = padLasso.map((p) => p.y);
+            const left = Math.min(...xs), right = Math.max(...xs);
+            const top = Math.min(...ys), bottom = Math.max(...ys);
+            setPadSelection(block.strokes.filter((s) => s.points.some((p) =>
+              p.x >= left && p.x <= right && p.y >= top && p.y <= bottom
+            )).map((s) => s.id));
+            setPadLasso([]);
+            return;
+          }
           if (!drawingRef.current) return;
           const s = drawingRef.current;
           drawingRef.current = null;
           onChange({ ...block, strokes: [...block.strokes, s] });
         }}
-        onPointerCancel={() => {
+        onPointerCancel={(e) => {
+          if (padPointer.current !== e.pointerId) return;
+          padPointer.current = null;
+          setPadLasso([]);
           drawingRef.current = null;
           drawPad();
         }}
@@ -621,7 +632,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
     redrawPaperCanvas();
   });
 
-  const toPaperCoords = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const toPaperCoords = (e: React.PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     return {
       x: e.clientX - rect.left,
@@ -630,20 +641,16 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
     };
   };
 
-  const resolveEffectivePaperTool = (pointerType: string): ActiveCanvasTool => {
-    if (activeBrush.tool === 'hand' && pointerType === 'pen') {
-      return activeBrush.lastPen;
-    }
-    return activeBrush.tool;
-  };
+  const paperPointer = useRef<number | null>(null);
 
-  const handlePaperPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.button === 2) return;
-    const effective = resolveEffectivePaperTool(e.pointerType);
-    if (effective === 'hand') return;
+  const handlePaperPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button === 2 || (e.target as Element).closest('[data-inline-ink-pad], input, select, textarea, button')) return;
+    const effective = pointerTool(e.pointerType, activeBrush);
+    if (effective === 'hand' || paperPointer.current !== null) return;
 
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
+    paperPointer.current = e.pointerId;
     const pt = toPaperCoords(e);
     setOcrMsg('');
 
@@ -683,9 +690,9 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
     redrawPaperCanvas();
   };
 
-  const handlePaperPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const effective = resolveEffectivePaperTool(e.pointerType);
-    if (effective === 'hand') return;
+  const handlePaperPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (paperPointer.current !== e.pointerId) return;
+    const effective = pointerTool(e.pointerType, activeBrush);
 
     const pt = toPaperCoords(e);
 
@@ -725,7 +732,9 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
     }
   };
 
-  const handlePaperPointerUp = () => {
+  const handlePaperPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (paperPointer.current !== e.pointerId) return;
+    paperPointer.current = null;
     if (draggingLassoRef.current) {
       draggingLassoRef.current = null;
       return;
@@ -1426,17 +1435,16 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
             ref={paperRef}
             className="doc-paper"
             style={{ position: 'relative' }}
-            onPointerDown={(e) => {
-              if (isHandMode && e.pointerType === 'pen') {
-                setBrush({ ...activeBrush, tool: activeBrush.lastPen });
-              }
-            }}
+            onPointerDownCapture={handlePaperPointerDown}
+            onPointerMove={handlePaperPointerMove}
+            onPointerUp={handlePaperPointerUp}
+            onPointerCancel={handlePaperPointerUp}
             onClick={() => isHandMode && setSelectedFormulaId(null)}
           >
             {htmlCards.length > 0 && (
               <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 17 }}>
                 <CanvasWidgetsOverlay shapes={[]} mediaItems={htmlCards} stickies={[]} files={note.files} allowHtmlRelink
-                  dark={appearance === 'dark'} interactive={isHandMode} selected={selectedWidget}
+                  dark={appearance === 'dark'} interactive={isHandMode} touchDrag selected={selectedWidget}
                   onSelect={setSelectedWidget} onChangeShapes={() => {}} onChangeStickies={() => {}}
                   onChangeMedia={changeHtmlCards} />
               </div>
@@ -1444,18 +1452,13 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
             {/* 全文纸面自由批注与荧光笔墨迹层（选择模式下零拦截，切换画笔即书写） */}
             <canvas
               ref={paperInkCanvasRef}
-              onPointerDown={handlePaperPointerDown}
-              onPointerMove={handlePaperPointerMove}
-              onPointerUp={handlePaperPointerUp}
-              onPointerCancel={handlePaperPointerUp}
               style={{
                 position: 'absolute',
                 inset: 0,
                 width: '100%',
                 height: '100%',
                 zIndex: isHandMode ? 18 : 28,
-                pointerEvents: isHandMode ? 'none' : 'auto',
-                touchAction: isHandMode ? 'auto' : 'none',
+                pointerEvents: 'none',
                 cursor: isHandMode ? 'default' : activeBrush.tool === 'eraser' ? 'cell' : 'crosshair',
                 borderRadius: 18
               }}
@@ -2029,6 +2032,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
                       <InlineInkPad
                         block={block}
                         appearance={appearance}
+                        brush={activeBrush}
                         aiVision={aiVision}
                         onChange={(nextInk) => replaceBlock(block.id, nextInk)}
                         onInsertMathBlock={(latex) =>

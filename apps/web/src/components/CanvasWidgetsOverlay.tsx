@@ -44,6 +44,7 @@ interface CanvasWidgetsOverlayProps {
   dark: boolean;
   /** 为 true（手势选择态）时可拖拽、旋转、三轴调参、点面着色与删除；画笔模式自动穿透 */
   interactive: boolean;
+  touchDrag?: boolean;
   scale?: number;
   selected: SelectedWidget;
   onSelect: (sel: SelectedWidget) => void;
@@ -107,6 +108,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
   stickies,
   dark,
   interactive,
+  touchDrag = false,
   scale = 1,
   selected,
   onSelect,
@@ -265,7 +267,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
     item: { id: string; x: number; y: number; w: number; h: number },
     corner?: ResizeCorner
   ) => {
-    if (!interactive || e.pointerType === 'pen') return;
+    if (e.pointerType === 'pen' || (!interactive && !(touchDrag && e.pointerType === 'touch'))) return;
     e.stopPropagation();
     if (beginDrag(e.pointerId, {
       kind,
@@ -322,7 +324,8 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
               top: shp.y,
               width: shp.w,
               height: shp.h,
-              pointerEvents: interactive ? 'auto' : 'none',
+              pointerEvents: interactive || touchDrag ? 'auto' : 'none',
+              touchAction: touchDrag ? 'none' : undefined,
               cursor: interactive ? 'move' : 'default',
               outline: shp.parametric ? 'none' : isSel ? '1.5px solid var(--accent)' : 'none',
               outlineOffset: 4,
@@ -795,7 +798,8 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
               display: 'flex',
               flexDirection: 'column',
               gap: 4,
-              pointerEvents: interactive ? 'auto' : 'none',
+              pointerEvents: interactive || touchDrag ? 'auto' : 'none',
+              touchAction: touchDrag ? 'none' : undefined,
               cursor: interactive ? 'move' : 'default'
             }}
             onPointerDown={(e) => startDrag(e, 'media', 'move', m)}
@@ -803,7 +807,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
             <div
               style={{ flex: 1, minHeight: 0, borderRadius: 8, overflow: 'hidden' }}
               onPointerDown={(e) => {
-                if (m.kind === 'video') e.stopPropagation();
+                if (m.kind === 'video' && interactive) e.stopPropagation();
               }}
             >
               {m.kind === 'html' ? (
@@ -879,7 +883,8 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
               border: `1.5px solid ${isSel ? 'var(--accent)' : spec.border}`,
               boxShadow: '0 8px 20px rgba(24, 20, 14, 0.12)',
               padding: '10px 12px',
-              pointerEvents: interactive ? 'auto' : 'none',
+              pointerEvents: interactive || touchDrag ? 'auto' : 'none',
+              touchAction: touchDrag ? 'none' : undefined,
               cursor: interactive ? 'move' : 'default',
               display: 'flex',
               flexDirection: 'column'
