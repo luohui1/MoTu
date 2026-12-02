@@ -191,6 +191,35 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     }
   };
 
+  const saveFormulas = (formulas: FormulaWidgetItem[]) => {
+    const currentPage = docRef.current.pages[pageIdx];
+    const nextById = new Map(formulas.map((formula) => [formula.id, formula]));
+    const changes = new Map<string, FormulaWidgetItem | undefined>();
+    for (const formula of currentPage.formulas ?? []) {
+      const next = nextById.get(formula.id);
+      if (next !== formula) changes.set(formula.id, next);
+    }
+    const updateHistory = (history: InkDocument[]) =>
+      history.map((snapshot) => ({
+        pages: snapshot.pages.map((page) =>
+          page.id === currentPage.id && page.formulas?.some((formula) => changes.has(formula.id))
+            ? {
+                ...page,
+                formulas: page.formulas.flatMap((formula) => {
+                  const replacement = changes.has(formula.id) ? changes.get(formula.id) : formula;
+                  return replacement ? [replacement] : [];
+                })
+              }
+            : page
+        )
+      }));
+    if (changes.size) {
+      setUndoStack(updateHistory);
+      setRedoStack(updateHistory);
+    }
+    patchCurPage((page) => ({ ...page, formulas }), 'save');
+  };
+
   const handleUndo = () => {
     if (undoStack.length === 0) return;
     const prev = undoStack[undoStack.length - 1];
@@ -862,7 +891,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                   setSelectedFormulaId(fid);
                   if (fid) setSelectedWidget(null);
                 }}
-                onChange={(formulas) => patchCurPage((p) => ({ ...p, formulas }), 'save')}
+                onChange={saveFormulas}
                 onEditWithModal={(fw) =>
                   setInlineMath({
                     widgetId: fw.id,
@@ -1051,14 +1080,10 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
           const current = inlineMathRef.current;
           if (!current || current.widgetId !== inlineMath?.widgetId) return;
           const cleanNext = nextLx || '\\square';
-          patchCurPage(
-            (p) => ({
-              ...p,
-              formulas: (p.formulas ?? []).map((x) =>
+          saveFormulas(
+            (docRef.current.pages[pageIdx].formulas ?? []).map((x) =>
                 x.id === current.widgetId ? { ...x, latex: cleanNext } : x
-              )
-            }),
-            'save'
+            )
           );
           setInlineMath({
             ...current,
