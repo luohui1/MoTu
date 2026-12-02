@@ -45,6 +45,7 @@ import { createSeedWorkspace } from './store/seed';
 import { Sidebar } from './components/Sidebar';
 import { HomeView } from './components/HomeView';
 import { WorkspaceTabBar } from './components/WorkspaceTabBar';
+import { NoteFilesDialog } from './components/NoteFilesDialog';
 import { MindMapEditor } from './mindmap/MindMapEditor';
 import { InkNoteEditor } from './ink/InkNoteEditor';
 import { NoteBlockEditor } from './doc/NoteBlockEditor';
@@ -133,6 +134,8 @@ const AuthenticatedWorkspace: React.FC<{
   const [newTagModal, setNewTagModal] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
+  const [fileSpaceNoteId, setFileSpaceNoteId] = useState<string | null>(null);
+  const [fileRelinkVersions, setFileRelinkVersions] = useState<Record<string, number>>({});
   const [mediaModal, setMediaModal] = useState<{
     open: boolean;
     mode: MediaModalMode;
@@ -201,7 +204,7 @@ const AuthenticatedWorkspace: React.FC<{
     try {
       const missing = await exportWorkspaceBackup(ws);
       if (reset) {
-        const warning = missing ? `（有 ${missing} 份 PDF 附件缺失）` : '';
+        const warning = missing ? `（有 ${missing} 份附件缺失）` : '';
         if (!window.confirm(`请确认备份文件已保存${warning}。是否继续重置？`)) {
           showToast('已取消重置，工作区未更改');
           return;
@@ -214,7 +217,7 @@ const AuthenticatedWorkspace: React.FC<{
         setSettingsOpen(false);
       }
       const action = reset ? '已下载备份并重置示例书案' : '已导出 JSON 备份';
-      showToast(missing ? `${action}（${missing} 份 PDF 附件缺失）` : action);
+      showToast(missing ? `${action}（${missing} 份附件缺失）` : action);
     } catch {
       showToast(reset ? '备份失败，未重置工作区' : '备份导出失败');
     } finally {
@@ -231,7 +234,7 @@ const AuthenticatedWorkspace: React.FC<{
       setSettingsOpen(false);
       showToast('已成功从备份恢复');
     } catch {
-      showToast('无法恢复：备份或 PDF 附件不可读取');
+      showToast('无法恢复：备份或附件不可读取');
     } finally {
       setBackupBusy(false);
     }
@@ -257,6 +260,7 @@ const AuthenticatedWorkspace: React.FC<{
 
   const isDualSplit = Boolean(activeNote && splitNote);
   const focusedNote = isDualSplit ? (focusedSplitSide === 'right' ? splitNote : activeNote) : activeNote;
+  const fileSpaceNote = ws.notes.find((note) => note.id === fileSpaceNoteId);
 
   useEffect(() => {
     if (focusedNote?.kind === 'ink') {
@@ -543,6 +547,7 @@ const AuthenticatedWorkspace: React.FC<{
   );
 
   const renderNoteEditor = (targetNote: NoteItem, opts?: { hidePenDock?: boolean; compact?: boolean }) => {
+    const editorKey = `${targetNote.id}:${fileRelinkVersions[targetNote.id] ?? 0}`;
     const goBackToDesk = () => {
       setFocusedSplitSide('left');
       commitTabPrefs(openTabIds, null, null);
@@ -551,7 +556,7 @@ const AuthenticatedWorkspace: React.FC<{
     if (targetNote.kind === 'doc') {
       return (
         <NoteBlockEditor
-          key={targetNote.id}
+          key={editorKey}
           note={targetNote}
           allNotes={ws.notes}
           appearance={ws.prefs.appearance}
@@ -586,7 +591,7 @@ const AuthenticatedWorkspace: React.FC<{
       return (
         <Suspense fallback={<p role="status">正在加载 PDF 学习集…</p>}>
           <StudySetWorkspace
-            key={targetNote.id}
+            key={editorKey}
             note={targetNote}
             themes={themes}
             shapesCatalog={shapesCatalog}
@@ -613,7 +618,7 @@ const AuthenticatedWorkspace: React.FC<{
     if (targetNote.kind === 'ink') {
       return (
         <InkNoteEditor
-          key={targetNote.id}
+          key={editorKey}
           note={targetNote}
           papers={papers}
           shapesCatalog={shapesCatalog}
@@ -639,7 +644,7 @@ const AuthenticatedWorkspace: React.FC<{
 
     return (
       <MindMapEditor
-        key={targetNote.id}
+        key={editorKey}
         note={targetNote}
         themes={themes}
         shapesCatalog={shapesCatalog}
@@ -1203,12 +1208,25 @@ const AuthenticatedWorkspace: React.FC<{
           onToggleSplitForNote={toggleSplitForNote}
           onQuickToggleSplit={quickToggleSplit}
           onCreateBlankNote={(kind) => createBlankNote(kind)}
+          onOpenNoteFiles={focusedNote ? () => setFileSpaceNoteId(focusedNote.id) : undefined}
         />
       )}
 
       <div className="motu-workspace-stage" ref={splitHostRef}>
         {renderWorkspaceContent()}
       </div>
+      {fileSpaceNote && (
+        <NoteFilesDialog
+          key={fileSpaceNote.id}
+          note={fileSpaceNote}
+          onClose={() => setFileSpaceNoteId(null)}
+          onUpdate={(update, relink) => {
+            const id = fileSpaceNote.id;
+            commitWs((current) => ({ ...current, notes: current.notes.map((note) => note.id === id ? update(note) : note) }));
+            if (relink) setFileRelinkVersions((current) => ({ ...current, [id]: (current[id] ?? 0) + 1 }));
+          }}
+        />
+      )}
 
       {/* 全局多模态媒体插入模态框（本地图片 / 视频 / 语音录音 / B站 & YouTube） */}
       <MediaInsertModal

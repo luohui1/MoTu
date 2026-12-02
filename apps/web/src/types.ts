@@ -372,6 +372,13 @@ export interface StudyDocument {
   highlights?: StudyHighlight[];
 }
 
+export interface NoteFile {
+  id: string;
+  path: string;
+  type: string;
+  src: string;
+}
+
 export interface NoteItem {
   id: string;
   kind: NoteKind;
@@ -390,6 +397,7 @@ export interface NoteItem {
   mapDoc?: MapDocument;
   inkDoc?: InkDocument;
   studyDoc?: StudyDocument;
+  files?: NoteFile[];
 }
 
 export interface Notebook {
