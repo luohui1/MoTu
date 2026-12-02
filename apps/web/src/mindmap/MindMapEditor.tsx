@@ -2028,7 +2028,17 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 {n.todos && n.todos.length > 0 && (
                   <div
                     style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 3 }}
-                    onPointerDown={(e) => e.stopPropagation()}
+                    onPointerDown={(e) => {
+                      if (pointerTool(e.pointerType, activeBrush) === 'hand') e.stopPropagation();
+                      else e.preventDefault();
+                    }}
+                    onClickCapture={(e) => {
+                      const type = (e.nativeEvent as PointerEvent).pointerType;
+                      if ((type || e.detail > 0) && pointerTool(type || 'mouse', activeBrush) !== 'hand') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                      }
+                    }}
                   >
                     {n.todos.map((td) => (
                       <label
