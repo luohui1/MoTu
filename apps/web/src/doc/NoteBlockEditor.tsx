@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -56,11 +56,13 @@ import { drawInkStroke, hitTestStroke } from '../ink/strokeRenderer';
 import { PenCaseDock } from '../ink/PenCaseDock';
 import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
 import { SmartAudioPlayer, SmartImage, SmartVideoPlayer } from '../components/MediaRenderer';
-import { SelectedShapePayload, ShapeStudioPanel, ShapeStyleConfig } from '../components/ShapeStudioPanel';
+import type { SelectedShapePayload, ShapeStyleConfig } from '../components/ShapeStudioPanel';
 import { CanvasWidgetsOverlay } from '../components/CanvasWidgetsOverlay';
 import { EditableMathBox } from '../formula/EditableMathBox';
 import { FormulaWidgetsLayer } from '../formula/FormulaWidgetsLayer';
 import { InlineFormulaAnchor, InlineMathToolbar } from '../formula/InlineMathToolbar';
+
+const ShapeStudioPanel = lazy(() => import('../components/ShapeStudioPanel').then((module) => ({ default: module.ShapeStudioPanel })));
 
 interface NoteBlockEditorProps {
   note: NoteItem;
@@ -77,13 +79,6 @@ interface NoteBlockEditorProps {
   onUpdateNote: (updater: (prev: NoteItem) => NoteItem) => void;
   onBack: () => void;
   onToggleAppearance?: () => void;
-  onOpenFormulaStudio?: (opts: {
-    initialLatex: string;
-    initialTab?: 'symbols' | 'handwrite';
-    inlineTargetLabel?: string;
-    onApply: (latex: string) => void;
-    onConfirmFloating?: (latex: string) => void;
-  }) => void;
   onOpenMediaModal?: (opts: { mode: MediaModalMode; title?: string; onApply: (res: MediaInsertResult) => void }) => void;
   onOpenOrCreateWikiNote: (title: string) => void;
   onExportMarkdown: (filename: string, text: string) => void;
@@ -474,6 +469,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   const [shapePickerBlockId, setShapePickerBlockId] = useState<string | null>(null);
   const [tocOpen, setTocOpen] = useState(false);
   const [insertMenuOpen, setInsertMenuOpen] = useState(false);
+  const [moreBlocksOpen, setMoreBlocksOpen] = useState(false);
   const [canvasSel, setCanvasSel] = useState<{ kind: 'shape' | 'media' | 'sticky'; id: string } | null>(null);
   const [selectedFormulaId, setSelectedFormulaId] = useState<string | null>(null);
   const [inlineMath, setInlineMath] = useState<{
@@ -1278,15 +1274,6 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
           <button
             type="button"
             className="unified-tool-btn"
-            onClick={() => handleInsertComponent('canvas')}
-            title="插入交互式图形与立体几何画板"
-          >
-            <Shapes size={14} />
-            <span>图形画板</span>
-          </button>
-          <button
-            type="button"
-            className="unified-tool-btn"
             onClick={() => handleInsertComponent('ink')}
             title="插入内嵌手写演算区"
           >
@@ -1333,7 +1320,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
         <>
           <div style={{ position: 'fixed', inset: 0, zIndex: 170 }} onClick={() => setInsertMenuOpen(false)} />
           <div className="doc-insert-popover">
-            {SLASH_COMMANDS.filter((c) => c.type !== 'paragraph' && c.type !== 'math').map((cmd) => (
+            {SLASH_COMMANDS.filter((c) => c.type !== 'paragraph' && c.type !== 'math' && (moreBlocksOpen || c.type !== 'canvas')).map((cmd) => (
               <button
                 key={cmd.type}
                 type="button"
@@ -1357,6 +1344,9 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
                 </div>
               </button>
             ))}
+            {!moreBlocksOpen && (
+              <button type="button" className="doc-insert-item" onClick={() => setMoreBlocksOpen(true)}>更多</button>
+            )}
           </div>
         </>
       )}
@@ -2055,12 +2045,14 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
                               height: 310
                             }}
                           >
-                            <ShapeStudioPanel
-                              shapes={shapesCatalog}
-                              dark={appearance === 'dark'}
-                              compact
-                              onSelect={(shp, style) => appendShapeToCanvasBlock(block.id, shp, style)}
-                            />
+                            <Suspense fallback={<div role="status">正在加载图形…</div>}>
+                              <ShapeStudioPanel
+                                shapes={shapesCatalog}
+                                dark={appearance === 'dark'}
+                                compact
+                                onSelect={(shp, style) => appendShapeToCanvasBlock(block.id, shp, style)}
+                              />
+                            </Suspense>
                           </div>
                         )}
 

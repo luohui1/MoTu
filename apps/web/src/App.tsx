@@ -26,7 +26,6 @@ import {
   SemanticColor,
   ShapeCatalogItem,
   SortMode,
-  SymbolGroup,
   ThemeCatalogItem,
   WorkspaceData
 } from './types';
@@ -50,7 +49,6 @@ import { MindMapEditor } from './mindmap/MindMapEditor';
 import { InkNoteEditor } from './ink/InkNoteEditor';
 import { NoteBlockEditor } from './doc/NoteBlockEditor';
 import { StudySetWorkspace } from './study/StudySetWorkspace';
-import { FormulaStudioModal } from './formula/FormulaStudioModal';
 import { MediaInsertModal, MediaInsertResult, MediaModalMode } from './components/MediaInsertModal';
 import { AuthUser, changeAccountPassword, loadCurrentSession, logoutSession } from './auth/authStore';
 import { AuthView } from './auth/AuthView';
@@ -86,7 +84,6 @@ const AuthenticatedWorkspace: React.FC<{
   });
   const [themes, setThemes] = useState<ThemeCatalogItem[]>([]);
   const [papers, setPapers] = useState<PaperCatalogItem[]>([]);
-  const [symbolGroups, setSymbolGroups] = useState<SymbolGroup[]>([]);
   const [shapesCatalog, setShapesCatalog] = useState<ShapeCatalogItem[]>([]);
   const [visionKey, setVisionKey] = useState(() => readVisionApiKey(currentUser.email));
   const aiVision = ws.prefs.aiVision && { ...ws.prefs.aiVision, apiKey: visionKey };
@@ -135,19 +132,6 @@ const AuthenticatedWorkspace: React.FC<{
   const [newTagModal, setNewTagModal] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
-  const [formulaModal, setFormulaModal] = useState<{
-    open: boolean;
-    initialLatex: string;
-    initialTab: 'symbols' | 'handwrite';
-    inlineTargetLabel?: string;
-    onApply: (latex: string) => void;
-    onConfirmFloating?: (latex: string) => void;
-  }>({
-    open: false,
-    initialLatex: '',
-    initialTab: 'handwrite',
-    onApply: () => {}
-  });
   const [mediaModal, setMediaModal] = useState<{
     open: boolean;
     mode: MediaModalMode;
@@ -165,14 +149,6 @@ const AuthenticatedWorkspace: React.FC<{
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', 'light');
     const params = new URLSearchParams(window.location.search);
-    if (params.get('modal') === 'formula') {
-      setFormulaModal({
-        open: true,
-        initialLatex: 'e^{i\\pi}+1=0',
-        initialTab: 'handwrite',
-        onApply: () => {}
-      });
-    }
     loadWorkspace(currentUser.email).then((data) => {
       setVisionKey(readVisionApiKey(currentUser.email));
       if (dirtyRef.current) return;
@@ -195,7 +171,6 @@ const AuthenticatedWorkspace: React.FC<{
     loadAssetCatalogs().then((cat) => {
       setThemes(cat.themes);
       setPapers(cat.papers);
-      setSymbolGroups(cat.symbols);
       setShapesCatalog(cat.shapes);
     });
   }, [currentUser.email]);
@@ -291,23 +266,6 @@ const AuthenticatedWorkspace: React.FC<{
   const setAppearance = (_next: Appearance) => {
     document.documentElement.setAttribute('data-theme', 'light');
     commitWs((prev) => ({ ...prev, prefs: { ...prev.prefs, appearance: 'light' } }));
-  };
-
-  const openFormulaStudio = (opts: {
-    initialLatex: string;
-    initialTab?: 'symbols' | 'handwrite';
-    inlineTargetLabel?: string;
-    onApply: (latex: string) => void;
-    onConfirmFloating?: (latex: string) => void;
-  }) => {
-    setFormulaModal({
-      open: true,
-      initialLatex: opts.initialLatex,
-      initialTab: opts.initialTab ?? 'handwrite',
-      inlineTargetLabel: opts.inlineTargetLabel,
-      onApply: opts.onApply,
-      onConfirmFloating: opts.onConfirmFloating
-    });
   };
 
   const openMediaModal = (opts: {
@@ -612,7 +570,7 @@ const AuthenticatedWorkspace: React.FC<{
           }
           onBack={goBackToDesk}
           onToggleAppearance={() => setAppearance(dark ? 'light' : 'dark')}
-          onOpenFormulaStudio={openFormulaStudio}
+
           onOpenMediaModal={openMediaModal}
           onOpenOrCreateWikiNote={openOrCreateWikiNote}
           onExportMarkdown={(fn, txt) => {
@@ -630,7 +588,6 @@ const AuthenticatedWorkspace: React.FC<{
           note={targetNote}
           themes={themes}
           shapesCatalog={shapesCatalog}
-          symbolGroups={symbolGroups}
           appearance={ws.prefs.appearance}
           brush={brushSettings}
           onChangeBrush={setBrushSettings}
@@ -645,7 +602,7 @@ const AuthenticatedWorkspace: React.FC<{
           }
           onBack={goBackToDesk}
           onToggleAppearance={() => setAppearance(dark ? 'light' : 'dark')}
-          onOpenFormulaStudio={openFormulaStudio}
+
           onOpenMediaModal={openMediaModal}
         />
       );
@@ -665,7 +622,7 @@ const AuthenticatedWorkspace: React.FC<{
           compact={opts?.compact}
           aiVision={aiVision}
           initialPenPopoverOpen={initialPenOpen}
-          onOpenFormulaStudio={openFormulaStudio}
+
           onOpenMediaModal={openMediaModal}
           onBack={goBackToDesk}
           onUpdateNote={(patch) =>
@@ -692,7 +649,7 @@ const AuthenticatedWorkspace: React.FC<{
         aiVision={aiVision}
         initialPenPopoverOpen={initialPenOpen}
         onBack={goBackToDesk}
-        onOpenFormulaStudio={openFormulaStudio}
+
         onOpenMediaModal={openMediaModal}
         onUpdateNote={(patch) =>
           commitWs((prev) => ({
@@ -1201,11 +1158,9 @@ const AuthenticatedWorkspace: React.FC<{
 
         {settingsOpen && (
           <SettingsModal
-            appearance="light"
             aiVision={aiVision}
             backupBusy={backupBusy}
             currentUser={currentUser}
-            onToggleAppearance={setAppearance}
             onChangeAiVision={({ apiKey, ...aiVision }) => {
               if (apiKey !== visionKey) {
                 writeVisionApiKey(apiKey, currentUser.email);
@@ -1252,21 +1207,6 @@ const AuthenticatedWorkspace: React.FC<{
       <div className="motu-workspace-stage" ref={splitHostRef}>
         {renderWorkspaceContent()}
       </div>
-
-      {/* 全局公式工坊与 AI 手写公式识别模态框 */}
-      <FormulaStudioModal
-        open={formulaModal.open}
-        initialLatex={formulaModal.initialLatex}
-        initialTab={formulaModal.initialTab}
-        inlineTargetLabel={formulaModal.inlineTargetLabel}
-        symbolGroups={symbolGroups}
-        aiVision={aiVision}
-        onClose={() => setFormulaModal((prev) => ({ ...prev, open: false }))}
-        onConfirm={(latex) => {
-          formulaModal.onApply(latex);
-        }}
-        onConfirmFloating={formulaModal.onConfirmFloating}
-      />
 
       {/* 全局多模态媒体插入模态框（本地图片 / 视频 / 语音录音 / B站 & YouTube） */}
       <MediaInsertModal

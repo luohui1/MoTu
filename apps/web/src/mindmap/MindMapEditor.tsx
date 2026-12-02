@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowBendUpRight,
   ArrowLeft,
@@ -6,7 +6,6 @@ import {
   CheckSquare,
   Copy,
   CornersOut,
-  Cube,
   DotsSixVertical,
   DotsThree,
   DownloadSimple,
@@ -71,11 +70,13 @@ import { RichInlineText } from '../formula/MathView';
 import { recognizeStrokesFormula } from '../formula/formulaOcr';
 import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
 import { SmartImage, SmartVideoPlayer } from '../components/MediaRenderer';
-import { ShapeStudioPanel, ShapeStyleConfig, SelectedShapePayload } from '../components/ShapeStudioPanel';
+import type { SelectedShapePayload, ShapeStyleConfig } from '../components/ShapeStudioPanel';
 import { CanvasWidgetsOverlay, CardResizeHandles } from '../components/CanvasWidgetsOverlay';
 import { EditableMathBox } from '../formula/EditableMathBox';
 import { FormulaWidgetsLayer } from '../formula/FormulaWidgetsLayer';
 import { InlineFormulaAnchor, InlineMathToolbar } from '../formula/InlineMathToolbar';
+
+const ShapeStudioPanel = lazy(() => import('../components/ShapeStudioPanel').then((module) => ({ default: module.ShapeStudioPanel })));
 
 interface MindMapEditorProps {
   note: NoteItem;
@@ -93,13 +94,6 @@ interface MindMapEditorProps {
   selectedIdOverride?: string | null;
   onSelectNodeId?: (id: string | null) => void;
   onJumpToPdfPage?: (page: number) => void;
-  onOpenFormulaStudio?: (opts: {
-    initialLatex: string;
-    initialTab?: 'symbols' | 'handwrite';
-    inlineTargetLabel?: string;
-    onApply: (latex: string) => void;
-    onConfirmFloating?: (latex: string) => void;
-  }) => void;
   onOpenMediaModal?: (opts: {
     mode: MediaModalMode;
     title?: string;
@@ -2126,21 +2120,6 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
               <FunctionIcon size={14} />
               <span>公式</span>
             </button>
-            {shapesCatalog.length > 0 && (
-              <button
-                type="button"
-                className={`unified-tool-btn ${shapesOpen ? 'active' : ''}`}
-                onClick={() => {
-                  setShapesOpen((s) => !s);
-                  setDetailOpen(false);
-                  setCompMenuOpen(false);
-                }}
-                title="插入立体几何与矢量图形"
-              >
-                <Cube size={14} weight={shapesOpen ? 'duotone' : 'regular'} />
-                <span>图形</span>
-              </button>
-            )}
             <button
               type="button"
               className={`unified-tool-btn ${compMenuOpen ? 'active' : ''}`}
@@ -2237,18 +2216,6 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 <span>插入视频播放器</span>
               </button>
             )}
-            {shapesCatalog.length > 0 && (
-              <button
-                onClick={() => {
-                  setCompMenuOpen(false);
-                  setShapesOpen(true);
-                  setDetailOpen(false);
-                }}
-              >
-                <Shapes size={14} />
-                <span>图形与立体几何工作台</span>
-              </button>
-            )}
             <button onClick={insertCanvasSticky}>
               <NoteIcon size={14} />
               <span>贴入彩色便利贴</span>
@@ -2320,6 +2287,12 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
 
         {topMoreOpen && (
           <div className="popover-menu" style={{ top: 62, right: 14, position: 'absolute', width: 204 }} onPointerDown={(e) => e.stopPropagation()}>
+            {shapesCatalog.length > 0 && (
+              <button onClick={() => { setTopMoreOpen(false); setShapesOpen(true); setDetailOpen(false); }}>
+                <Shapes size={14} />
+                <span>图形与立体几何工作台</span>
+              </button>
+            )}
             <button onClick={() => { setDetailOpen((d) => !d); setShapesOpen(false); setTopMoreOpen(false); }}>
               <SlidersHorizontal size={14} />
               <span>卡片属性与待办详情</span>
@@ -2983,12 +2956,14 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         {/* 右侧矢量图形工作台抽屉 */}
         {shapesOpen && shapesCatalog.length > 0 && (
           <aside className="map-detail-drawer" onPointerDown={(e) => e.stopPropagation()}>
-            <ShapeStudioPanel
-              shapes={shapesCatalog}
-              dark={dark}
-              onSelect={insertCanvasShape}
-              onClose={() => setShapesOpen(false)}
-            />
+            <Suspense fallback={<div role="status">正在加载图形…</div>}>
+              <ShapeStudioPanel
+                shapes={shapesCatalog}
+                dark={dark}
+                onSelect={insertCanvasShape}
+                onClose={() => setShapesOpen(false)}
+              />
+            </Suspense>
           </aside>
         )}
 

@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  Cube,
+  DotsThree,
   DownloadSimple,
   Eye,
   EyeSlash,
@@ -39,10 +39,12 @@ import { uid } from '../store/storage';
 import { MathView } from '../formula/MathView';
 import { recognizeStrokesFormula } from '../formula/formulaOcr';
 import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
-import { ShapeStudioPanel, ShapeStyleConfig, SelectedShapePayload } from '../components/ShapeStudioPanel';
+import type { SelectedShapePayload, ShapeStyleConfig } from '../components/ShapeStudioPanel';
 import { CanvasWidgetsOverlay } from '../components/CanvasWidgetsOverlay';
 import { FormulaWidgetsLayer } from '../formula/FormulaWidgetsLayer';
 import { InlineFormulaAnchor, InlineMathToolbar } from '../formula/InlineMathToolbar';
+
+const ShapeStudioPanel = lazy(() => import('../components/ShapeStudioPanel').then((module) => ({ default: module.ShapeStudioPanel })));
 
 interface InkNoteEditorProps {
   note: NoteItem;
@@ -55,11 +57,6 @@ interface InkNoteEditorProps {
   compact?: boolean;
   aiVision?: AiVisionPrefs;
   initialPenPopoverOpen?: boolean;
-  onOpenFormulaStudio?: (opts: {
-    initialLatex: string;
-    initialTab?: 'symbols' | 'handwrite';
-    onApply: (latex: string) => void;
-  }) => void;
   onOpenMediaModal?: (opts: {
     mode: MediaModalMode;
     title?: string;
@@ -112,6 +109,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   const [paperModal, setPaperModal] = useState(false);
   const [railOpen, setRailOpen] = useState(false);
   const [shapesOpen, setShapesOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [selectedWidget, setSelectedWidget] = useState<
     | { kind: 'shape'; id: string }
     | { kind: 'media'; id: string }
@@ -699,12 +697,12 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
           {shapesCatalog.length > 0 && (
             <button
               type="button"
-              className={`unified-tool-btn ${shapesOpen ? 'active' : ''}`}
-              onClick={() => setShapesOpen((s) => !s)}
-              title="插入立体几何与标准图形"
+              className={`unified-tool-btn ${moreOpen ? 'active' : ''}`}
+              onClick={() => setMoreOpen((open) => !open)}
+              aria-expanded={moreOpen}
             >
-              <Cube size={14} weight={shapesOpen ? 'duotone' : 'regular'} />
-              <span>图形</span>
+              <DotsThree size={14} weight="bold" />
+              <span>更多</span>
             </button>
           )}
           {onOpenMediaModal && (
@@ -1058,15 +1056,25 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
         </div>
       </div>
 
+      {moreOpen && (
+        <div className="popover-menu" style={{ position: 'absolute', top: 62, right: 20, zIndex: 30 }}>
+          <button type="button" onClick={() => { setMoreOpen(false); setShapesOpen(true); }}>
+            图形与立体几何工作台
+          </button>
+        </div>
+      )}
+
       {/* 右侧浮动图形库工作台 */}
       {shapesOpen && shapesCatalog.length > 0 && (
         <aside className="map-detail-drawer" style={{ top: 66 }} onPointerDown={(e) => e.stopPropagation()}>
-          <ShapeStudioPanel
-            shapes={shapesCatalog}
-            dark={dark}
-            onSelect={insertShapeToPage}
-            onClose={() => setShapesOpen(false)}
-          />
+          <Suspense fallback={<div role="status">正在加载图形…</div>}>
+            <ShapeStudioPanel
+              shapes={shapesCatalog}
+              dark={dark}
+              onSelect={insertShapeToPage}
+              onClose={() => setShapesOpen(false)}
+            />
+          </Suspense>
         </aside>
       )}
 
