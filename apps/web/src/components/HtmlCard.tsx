@@ -24,6 +24,7 @@ export function HtmlCard({ entryFileId, files = [], interactive }: { entryFileId
   const [preview, setPreview] = useState<{ srcdoc: string; missing: string[] } | null>(null);
   const [error, setError] = useState('');
   const [interacting, setInteracting] = useState(false);
+  const sawFrameLoad = useRef(false);
   const frame = useRef<HTMLIFrameElement>(null);
   const filesKey = JSON.stringify(files);
   const inFrame = interactive && interacting;
@@ -35,6 +36,7 @@ export function HtmlCard({ entryFileId, files = [], interactive }: { entryFileId
     setError('');
     setPreview(null);
     setInteracting(false);
+    sawFrameLoad.current = false;
     if (!entry) {
       setError('HTML 入口缺失，请在文件空间检查文件。');
       return;
@@ -82,6 +84,15 @@ export function HtmlCard({ entryFileId, files = [], interactive }: { entryFileId
       {preview?.missing.length ? <small role="status" title={preview.missing.join('、')}>缺少资源：{preview.missing.join('、')}</small> : null}
       {preview ? (
         <iframe ref={frame} title="HTML 容器预览" sandbox="allow-scripts" referrerPolicy="no-referrer"
+          onLoad={() => {
+            if (!sawFrameLoad.current) {
+              sawFrameLoad.current = true;
+              return;
+            }
+            setInteracting(false);
+            setPreview(null);
+            setError('HTML 预览尝试打开其他页面，已关闭。请检查源码。');
+          }}
           srcDoc={preview.srcdoc} tabIndex={inFrame ? 0 : -1}
           style={{ width: '100%', flex: 1, minHeight: 0, border: 0, pointerEvents: inFrame ? 'auto' : 'none' }} />
       ) : <small role="status">{error || '正在加载 HTML…'}</small>}

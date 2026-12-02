@@ -88,7 +88,7 @@ export async function buildHtmlPreview(entry: NoteFile, files: NoteFile[]): Prom
     if (element.tagName === 'STYLE') element.textContent = await rewriteCss(element.textContent ?? '', entry.path, []);
   }));
 
-  const policy = "default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob:; media-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'";
+  const policy = "default-src 'none'; connect-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob:; media-src data: blob:; font-src data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
   const keys = "<script>addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();parent.postMessage('motu-html-escape','*')}},true)</script>";
   return {
     srcdoc: `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">${keys}${parser.innerHTML}`,
