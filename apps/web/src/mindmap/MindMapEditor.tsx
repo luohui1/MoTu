@@ -211,7 +211,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const [titleDraft, setTitleDraft] = useState(note.title);
 
   // 同画布套索圈选 & 识别公式转导图卡
-  const [lassoIds, setLassoIds] = useState<string[]>([]);
+  const [lassoSelection, setLassoIds] = useState<string[]>([]);
   const [lassoPoly, setLassoPoly] = useState<Array<{ x: number; y: number }>>([]);
   const [ocrBusy, setOcrBusy] = useState(false);
   const [ocrStatusMsg, setOcrStatusMsg] = useState('');
@@ -345,6 +345,14 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
 
   const { visibleIds, hiddenCounts } = useMemo(() => computeVisibility(doc.nodes), [doc.nodes]);
   const visibleNodes = useMemo(() => doc.nodes.filter((n) => visibleIds.has(n.id)), [doc.nodes, visibleIds]);
+  const hiddenNodeIds = useMemo(
+    () => new Set(doc.nodes.filter((node) => !visibleIds.has(node.id)).map((node) => node.id)),
+    [doc.nodes, visibleIds]
+  );
+  const isVisibleStroke = (stroke: InkStroke) => !stroke.cardId || !hiddenNodeIds.has(stroke.cardId);
+  const lassoIds = lassoSelection.length
+    ? doc.strokes.filter((stroke) => lassoSelection.includes(stroke.id) && isVisibleStroke(stroke)).map((stroke) => stroke.id)
+    : lassoSelection;
   const boxMap = useMemo(() => {
     const m = new Map<string, NodeBox>();
     visibleNodes.forEach((n) => m.set(n.id, measureNodeBox(n)));
@@ -852,7 +860,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     ctx.scale(zoom, zoom);
 
     doc.strokes.forEach((s) => {
-      if (s.cardId && doc.nodes.some((node) => node.id === s.cardId) && !visibleIds.has(s.cardId)) return;
+      if (!isVisibleStroke(s)) return;
       drawInkStroke(ctx, s, false);
       if (lassoIds.includes(s.id)) {
         const xs = s.points.map((p) => p.x);
@@ -916,7 +924,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     // 橡皮擦
     if (isEraser) {
       e.currentTarget.setPointerCapture(e.pointerId);
-      const rem = doc.strokes.filter((s) => !hitTestStroke(s, wx, wy, 18 / zoom));
+      const rem = doc.strokes.filter((s) => !isVisibleStroke(s) || !hitTestStroke(s, wx, wy, 18 / zoom));
       if (rem.length !== doc.strokes.length) {
         commitDoc({ ...doc, strokes: rem });
       }
@@ -972,7 +980,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     const wy = (e.clientY - rect.top - pan.y) / zoom;
 
     if (isEraser && e.buttons > 0) {
-      const rem = doc.strokes.filter((s) => !hitTestStroke(s, wx, wy, 18 / zoom));
+      const rem = doc.strokes.filter((s) => !isVisibleStroke(s) || !hitTestStroke(s, wx, wy, 18 / zoom));
       if (rem.length !== doc.strokes.length) {
         commitDoc({ ...doc, strokes: rem });
       }
@@ -1040,7 +1048,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       const minY = Math.min(...ys);
       const maxY = Math.max(...ys);
       const picked = doc.strokes
-        .filter((s) => s.points.some((p) => p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY))
+        .filter((s) => isVisibleStroke(s) && s.points.some((p) => p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY))
         .map((s) => s.id);
       setLassoIds(picked);
       setLassoPoly([]);
