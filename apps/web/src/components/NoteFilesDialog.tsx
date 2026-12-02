@@ -30,7 +30,8 @@ const parentPath = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf(
 const basename = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 const within = (path: string, folder: string) => path === folder || path.startsWith(folder + '/');
 const join = (dir: string, name: string) => dir ? `${dir}/${name}` : name;
-const contains = (item: TreeItem, path: string) => item.kind === 'folder' ? within(path, item.path) : path === item.path;
+const containsFile = (item: TreeItem, file: NoteFile) =>
+  item.kind === 'folder' ? file.path.startsWith(item.path + '/') : file.id === item.file.id;
 
 function fileIcon(file: NoteFile) {
   if (isHtmlFile(file)) return Code;
@@ -123,7 +124,7 @@ export function NoteFilesDialog({ note, onUpdate, onInsert, onClose }: NoteFiles
   };
 
   const remove = (item: TreeItem) => run(async () => {
-    const removed = files.filter((file) => contains(item, file.path));
+    const removed = files.filter((file) => containsFile(item, file));
     const sources = new Set(removed.map((file) => file.src));
     let referenced = false;
     updateNoteMedia(note, (src) => {
@@ -172,22 +173,20 @@ export function NoteFilesDialog({ note, onUpdate, onInsert, onClose }: NoteFiles
       if (next !== item.path) {
         if (folders.includes(next) || files.some((file) => file.path === next)) throw new Error('目标路径已存在。');
         if (item.kind === 'folder' && within(next, item.path)) throw new Error('不能移动到自己的子文件夹。');
-        const moved = files.filter((file) => contains(item, file.path));
+        const moved = files.filter((file) => containsFile(item, file));
         const warning = await describeDependencies(moved, true);
         if (warning && !window.confirm(`更改「${item.path}」的路径？${warning}`)) return;
-        const rebase = (path: string) => contains(item, path) ? next + path.slice(item.path.length) : path;
+        const rebase = (path: string) => next + path.slice(item.path.length);
+        const rebaseFolder = (path: string) => item.kind === 'folder' && within(path, item.path) ? rebase(path) : path;
         onUpdate((current) => {
           const files = noteFiles(current);
           return {
             ...current,
-            files: files.map((file) => {
-              const path = rebase(file.path);
-              return path === file.path ? file : { ...file, path };
-            }),
-            fileFolders: noteFileFolders(current, files).map((path) => item.kind === 'folder' ? rebase(path) : path)
+            files: files.map((file) => containsFile(item, file) ? { ...file, path: rebase(file.path) } : file),
+            fileFolders: noteFileFolders(current, files).map(rebaseFolder)
           };
         });
-        if (item.kind === 'folder') setDirectory((value) => rebase(value));
+        if (item.kind === 'folder') setDirectory(rebaseFolder);
       }
     }
     setPathAction(null);
