@@ -259,6 +259,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const inkPointer = useRef<number | null>(null);
   const dragPointer = useRef<number | null>(null);
   const touchPan = useRef(new Map<number, { x: number; y: number }>());
+  const touchCardDrag = useRef<{ x: number; y: number; restore: () => MapDocument } | null>(null);
   const editingInputRef = useRef<HTMLInputElement | null>(null);
   const editingCursorRef = useRef<{ nodeId: string; start: number; end: number } | null>(null);
 
@@ -911,6 +912,47 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     redrawOverlayStrokes();
   });
 
+  const startCardDrag = (e: React.PointerEvent, drag: Extract<NonNullable<typeof dragState>, { kind: 'node' | 'frame' }>) => {
+    dragPointer.current = e.pointerId;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDragState(drag);
+    if (e.pointerType !== 'touch') return;
+    const original = docRef.current;
+    touchCardDrag.current = {
+      x: e.clientX,
+      y: e.clientY,
+      restore: () => {
+        const current = docRef.current;
+        if (drag.kind === 'frame') {
+          return { ...current, frames: current.frames.map((frame) =>
+            frame.id === drag.frameId ? { ...frame, x: drag.origX, y: drag.origY } : frame) };
+        }
+        const node = original.nodes.find((item) => item.id === drag.nodeId);
+        if (!node) return current;
+        const restored = withNodeInk(current, { ...current, nodes: current.nodes.map((item) =>
+          item.id === node.id ? { ...item, x: node.x, y: node.y, w: node.w, h: node.h } : item) });
+        const originalInk = new Map(original.strokes.filter((stroke) => stroke.cardId === node.id).map((stroke) => [stroke.id, stroke]));
+        return { ...restored, strokes: restored.strokes.map((stroke) => originalInk.get(stroke.id) ?? stroke) };
+      }
+    };
+  };
+
+  const handlePinchTakeover = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = touchCardDrag.current;
+    const first = dragPointer.current;
+    if (e.pointerType !== 'touch' || !drag || first === null || first === e.pointerId) return;
+    e.stopPropagation();
+    dragPointer.current = null;
+    touchCardDrag.current = null;
+    docRef.current = drag.restore();
+    setDoc(docRef.current);
+    setDragState(null);
+    touchPan.current.set(first, { x: drag.x, y: drag.y });
+    touchPan.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    e.currentTarget.setPointerCapture(first);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
   const handleViewportPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     setCtxMoreOpen(false);
     setTopMoreOpen(false);
@@ -1018,6 +1060,10 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   };
 
   const handleViewportPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (touchCardDrag.current && dragPointer.current === e.pointerId) {
+      touchCardDrag.current.x = e.clientX;
+      touchCardDrag.current.y = e.clientY;
+    }
     const rect = e.currentTarget.getBoundingClientRect();
     const previous = touchPan.current.get(e.pointerId);
     if (previous) {
@@ -1119,6 +1165,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
 
     if (dragPointer.current !== e.pointerId) return;
     dragPointer.current = null;
+    touchCardDrag.current = null;
     if (dragState?.kind === 'node') {
       const released = e.type === 'pointerup';
       const moved = Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY) >= 4;
@@ -1394,6 +1441,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           touchAction: 'none',
           cursor: isPenToolActive || isLasso ? 'crosshair' : isEraser ? 'cell' : dragState?.kind === 'pan' ? 'grabbing' : 'default'
         }}
+        onPointerDownCapture={handlePinchTakeover}
         onPointerDown={handleViewportPointerDown}
         onPointerMove={handleViewportPointerMove}
         onPointerUp={handleViewportPointerUp}
@@ -1428,11 +1476,9 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 onPointerDown={(e) => {
                   if (pointerTool(e.pointerType, activeBrush) !== 'hand' || dragPointer.current !== null || touchPan.current.size) return;
                   e.stopPropagation();
-                  dragPointer.current = e.pointerId;
-                  e.currentTarget.setPointerCapture(e.pointerId);
                   setSelectedFrameId(f.id);
                   selectNode(null);
-                  setDragState({ kind: 'frame', frameId: f.id, startX: e.clientX, startY: e.clientY, origX: f.x, origY: f.y });
+                  startCardDrag(e, { kind: 'frame', frameId: f.id, startX: e.clientX, startY: e.clientY, origX: f.x, origY: f.y });
                 }}
                 style={{
                   position: 'absolute',
@@ -1786,9 +1832,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   setSelectedFrameId(null);
                   if (!isEdit) {
                     e.preventDefault();
-                    dragPointer.current = e.pointerId;
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    setDragState({
+                    startCardDrag(e, {
                       kind: 'node',
                       nodeId: n.id,
                       startX: e.clientX,
@@ -1830,9 +1874,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                     if (pointerTool(e.pointerType, activeBrush) !== 'hand' || dragPointer.current !== null || touchPan.current.size) return;
                     e.preventDefault();
                     e.stopPropagation();
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    dragPointer.current = e.pointerId;
-                    setDragState({ kind: 'node', nodeId: n.id, startX: e.clientX, startY: e.clientY, box, corner, moved: false });
+                    startCardDrag(e, { kind: 'node', nodeId: n.id, startX: e.clientX, startY: e.clientY, box, corner, moved: false });
                   }} />
                 )}
                 {n.imageUrl && (
