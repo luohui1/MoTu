@@ -1627,6 +1627,9 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
 
             const borderColor = isSel ? 'var(--accent)' : isDeepBranch ? 'rgba(148, 163, 184, 0.28)' : accent;
             const bw = n.borderW ?? (isRoot ? 0 : isDeepBranch ? 1 : 1.15);
+            const cardBorder = shape === 'underline' || shape === 'none'
+              ? (isSel ? '2px solid var(--accent)' : 'none')
+              : `${isSel ? 2 : bw}px solid ${borderColor}`;
 
             return (
               <div
@@ -1674,13 +1677,10 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   minHeight: box.h,
                   borderRadius: shape === 'pill' ? 999 : shape === 'rect' ? 4 : shape === 'underline' ? 0 : isRoot ? 15 : 12,
                   background: bg,
-                  border:
-                    shape === 'underline' || shape === 'none'
-                      ? isSel
-                        ? '2px solid var(--accent)'
-                        : 'none'
-                      : `${isSel ? 2 : bw}px solid ${borderColor}`,
-                  borderBottom: shape === 'underline' && !isSel ? `2px solid ${accent}` : undefined,
+                  borderTop: cardBorder,
+                  borderRight: cardBorder,
+                  borderBottom: shape === 'underline' && !isSel ? `2px solid ${accent}` : cardBorder,
+                  borderLeft: cardBorder,
                   padding: isRoot ? '11px 18px' : isDeepBranch ? '7px 12px' : '9px 15px',
                   boxShadow: isSel
                     ? '0 0 0 3px rgba(37, 99, 235, 0.16), var(--shadow-card)'

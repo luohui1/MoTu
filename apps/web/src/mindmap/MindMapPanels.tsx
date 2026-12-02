@@ -224,6 +224,7 @@ export const CardStyleModal: React.FC<CardStyleModalProps> = ({
   const shape = node.shape ?? 'rounded';
   const fill = node.fill ?? (node.parentId === null ? 'solid' : 'soft');
   const borderW = node.borderW ?? (node.parentId === null ? 0 : 1);
+  const previewBorder = shape === 'underline' || shape === 'none' || borderW === 0 ? 'none' : `${borderW}px solid ${accent}`;
   const fontSize = node.fontSize ?? (node.parentId === null ? 17 : 14.5);
 
   const previewBg =
@@ -278,11 +279,10 @@ export const CardStyleModal: React.FC<CardStyleModalProps> = ({
                 padding: '9px 16px',
                 borderRadius: shape === 'pill' ? 999 : shape === 'rect' ? 4 : shape === 'underline' ? 0 : 12,
                 background: previewBg,
-                border:
-                  shape === 'underline' || shape === 'none' || borderW === 0
-                    ? 'none'
-                    : `${borderW}px solid ${accent}`,
-                borderBottom: shape === 'underline' ? `2.5px solid ${accent}` : undefined,
+                borderTop: previewBorder,
+                borderLeft: previewBorder,
+                borderRight: previewBorder,
+                borderBottom: shape === 'underline' ? `2.5px solid ${accent}` : previewBorder,
                 color: node.textColor ?? (fill === 'solid' ? '#FFFFFF' : 'var(--text-primary)'),
                 fontSize: Math.min(20, fontSize),
                 fontWeight: node.bold ? 700 : 500,

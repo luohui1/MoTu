@@ -138,6 +138,8 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   const draggingLassoRef = useRef<{ startX: number; startY: number } | null>(null);
   const docRef = useRef<InkDocument>(doc);
   docRef.current = doc;
+  const inlineMathRef = useRef(inlineMath);
+  inlineMathRef.current = inlineMath;
 
   const curPage: InkPage = doc.pages[Math.min(pageIdx, doc.pages.length - 1)];
   const activePaperId = curPage.paperId || note.paperId || 'ruled-7mm';
@@ -167,19 +169,25 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     return () => ro.disconnect();
   }, []);
 
-  const commitDoc = (next: InkDocument) => {
-    setUndoStack((prev) => [...prev.slice(-29), doc]);
-    setRedoStack([]);
+  const commitDoc = (next: InkDocument, pushUndo = true) => {
+    if (pushUndo) {
+      const previous = docRef.current;
+      setUndoStack((prev) => [...prev.slice(-29), previous]);
+      setRedoStack([]);
+    }
+    docRef.current = next;
     setDoc(next);
     onUpdateNote({ inkDoc: next, updatedAt: Date.now() });
   };
 
-  const patchCurPage = (updater: (p: InkPage) => InkPage, pushUndo = true) => {
+  const patchCurPage = (updater: (p: InkPage) => InkPage, mode: 'undoable' | 'save' | 'preview' = 'undoable') => {
     const nextPages = docRef.current.pages.map((p, idx) => (idx === pageIdx ? updater(p) : p));
-    if (pushUndo) {
-      commitDoc({ pages: nextPages });
+    const next = { pages: nextPages };
+    if (mode === 'preview') {
+      docRef.current = next;
+      setDoc(next);
     } else {
-      setDoc({ pages: nextPages });
+      commitDoc(next, mode === 'undoable');
     }
   };
 
@@ -368,7 +376,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                 : s
             )
           }),
-          false
+          'preview'
         );
         return;
       }
@@ -807,9 +815,9 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                   setSelectedWidget(w);
                   if (w) setSelectedFormulaId(null);
                 }}
-                onChangeShapes={(shapes) => patchCurPage((p) => ({ ...p, shapes }), false)}
-                onChangeMedia={(media) => patchCurPage((p) => ({ ...p, media }), false)}
-                onChangeStickies={(stickies) => patchCurPage((p) => ({ ...p, stickies }), false)}
+                onChangeShapes={(shapes) => patchCurPage((p) => ({ ...p, shapes }), 'save')}
+                onChangeMedia={(media) => patchCurPage((p) => ({ ...p, media }), 'save')}
+                onChangeStickies={(stickies) => patchCurPage((p) => ({ ...p, stickies }), 'save')}
               />
             </div>
 
@@ -854,7 +862,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                   setSelectedFormulaId(fid);
                   if (fid) setSelectedWidget(null);
                 }}
-                onChange={(formulas) => patchCurPage((p) => ({ ...p, formulas }), false)}
+                onChange={(formulas) => patchCurPage((p) => ({ ...p, formulas }), 'save')}
                 onEditWithModal={(fw) =>
                   setInlineMath({
                     widgetId: fw.id,
@@ -1040,26 +1048,28 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
         targetLabel="手账公式"
         aiVision={aiVision}
         onChangeLatex={(nextLx) => {
+          const current = inlineMathRef.current;
+          if (!current || current.widgetId !== inlineMath?.widgetId) return;
           const cleanNext = nextLx || '\\square';
-          setInlineMath((cur) => {
-            if (!cur) return null;
-            patchCurPage(
-              (p) => ({
-                ...p,
-                formulas: (p.formulas ?? []).map((x) =>
-                  x.id === cur.widgetId ? { ...x, latex: cleanNext } : x
-                )
-              }),
-              false
-            );
-            return {
-              ...cur,
-              latex: cleanNext,
-              anchorRect: getInkWidgetAnchor(cur.widgetId)
-            };
+          patchCurPage(
+            (p) => ({
+              ...p,
+              formulas: (p.formulas ?? []).map((x) =>
+                x.id === current.widgetId ? { ...x, latex: cleanNext } : x
+              )
+            }),
+            'save'
+          );
+          setInlineMath({
+            ...current,
+            latex: cleanNext,
+            anchorRect: getInkWidgetAnchor(current.widgetId)
           });
         }}
-        onClose={() => setInlineMath(null)}
+        onClose={() => {
+          inlineMathRef.current = null;
+          setInlineMath(null);
+        }}
       />
 
       {/* 底部常驻 Apple PencilKit 立体笔盒（支持套索识公式与四边停靠/折叠） */}

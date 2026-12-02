@@ -630,7 +630,16 @@ export const LandingStage3D: React.FC<LandingStage3DProps> = ({ preset, onChange
                 stroke="#2563EB"
                 strokeWidth="1.8"
               />
-              <rect
+              {preset === 'unfold' ? (
+                <g fill="#DBEAFE" stroke="#2563EB" strokeWidth="1.5">
+                  <rect x="124" y="76" width="32" height="32" rx="2" />
+                  <rect x="156" y="76" width="32" height="32" rx="2" />
+                  <rect x="188" y="76" width="32" height="32" rx="2" />
+                  <rect x="220" y="76" width="32" height="32" rx="2" />
+                  <rect x="156" y="44" width="32" height="32" rx="2" />
+                  <rect x="156" y="108" width="32" height="32" rx="2" />
+                </g>
+              ) : <rect
                 x="84"
                 y={preset === 'compact' ? 124 : 62}
                 width="212"
@@ -639,7 +648,7 @@ export const LandingStage3D: React.FC<LandingStage3DProps> = ({ preset, onChange
                 fill="#EFF6FF"
                 stroke="#93C5FD"
                 strokeWidth="1.8"
-              />
+              />}
             </svg>
           </div>
         )}
