@@ -111,9 +111,11 @@ function resolveStrokeOptions(
   };
 }
 
-export function drawInkStroke(ctx: CanvasRenderingContext2D, stroke: InkStroke, inProgress = false): void {
+const finishedPaths = new WeakMap<InkStroke, Path2D>();
+
+function buildInkPath(stroke: InkStroke, inProgress: boolean): Path2D | null {
   const pts = stroke.points;
-  if (pts.length === 0) return;
+  if (pts.length === 0) return null;
 
   const isUniformPressure = pts.every((pt) => Math.abs(pt.p - pts[0].p) < 0.03);
   const input = pts.map((pt) => [pt.x, pt.y, pt.p] as [number, number, number]);
@@ -128,7 +130,17 @@ export function drawInkStroke(ctx: CanvasRenderingContext2D, stroke: InkStroke, 
 
   const outline = getStroke(input, opts);
   const d = getSvgPathFromStroke(outline);
-  if (!d) return;
+  return d ? new Path2D(d) : null;
+}
+
+export function drawInkStroke(ctx: CanvasRenderingContext2D, stroke: InkStroke, inProgress = false): void {
+  let path = inProgress ? undefined : finishedPaths.get(stroke);
+  if (!path) {
+    const next = buildInkPath(stroke, inProgress);
+    if (!next) return;
+    path = next;
+    if (!inProgress) finishedPaths.set(stroke, path);
+  }
 
   ctx.save();
   const baseAlpha = stroke.opacity ?? (stroke.tool === 'highlighter' ? 0.32 : stroke.tool === 'pencil' ? 0.78 : 1);
@@ -140,7 +152,7 @@ export function drawInkStroke(ctx: CanvasRenderingContext2D, stroke: InkStroke, 
     ctx.shadowBlur = 10;
   }
 
-  ctx.fill(new Path2D(d));
+  ctx.fill(path);
   ctx.restore();
 }
 

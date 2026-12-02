@@ -216,6 +216,41 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const [ocrStatusMsg, setOcrStatusMsg] = useState('');
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    let frame = 0;
+    let dx = 0;
+    let dy = 0;
+    let factors: number[] = [];
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      if (event.ctrlKey || event.metaKey) {
+        factors.push(event.deltaY < 0 ? 1.08 : 0.92);
+      } else {
+        dx -= event.deltaX;
+        dy -= event.deltaY;
+      }
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const steps = factors;
+        factors = [];
+        const x = dx;
+        const y = dy;
+        dx = dy = 0;
+        if (steps.length) {
+          setZoom((value) => steps.reduce((z, factor) => Number(Math.max(0.35, Math.min(2.2, z * factor)).toFixed(2)), value));
+        }
+        if (x || y) setPan((value) => ({ x: value.x + x, y: value.y + y }));
+      });
+    };
+    viewport.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      viewport.removeEventListener('wheel', onWheel);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
   const inkCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const activeStrokeRef = useRef<InkStroke | null>(null);
@@ -1258,15 +1293,6 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           backgroundColor: canvasBg,
           touchAction: 'none',
           cursor: isPenToolActive || isLasso ? 'crosshair' : isEraser ? 'cell' : dragState?.kind === 'pan' ? 'grabbing' : 'default'
-        }}
-        onWheel={(e) => {
-          if (e.ctrlKey || e.metaKey) {
-            e.preventDefault();
-            const factor = e.deltaY < 0 ? 1.08 : 0.92;
-            setZoom((z) => Number(Math.max(0.35, Math.min(2.2, z * factor)).toFixed(2)));
-          } else {
-            setPan((p) => ({ x: p.x - e.deltaX, y: p.y - e.deltaY }));
-          }
         }}
         onPointerDown={handleViewportPointerDown}
         onPointerMove={handleViewportPointerMove}

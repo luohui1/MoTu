@@ -272,7 +272,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
       drawInkStroke(ctx, ls);
     }
     if (activeStrokeRef.current) {
-      drawInkStroke(ctx, activeStrokeRef.current);
+      drawInkStroke(ctx, activeStrokeRef.current, true);
     }
     if (lassoPoly.length > 1) {
       ctx.save();

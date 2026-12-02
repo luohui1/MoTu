@@ -582,7 +582,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
       drawInkStroke(ctx, ls);
     }
     if (activeStrokeRef.current) {
-      drawInkStroke(ctx, activeStrokeRef.current);
+      drawInkStroke(ctx, activeStrokeRef.current, true);
     }
     if (lassoPoly.length > 1) {
       ctx.save();
