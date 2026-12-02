@@ -31,6 +31,24 @@ async function replaceAsync(source: string, pattern: RegExp, replace: (match: Re
   return source.replace(pattern, () => values[index++]);
 }
 
+function srcsetCandidates(value: string): [string, string][] {
+  const candidates: [string, string][] = [];
+  let rest = value;
+  while ((rest = rest.replace(/^[,\t\n\f\r ]+/, ''))) {
+    const url = rest.match(/^[^\t\n\f\r ]+/)![0];
+    rest = rest.slice(url.length);
+    if (url.endsWith(',')) {
+      candidates.push([url.replace(/,+$/, ''), '']);
+      continue;
+    }
+    const end = rest.indexOf(',');
+    const descriptor = (end === -1 ? rest : rest.slice(0, end)).trim();
+    candidates.push([url, descriptor]);
+    rest = end === -1 ? '' : rest.slice(end + 1);
+  }
+  return candidates;
+}
+
 export async function buildHtmlPreview(entry: NoteFile, files: NoteFile[]): Promise<{ srcdoc: string; missing: string[] }> {
   const html = await loadMediaBlob(entry.src);
   if (!html) throw new Error('HTML 入口附件缺失，请到文件空间重新关联。');
@@ -80,7 +98,16 @@ export async function buildHtmlPreview(entry: NoteFile, files: NoteFile[]): Prom
       if (url) element.setAttribute(attr, url);
       else element.removeAttribute(attr);
     }));
-    element.removeAttribute('srcset');
+    const srcset = element.getAttribute('srcset');
+    if (srcset !== null) {
+      const candidates = await Promise.all(srcsetCandidates(srcset).map(async ([path, descriptor]) => {
+        const url = await resource(path, entry.path);
+        return url ? [url, descriptor].filter(Boolean).join(' ') : '';
+      }));
+      const rewritten = candidates.filter(Boolean).join(', ');
+      if (rewritten) element.setAttribute('srcset', rewritten);
+      else element.removeAttribute('srcset');
+    }
     if (element.matches('a[href]:not([href^="#"]), area[href]:not([href^="#"])')) element.removeAttribute('href');
     if (element.hasAttribute('style')) {
       element.setAttribute('style', await rewriteCss(element.getAttribute('style')!, entry.path, []));
