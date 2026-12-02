@@ -61,7 +61,7 @@ interface DragSession {
   origY: number;
   origW: number;
   origH: number;
-  pointerId?: number;
+  pointerId: number;
   corner?: ResizeCorner;
   origParamLen?: number;
   origParamWidth?: number;
@@ -113,6 +113,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
   const [drag, setDrag] = useState<DragSession | null>(null);
+  const dragPointerId = useRef<number | null>(null);
   const [facePaintAnchor, setFacePaintAnchor] = useState<{
     shapeId: string;
     faceId: keyof ParametricFaceColors;
@@ -123,6 +124,13 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
 
   const faceDownPosRef = useRef<{ x: number; y: number } | null>(null);
 
+  const beginDrag = (pointerId: number, session: Omit<DragSession, 'pointerId'>) => {
+    if (dragPointerId.current !== null) return false;
+    dragPointerId.current = pointerId;
+    setDrag({ ...session, pointerId });
+    return true;
+  };
+
   useEffect(() => {
     setFacePaintAnchor(null);
   }, [selected?.id, selected?.kind]);
@@ -130,7 +138,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
   useEffect(() => {
     if (!drag) return;
     const onMove = (e: PointerEvent) => {
-      if (drag.pointerId !== undefined && e.pointerId !== drag.pointerId) return;
+      if (e.pointerId !== drag.pointerId) return;
       const dx = (e.clientX - drag.startX) / scale;
       const dy = (e.clientY - drag.startY) / scale;
       const resize = (minW: number, minH: number) =>
@@ -226,7 +234,8 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
       }
     };
     const onUp = (e: PointerEvent) => {
-      if (drag.pointerId !== undefined && e.pointerId !== drag.pointerId) return;
+      if (e.pointerId !== drag.pointerId || dragPointerId.current !== drag.pointerId) return;
+      dragPointerId.current = null;
       if (drag.kind === 'media' || drag.kind === 'sticky') {
         onCardDragEnd?.(drag.kind, { id: drag.id, x: drag.origX, y: drag.origY, w: drag.origW, h: drag.origH });
       }
@@ -251,8 +260,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
   ) => {
     if (!interactive || e.pointerType === 'pen') return;
     e.stopPropagation();
-    onSelect({ kind, id: item.id });
-    setDrag({
+    if (beginDrag(e.pointerId, {
       kind,
       mode,
       id: item.id,
@@ -262,9 +270,8 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
       origY: item.y,
       origW: item.w,
       origH: item.h,
-      pointerId: e.pointerId,
       corner
-    });
+    })) onSelect({ kind, id: item.id });
   };
 
   const patchParametricShape = (shp: InkShapeItem, nextSpec: ParametricShapeSpec, nextStrokeColor?: string) => {
@@ -433,8 +440,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                   title={ah.label}
                   onPointerDown={(e) => {
                     e.stopPropagation();
-                    setFacePaintAnchor(null);
-                    setDrag({
+                    if (beginDrag(e.pointerId, {
                       kind: 'param_axis',
                       mode: 'handle',
                       axisId: ah.id,
@@ -448,7 +454,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                       origParamLen: shp.parametric!.length,
                       origParamWidth: shp.parametric!.width,
                       origParamHeight: shp.parametric!.height
-                    });
+                    })) setFacePaintAnchor(null);
                   }}
                 />
               ))}
@@ -461,8 +467,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                 title="按住拖动旋转三维观察视角（靠近正交视图自动磁吸）"
                 onPointerDown={(e) => {
                   e.stopPropagation();
-                  setFacePaintAnchor(null);
-                  setDrag({
+                  if (beginDrag(e.pointerId, {
                     kind: 'param_rotate',
                     mode: 'rotate',
                     id: shp.id,
@@ -474,7 +479,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                     origH: shp.h,
                     origRotX: shp.parametric!.rotX ?? (shp.parametric!.view === 'top' ? 90 : shp.parametric!.view === 'front' || shp.parametric!.view === 'side' ? 0 : 22),
                     origRotY: shp.parametric!.rotY ?? (shp.parametric!.view === 'side' ? -90 : shp.parametric!.view === 'front' || shp.parametric!.view === 'top' ? 0 : -32)
-                  });
+                  })) setFacePaintAnchor(null);
                 }}
               >
                 <ArrowsClockwise size={12} />
