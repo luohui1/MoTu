@@ -2110,6 +2110,9 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             <button
               type="button"
               className={`unified-tool-btn ${compMenuOpen ? 'active' : ''}`}
+              onMouseDown={(e) => {
+                if (editingId) e.preventDefault();
+              }}
               onClick={() => {
                 setCompMenuOpen((v) => !v);
                 setLayoutOpen(false);
