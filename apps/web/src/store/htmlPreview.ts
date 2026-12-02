@@ -65,11 +65,11 @@ export async function buildHtmlPreview(entry: NoteFile, files: NoteFile[]): Prom
       `url("${await resource(a ?? b ?? c, from, undefined, stack) || 'data:,'}")`);
   };
 
-  const parser = document.createElement('template');
-  parser.innerHTML = await html.text();
-  parser.content.querySelectorAll('base, meta[http-equiv], iframe, frame, object, embed, link:not([rel~="stylesheet"])')
+  const parser = document.implementation.createHTMLDocument();
+  parser.documentElement.innerHTML = await html.text();
+  parser.querySelectorAll('base, meta[http-equiv], iframe, frame, object, embed, link:not([rel~="stylesheet"])')
     .forEach((element) => element.remove());
-  const elements = Array.from(parser.content.querySelectorAll('*'));
+  const elements = Array.from(parser.querySelectorAll('*'));
   await Promise.all(elements.map(async (element) => {
     const attrs = element.tagName === 'LINK' ? ['href'] : ['src', 'poster'];
     await Promise.all(attrs.map(async (attr) => {
@@ -90,8 +90,9 @@ export async function buildHtmlPreview(entry: NoteFile, files: NoteFile[]): Prom
 
   const policy = "default-src 'none'; connect-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob:; media-src data: blob:; font-src data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
   const keys = "<script>addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();parent.postMessage('motu-html-escape','*')}},true)</script>";
+  parser.head.insertAdjacentHTML('afterbegin', `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">${keys}`);
   return {
-    srcdoc: `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">${keys}${parser.innerHTML}`,
+    srcdoc: `<!doctype html>${parser.documentElement.outerHTML}`,
     missing: [...missing].sort()
   };
 }
