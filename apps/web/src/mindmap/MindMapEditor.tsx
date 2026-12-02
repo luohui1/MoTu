@@ -1,5 +1,6 @@
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { mediaDrop } from '../components/mediaDrop';
+import { createHtmlCard, HtmlFileChoices } from '../components/HtmlCard';
 import {
   ArrowBendUpRight,
   ArrowLeft,
@@ -1608,6 +1609,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           <CanvasWidgetsOverlay
             shapes={doc.shapes ?? []}
             mediaItems={doc.mediaItems ?? []}
+            files={note.files}
             stickies={doc.stickies ?? []}
             dark={dark}
             interactive={isHand}
@@ -2170,6 +2172,15 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-tertiary)', padding: '2px 8px 6px' }}>
               插入画布素材
             </div>
+            <HtmlFileChoices files={note.files} onInsert={(file) => {
+              const current = docRef.current;
+              const offset = ((current.mediaItems?.length ?? 0) % 5) * 24;
+              const card = createHtmlCard(file, Math.round((vpSize.w / 2 - pan.x) / zoom - 160 + offset),
+                Math.round((vpSize.h / 2 - pan.y) / zoom - 115 + offset));
+              commitDoc({ ...current, mediaItems: [...(current.mediaItems ?? []), card] });
+              setSelectedWidget({ kind: 'media', id: card.id });
+              setCompMenuOpen(false);
+            }} />
             <button
               type="button"
               onMouseDown={(e) => e.preventDefault()}

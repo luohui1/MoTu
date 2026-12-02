@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X } from '@phosphor-icons/react';
 import type { NoteFile, NoteItem } from '../types';
-import { noteFilePath, noteFiles, uniqueNoteFilePath, updateNoteMedia } from '../store/noteFiles';
+import { isHtmlFile, noteFilePath, noteFiles, noteUsesHtmlFile, uniqueNoteFilePath, updateNoteMedia } from '../store/noteFiles';
 import { loadMediaBlob, saveMediaBlob, uid } from '../store/storage';
 
 interface NoteFilesDialogProps {
@@ -38,6 +38,7 @@ export function NoteFilesDialog({ note, onUpdate, onClose }: NoteFilesDialogProp
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [missing, setMissing] = useState<Set<string> | null>(null);
+  const [editing, setEditing] = useState<{ id?: string; path: string; html: string } | null>(null);
   const files = noteFiles(note);
   const sources = JSON.stringify(files.map((file) => file.src));
   useEffect(() => {
@@ -93,12 +94,26 @@ export function NoteFilesDialog({ note, onUpdate, onClose }: NoteFilesDialogProp
       if (src === file.src) referenced = true;
       return src;
     });
-    if (referenced) {
+    if (referenced || noteUsesHtmlFile(note, file.id)) {
       setError('此文件仍被媒体卡片或正文引用，请先删除相关内容。');
     } else if (window.confirm(`从此笔记移除「${file.path}」？`)) {
       onUpdate((current) => ({ ...current, files: noteFiles(current).filter((entry) => entry.id !== file.id) }));
     }
   };
+
+  const saveHtml = () => run(async () => {
+    if (!editing) return;
+    const path = noteFilePath(editing.path);
+    if (!/\.html?$/i.test(path)) throw new Error('HTML 文件名需要以 .html 或 .htm 结尾。');
+    if (files.some((file) => file.id !== editing.id && file.path === path)) throw new Error('此路径下已有文件。');
+    const src = await saveMediaBlob(new Blob([editing.html], { type: 'text/html' }), true);
+    const file = { id: editing.id ?? uid('file'), path, type: 'text/html', src };
+    onUpdate((current) => ({
+      ...current,
+      files: [...noteFiles(current).filter((entry) => entry.id !== file.id), file]
+    }));
+    setEditing(null);
+  });
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -120,12 +135,32 @@ export function NoteFilesDialog({ note, onUpdate, onClose }: NoteFilesDialogProp
             }} /></label>
           </div>
           {error && <p role="alert">{error}</p>}
+          <button type="button" disabled={busy} onClick={() => setEditing({
+            path: [directory.trim(), 'index.html'].filter(Boolean).join('/'),
+            html: '<h1>HTML 容器</h1>\n'
+          })}>新建 HTML</button>
+          {editing && (
+            <div className="doc-code-box">
+              <label>HTML 文件路径 <input value={editing.path} onChange={(e) => setEditing({ ...editing, path: e.target.value })} /></label>
+              <textarea className="doc-code-textarea" aria-label="HTML 源码" spellCheck={false} rows={12} value={editing.html}
+                onChange={(e) => setEditing({ ...editing, html: e.target.value })} />
+              <button type="button" disabled={busy} onClick={() => void saveHtml()}>保存 HTML</button>
+              <button type="button" onClick={() => setEditing(null)}>取消编辑</button>
+            </div>
+          )}
           {!files.length && <p>这篇笔记还没有文件。</p>}
           <div aria-label="文件清单">
             <FileTree files={files} render={(leaf) => {
               const file = files.find((entry) => entry.id === leaf.id)!;
               return <>
                 <span title={file.path}>{leaf.path}</span>{' '}
+                {isHtmlFile(file) && !missing?.has(file.src) && (
+                  <button type="button" disabled={busy} onClick={() => void run(async () => {
+                    const blob = await loadMediaBlob(file.src);
+                    if (!blob) throw new Error('HTML 入口附件缺失，请重新关联。');
+                    setEditing({ id: file.id, path: file.path, html: await blob.text() });
+                  })}>编辑 HTML</button>
+                )}
                 {missing?.has(file.src) && (
                   <label>附件缺失，重新关联 <input type="file" disabled={busy} onChange={(e) => {
                     const replacement = e.currentTarget.files?.[0];

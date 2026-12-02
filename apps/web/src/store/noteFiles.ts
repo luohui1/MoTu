@@ -1,5 +1,17 @@
 import type { NoteFile, NoteItem } from '../types';
 
+export function isHtmlFile(file: NoteFile): boolean {
+  return file.type === 'text/html' || /\.html?$/i.test(file.path);
+}
+
+export function noteUsesHtmlFile(note: NoteItem, fileId: string): boolean {
+  return [
+    ...(note.mapDoc?.mediaItems ?? []),
+    ...(note.inkDoc?.pages.flatMap((page) => page.media ?? []) ?? []),
+    ...(note.docDoc?.htmlCards ?? [])
+  ].some((card) => card.kind === 'html' && card.src === fileId);
+}
+
 export function noteFilePath(input: string): string {
   const parts = input.trim().replace(/\\/g, '/').split('/').map((part) => part.trim());
   if (parts.some((part) => !part || part === '.' || part === '..' || /[\x00-\x1f]/.test(part))) {
@@ -20,6 +32,7 @@ export function uniqueNoteFilePath(path: string, files: NoteFile[]): string {
 
 export function updateNoteMedia(note: NoteItem, replace: (src: string, kind: string, label?: string) => string): NoteItem {
   const media = <T extends { src: string; kind: string; caption?: string }>(item: T): T => {
+    if (item.kind === 'html') return item;
     const src = replace(item.src, item.kind, item.caption);
     return src === item.src ? item : { ...item, src };
   };

@@ -40,6 +40,7 @@ import { MathView } from '../formula/MathView';
 import { recognizeStrokesFormula } from '../formula/formulaOcr';
 import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
 import { mediaDrop } from '../components/mediaDrop';
+import { createHtmlCard, HtmlFileChoices } from '../components/HtmlCard';
 import type { SelectedShapePayload, ShapeStyleConfig } from '../components/ShapeStudioPanel';
 import { CanvasWidgetsOverlay } from '../components/CanvasWidgetsOverlay';
 import { FormulaWidgetsLayer } from '../formula/FormulaWidgetsLayer';
@@ -858,6 +859,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
               <CanvasWidgetsOverlay
                 shapes={curPage.shapes ?? []}
                 mediaItems={curPage.media ?? []}
+                files={note.files}
                 stickies={curPage.stickies ?? []}
                 dark={dark}
                 interactive={isHandMode}
@@ -1026,6 +1028,13 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
 
       {insertOpen && (
         <div className="popover-menu" style={{ position: 'absolute', top: 62, left: '50%', zIndex: 30 }}>
+          <HtmlFileChoices files={note.files} onInsert={(file) => {
+            const offset = ((curPage.media?.length ?? 0) % 5) * 24;
+            const card = createHtmlCard(file, 180 + offset, 220 + offset);
+            patchCurPage((page) => ({ ...page, media: [...(page.media ?? []), card] }));
+            setSelectedWidget({ kind: 'media', id: card.id });
+            setInsertOpen(false);
+          }} />
           <button type="button" title="原地插入可编辑公式组件" onClick={() => { setInsertOpen(false); openInlineMathOnInkPage(); }}>
             <FunctionIcon size={14} />公式
           </button>

@@ -1,0 +1,97 @@
+import type { NoteFile } from '../types';
+import { loadMediaBlob } from './storage';
+
+const cssUrl = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*?))\s*\)/gi;
+const cssImport = /(@import\s+)(?:"([^"]*)"|'([^']*)')/gi;
+
+function relativePath(from: string, path: string): string | null {
+  if (!path || /^[a-z][a-z\d+.-]*:|^\/\/|^#/i.test(path)) return null;
+  try {
+    const base = new URL(from.split('/').map(encodeURIComponent).join('/'), 'https://motu.invalid/');
+    const url = new URL(path, base);
+    return url.origin === base.origin ? decodeURIComponent(url.pathname.slice(1)) : null;
+  } catch {
+    return null;
+  }
+}
+
+function toDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function replaceAsync(source: string, pattern: RegExp, replace: (match: RegExpMatchArray) => Promise<string>) {
+  const matches = [...source.matchAll(pattern)];
+  const values = await Promise.all(matches.map(replace));
+  let index = 0;
+  return source.replace(pattern, () => values[index++]);
+}
+
+export async function buildHtmlPreview(entry: NoteFile, files: NoteFile[]): Promise<{ srcdoc: string; missing: string[] }> {
+  const html = await loadMediaBlob(entry.src);
+  if (!html) throw new Error('HTML 入口附件缺失，请到文件空间重新关联。');
+  const entries = new Map(files.map((file) => [file.path, file]));
+  const missing = new Set<string>();
+  const read = new Map<string, Promise<Blob | null>>();
+  const resource = async (path: string, from: string, type?: string, stack: string[] = []): Promise<string> => {
+    if (/^data:|^#/i.test(path)) return path;
+    const target = relativePath(from, path);
+    if (target === null || stack.includes(target)) return '';
+    const file = entries.get(target);
+    if (!file) {
+      missing.add(target);
+      return '';
+    }
+    if (!read.has(target)) read.set(target, loadMediaBlob(file.src));
+    const blob = await read.get(target);
+    if (!blob) {
+      missing.add(target);
+      return '';
+    }
+    if (type === 'text/css' || /\.css$/i.test(target)) {
+      const css = await rewriteCss(await blob.text(), target, [...stack, target]);
+      return toDataUrl(new Blob([css], { type: 'text/css' }));
+    }
+    return toDataUrl(type && blob.type !== type ? new Blob([blob], { type }) : blob);
+  };
+  const rewriteCss = async (css: string, from: string, stack: string[]) => {
+    const imports = await replaceAsync(css, cssImport, async ([, prefix, a, b]) =>
+      `${prefix}url("${await resource(a ?? b, from, 'text/css', stack) || 'data:text/css,'}")`);
+    return replaceAsync(imports, cssUrl, async ([, a, b, c]) =>
+      `url("${await resource(a ?? b ?? c, from, undefined, stack) || 'data:,'}")`);
+  };
+
+  const parser = document.createElement('template');
+  parser.innerHTML = await html.text();
+  parser.content.querySelectorAll('base, meta[http-equiv], iframe, frame, object, embed, link:not([rel~="stylesheet"])')
+    .forEach((element) => element.remove());
+  const elements = Array.from(parser.content.querySelectorAll('*'));
+  await Promise.all(elements.map(async (element) => {
+    const attrs = element.tagName === 'LINK' ? ['href'] : ['src', 'poster'];
+    await Promise.all(attrs.map(async (attr) => {
+      const value = element.getAttribute(attr);
+      if (!value) return;
+      const type = element.tagName === 'SCRIPT' ? 'text/javascript' : element.tagName === 'LINK' ? 'text/css' : undefined;
+      const url = await resource(value, entry.path, type);
+      if (url) element.setAttribute(attr, url);
+      else element.removeAttribute(attr);
+    }));
+    element.removeAttribute('srcset');
+    if (element.matches('a[href]:not([href^="#"]), area[href]:not([href^="#"])')) element.removeAttribute('href');
+    if (element.hasAttribute('style')) {
+      element.setAttribute('style', await rewriteCss(element.getAttribute('style')!, entry.path, []));
+    }
+    if (element.tagName === 'STYLE') element.textContent = await rewriteCss(element.textContent ?? '', entry.path, []);
+  }));
+
+  const policy = "default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob:; media-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'";
+  const keys = "<script>addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();parent.postMessage('motu-html-escape','*')}},true)</script>";
+  return {
+    srcdoc: `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">${keys}${parser.innerHTML}`,
+    missing: [...missing].sort()
+  };
+}

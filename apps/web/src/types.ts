@@ -215,7 +215,7 @@ export interface InkShapeItem {
 
 export interface CanvasMediaItem {
   id: string;
-  kind: 'image' | 'video';
+  kind: 'image' | 'video' | 'html';
   src: string;
   caption?: string;
   x: number;
@@ -351,6 +351,7 @@ export interface DocDocument {
   linkedNoteIds?: string[];
   formulas?: FormulaWidgetItem[];
   strokes?: InkStroke[];
+  htmlCards?: CanvasMediaItem[];
 }
 
 export interface StudyHighlight {

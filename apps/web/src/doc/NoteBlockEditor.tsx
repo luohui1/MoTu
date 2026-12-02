@@ -38,6 +38,7 @@ import {
   AiVisionPrefs,
   Appearance,
   BrushSettings,
+  CanvasMediaItem,
   DocBlock,
   DocBlockType,
   FormulaWidgetItem,
@@ -56,9 +57,11 @@ import { drawInkStroke, hitTestStroke } from '../ink/strokeRenderer';
 import { PenCaseDock } from '../ink/PenCaseDock';
 import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
 import { mediaDrop } from '../components/mediaDrop';
+import { createHtmlCard, HtmlFileChoices } from '../components/HtmlCard';
 import { SmartAudioPlayer, SmartImage, SmartVideoPlayer } from '../components/MediaRenderer';
 import type { SelectedShapePayload, ShapeStyleConfig } from '../components/ShapeStudioPanel';
-import { CanvasWidgetsOverlay } from '../components/CanvasWidgetsOverlay';
+import { CanvasWidgetsOverlay, type SelectedWidget } from '../components/CanvasWidgetsOverlay';
+import { cardAt, moveCardInk } from '../ink/cardInk';
 import { EditableMathBox } from '../formula/EditableMathBox';
 import { FormulaWidgetsLayer } from '../formula/FormulaWidgetsLayer';
 import { InlineFormulaAnchor, InlineMathToolbar } from '../formula/InlineMathToolbar';
@@ -470,6 +473,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   const [shapePickerBlockId, setShapePickerBlockId] = useState<string | null>(null);
   const [tocOpen, setTocOpen] = useState(false);
   const [insertMenuOpen, setInsertMenuOpen] = useState(false);
+  const [selectedWidget, setSelectedWidget] = useState<SelectedWidget>(null);
   const [moreBlocksOpen, setMoreBlocksOpen] = useState(false);
   const [canvasSel, setCanvasSel] = useState<{ kind: 'shape' | 'media' | 'sticky'; id: string } | null>(null);
   const [selectedFormulaId, setSelectedFormulaId] = useState<string | null>(null);
@@ -498,6 +502,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   const lastTextBlockIdRef = useRef<string | null>(null);
 
   const docStrokes = note.docDoc?.strokes ?? [];
+  const htmlCards = note.docDoc?.htmlCards ?? [];
   const docStrokesRef = useRef(docStrokes);
   docStrokesRef.current = docStrokes;
 
@@ -659,6 +664,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
     const strokeTool = effective as StrokeTool;
     activeStrokeRef.current = {
       id: uid('st'),
+      cardId: strokeTool === 'laser' ? undefined : cardAt(htmlCards, pt.x, pt.y),
       tool: strokeTool,
       color: activeBrush.color,
       width: strokeTool === 'laser' ? Math.max(4, activeBrush.size * 1.25) : activeBrush.size,
@@ -1190,6 +1196,19 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
     }));
   };
 
+  const changeHtmlCards = (cards: CanvasMediaItem[]) => {
+    const sync = (history: InkStroke[][]) => history.map((strokes) => moveCardInk(strokes, htmlCards, cards));
+    setUndoStack(sync);
+    setRedoStack(sync);
+    onUpdateNote((prev) => {
+      const doc = prev.docDoc ?? { blocks };
+      return {
+        ...prev, updatedAt: Date.now(),
+        docDoc: { ...doc, htmlCards: cards, strokes: moveCardInk(doc.strokes ?? [], doc.htmlCards ?? [], cards) }
+      };
+    });
+  };
+
   const handleInsertComponent = (type: DocBlockType) => {
     setInsertMenuOpen(false);
     if ((type === 'image' || type === 'video' || type === 'audio') && onOpenMediaModal) {
@@ -1295,6 +1314,13 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
         <>
           <div style={{ position: 'fixed', inset: 0, zIndex: 170 }} onClick={() => setInsertMenuOpen(false)} />
           <div className="doc-insert-popover">
+            <HtmlFileChoices files={note.files} onInsert={(file) => {
+              const offset = (htmlCards.length % 5) * 24;
+              const card = createHtmlCard(file, 72 + offset, 145 + offset);
+              changeHtmlCards([...htmlCards, card]);
+              setSelectedWidget({ kind: 'media', id: card.id });
+              setInsertMenuOpen(false);
+            }} />
             <button
               type="button"
               className="doc-insert-item"
@@ -1395,6 +1421,14 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
             }}
             onClick={() => isHandMode && setSelectedFormulaId(null)}
           >
+            {htmlCards.length > 0 && (
+              <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 17 }}>
+                <CanvasWidgetsOverlay shapes={[]} mediaItems={htmlCards} stickies={[]} files={note.files}
+                  dark={appearance === 'dark'} interactive={isHandMode} selected={selectedWidget}
+                  onSelect={setSelectedWidget} onChangeShapes={() => {}} onChangeStickies={() => {}}
+                  onChangeMedia={changeHtmlCards} />
+              </div>
+            )}
             {/* 全文纸面自由批注与荧光笔墨迹层（选择模式下零拦截，切换画笔即书写） */}
             <canvas
               ref={paperInkCanvasRef}
