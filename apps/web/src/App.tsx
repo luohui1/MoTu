@@ -225,6 +225,11 @@ const AuthenticatedWorkspace: React.FC<{
     try {
       const missing = await exportWorkspaceBackup(ws);
       if (reset) {
+        const warning = missing ? `（有 ${missing} 份 PDF 附件缺失）` : '';
+        if (!window.confirm(`请确认备份文件已保存${warning}。是否继续重置？`)) {
+          showToast('已取消重置，工作区未更改');
+          return;
+        }
         commitWs((prev) => {
           const fresh = createSeedWorkspace();
           return { ...fresh, prefs: { ...fresh.prefs, aiVision: prev.prefs.aiVision } };
