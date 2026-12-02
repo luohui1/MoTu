@@ -137,6 +137,7 @@ export interface StrokePoint {
 
 export interface InkStroke {
   id: string;
+  cardId?: string;
   tool: StrokeTool;
   color: string;
   width: number;

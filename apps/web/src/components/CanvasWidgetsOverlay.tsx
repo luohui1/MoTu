@@ -10,6 +10,7 @@ import {
   StickyNoteItem
 } from '../types';
 import { safeSvgViewBox } from '../store/storage';
+import { resizeCardBox, ResizeCorner } from '../ink/cardInk';
 import { SmartImage, SmartVideoPlayer } from './MediaRenderer';
 import {
   buildParametricSvg,
@@ -59,6 +60,7 @@ interface DragSession {
   origY: number;
   origW: number;
   origH: number;
+  corner?: ResizeCorner;
   origParamLen?: number;
   origParamWidth?: number;
   origParamHeight?: number;
@@ -72,6 +74,13 @@ const VIEW_PILLS: Array<{ id: ProjectionView; label: string }> = [
   { id: 'side', label: '侧视' },
   { id: 'top', label: '上面' }
 ];
+
+export function CardResizeHandles({ onResize }: { onResize: (event: React.PointerEvent, corner: ResizeCorner) => void }) {
+  return (['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
+    <div key={corner} className={`canvas-resize-handle corner-${corner}`} data-resize-corner={corner}
+      onPointerDown={(event) => onResize(event, corner)} title="拖拽调整卡片大小" />
+  ));
+}
 
 function magneticSnapAngle(val: number, targets: number[], threshold = 5): number {
   for (const t of targets) {
@@ -120,6 +129,8 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
     const onMove = (e: PointerEvent) => {
       const dx = (e.clientX - drag.startX) / scale;
       const dy = (e.clientY - drag.startY) / scale;
+      const resize = (minW: number, minH: number) =>
+        resizeCardBox({ id: drag.id, x: drag.origX, y: drag.origY, w: drag.origW, h: drag.origH }, drag.corner ?? 'se', dx, dy, minW, minH);
 
       if (drag.kind === 'param_axis') {
         onChangeShapes(
@@ -193,7 +204,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
               ? m
               : drag.mode === 'move'
                 ? { ...m, x: Math.round(drag.origX + dx), y: Math.round(drag.origY + dy) }
-                : { ...m, w: Math.max(120, Math.round(drag.origW + dx)), h: Math.max(84, Math.round(drag.origH + dy)) }
+                : { ...m, ...resize(120, 84) }
           )
         );
       } else {
@@ -203,7 +214,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
               ? st
               : drag.mode === 'move'
                 ? { ...st, x: Math.round(drag.origX + dx), y: Math.round(drag.origY + dy) }
-                : { ...st, w: Math.max(120, Math.round(drag.origW + dx)), h: Math.max(88, Math.round(drag.origH + dy)) }
+                : { ...st, ...resize(120, 88) }
           )
         );
       }
@@ -211,9 +222,11 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
     const onUp = () => setDrag(null);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     };
   }, [drag, scale, shapes, mediaItems, stickies, onChangeShapes, onChangeMedia, onChangeStickies]);
 
@@ -221,7 +234,8 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
     e: React.PointerEvent,
     kind: 'shape' | 'media' | 'sticky',
     mode: 'move' | 'resize',
-    item: { id: string; x: number; y: number; w: number; h: number }
+    item: { id: string; x: number; y: number; w: number; h: number },
+    corner?: ResizeCorner
   ) => {
     if (!interactive || e.pointerType === 'pen') return;
     e.stopPropagation();
@@ -235,7 +249,8 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
       origX: item.x,
       origY: item.y,
       origW: item.w,
-      origH: item.h
+      origH: item.h,
+      corner
     });
   };
 
@@ -807,11 +822,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                     <span>移除</span>
                   </button>
                 </div>
-                <div
-                  className="canvas-resize-handle"
-                  onPointerDown={(e) => startDrag(e, 'media', 'resize', m)}
-                  title="拖拽缩放尺寸"
-                />
+                <CardResizeHandles onResize={(e, corner) => startDrag(e, 'media', 'resize', m, corner)} />
               </>
             )}
           </div>
@@ -825,6 +836,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
         return (
           <div
             key={st.id}
+            data-sticky-id={st.id}
             style={{
               position: 'absolute',
               left: st.x,
@@ -859,6 +871,12 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                   setEditingId(null);
                 }}
                 onPointerDown={(e) => e.stopPropagation()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    setEditingId(null);
+                  }
+                }}
                 style={{
                   flex: 1,
                   width: '100%',
@@ -911,11 +929,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                     <Trash size={13} />
                   </button>
                 </div>
-                <div
-                  className="canvas-resize-handle"
-                  onPointerDown={(e) => startDrag(e, 'sticky', 'resize', st)}
-                  title="拖拽缩放便签"
-                />
+                <CardResizeHandles onResize={(e, corner) => startDrag(e, 'sticky', 'resize', st, corner)} />
               </>
             )}
           </div>

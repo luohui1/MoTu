@@ -33,6 +33,7 @@ import {
   StrokeTool
 } from '../types';
 import { drawInkStroke, exportInkPagePng, hitTestStroke } from './strokeRenderer';
+import { cardAt, moveCardInk } from './cardInk';
 import { EASTERN_INKS, PenCaseDock } from './PenCaseDock';
 import { uid } from '../store/storage';
 import { MathView } from '../formula/MathView';
@@ -307,7 +308,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     redrawCanvas();
   });
 
-  const toLocalCoords = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const toLocalCoords = (e: React.PointerEvent<HTMLElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     return {
       x: ((e.clientX - rect.left) / rect.width) * PAGE_W,
@@ -323,7 +324,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     return activeBrush.tool;
   };
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const handlePointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (e.button === 2) return;
     const effective = resolveEffectiveTool(e.pointerType);
     if (effective === 'hand') {
@@ -361,6 +362,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     const strokeTool = effective as StrokeTool;
     activeStrokeRef.current = {
       id: uid('st'),
+      cardId: strokeTool === 'laser' ? undefined : cardAt([...(curPage.media ?? []), ...(curPage.stickies ?? [])], pt.x, pt.y),
       tool: strokeTool,
       color: activeBrush.color,
       width: strokeTool === 'laser' ? Math.max(4, activeBrush.size * 1.25) : activeBrush.size,
@@ -372,7 +374,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     redrawCanvas();
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
     const effective = resolveEffectiveTool(e.pointerType);
     if (effective === 'hand') return;
 
@@ -791,15 +793,18 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
             overscrollBehavior: 'contain',
             display: 'flex',
             justifyContent: 'center',
+            alignItems: 'flex-start',
             padding: '70px 28px 132px',
             position: 'relative'
           }}
         >
           <div
             ref={sheetRef}
+            onPointerMove={(e) => { if (isHandMode && e.pointerType === 'pen') handlePointerMove(e); }}
+            onPointerUp={(e) => { if (isHandMode && e.pointerType === 'pen') handlePointerUp(); }}
             onPointerDown={(e) => {
               if (isHandMode && e.pointerType === 'pen') {
-                setBrush({ ...activeBrush, tool: activeBrush.lastPen });
+                handlePointerDown(e);
               } else if (isHandMode) {
                 setSelectedWidget(null);
               }
@@ -845,8 +850,8 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                   if (w) setSelectedFormulaId(null);
                 }}
                 onChangeShapes={(shapes) => patchCurPage((p) => ({ ...p, shapes }), 'save')}
-                onChangeMedia={(media) => patchCurPage((p) => ({ ...p, media }), 'save')}
-                onChangeStickies={(stickies) => patchCurPage((p) => ({ ...p, stickies }), 'save')}
+                onChangeMedia={(media) => patchCurPage((p) => ({ ...p, media, strokes: moveCardInk(p.strokes, p.media ?? [], media) }), 'save')}
+                onChangeStickies={(stickies) => patchCurPage((p) => ({ ...p, stickies, strokes: moveCardInk(p.strokes, p.stickies ?? [], stickies) }), 'save')}
               />
             </div>
 
@@ -856,8 +861,9 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                 width: '100%',
                 height: '100%',
                 display: 'block',
-                position: 'relative',
-                zIndex: isHandMode ? 1 : 3,
+                position: 'absolute',
+                inset: 0,
+                zIndex: isHandMode ? 7 : 3,
                 pointerEvents: isHandMode ? 'none' : 'auto',
                 touchAction: isHandMode ? 'pan-y' : 'none',
                 cursor: canvasCursor

@@ -2933,7 +2933,11 @@ textarea,
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24);
   cursor: nwse-resize;
   z-index: 25;
+  touch-action: none;
 }
+.canvas-resize-handle.corner-ne, .canvas-resize-handle.corner-nw { top: -6px; bottom: auto; }
+.canvas-resize-handle.corner-sw, .canvas-resize-handle.corner-nw { left: -6px; right: auto; }
+.canvas-resize-handle.corner-ne, .canvas-resize-handle.corner-sw { cursor: nesw-resize; }
 
 /* 移动端侧栏遮罩 */
 .sidebar-backdrop {
@@ -4488,7 +4492,6 @@ textarea,
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
 
 
 

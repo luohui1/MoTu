@@ -64,6 +64,7 @@ import {
 } from './layout';
 import { CardStyleModal, OutlineFloatPanel, ThemeSwatchModal } from './MindMapPanels';
 import { drawInkStroke, hitTestStroke } from '../ink/strokeRenderer';
+import { CardBox, cardAt, moveCardInk, resizeCardBox, ResizeCorner } from '../ink/cardInk';
 import { PenCaseDock } from '../ink/PenCaseDock';
 import { downloadText, uid } from '../store/storage';
 import { RichInlineText } from '../formula/MathView';
@@ -71,7 +72,7 @@ import { recognizeStrokesFormula } from '../formula/formulaOcr';
 import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
 import { SmartImage, SmartVideoPlayer } from '../components/MediaRenderer';
 import { ShapeStudioPanel, ShapeStyleConfig, SelectedShapePayload } from '../components/ShapeStudioPanel';
-import { CanvasWidgetsOverlay } from '../components/CanvasWidgetsOverlay';
+import { CanvasWidgetsOverlay, CardResizeHandles } from '../components/CanvasWidgetsOverlay';
 import { EditableMathBox } from '../formula/EditableMathBox';
 import { FormulaWidgetsLayer } from '../formula/FormulaWidgetsLayer';
 import { InlineFormulaAnchor, InlineMathToolbar } from '../formula/InlineMathToolbar';
@@ -261,7 +262,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const [dragState, setDragState] = useState<
     | null
     | { kind: 'pan'; startX: number; startY: number; origX: number; origY: number }
-    | { kind: 'node'; nodeId: string; startX: number; startY: number; origX: number; origY: number; moved: boolean }
+    | { kind: 'node'; nodeId: string; startX: number; startY: number; box: CardBox; corner?: ResizeCorner; moved: boolean }
     | { kind: 'frame'; frameId: string; startX: number; startY: number; origX: number; origY: number }
   >(null);
 
@@ -307,7 +308,14 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     return () => ro.disconnect();
   }, []);
 
-  const commitDoc = (next: MapDocument) => {
+  const withNodeInk = (previous: MapDocument, next: MapDocument): MapDocument =>
+    previous.nodes === next.nodes ? next : {
+      ...next,
+      strokes: moveCardInk(next.strokes, previous.nodes.map(measureNodeBox), next.nodes.map(measureNodeBox))
+    };
+
+  const commitDoc = (draft: MapDocument) => {
+    const next = withNodeInk(docRef.current, draft);
     setUndoStack((s) => [...s.slice(-39), doc]);
     setRedoStack([]);
     setDoc(next);
@@ -679,7 +687,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     const nextNodes = doc.nodes.map((n) => (n.id === targetId ? { ...n, title: clean } : n));
     const isRoot = target.parentId === null && doc.nodes[0]?.id === target.id;
     const untitled = !note.title || note.title === '未命名' || note.title === '未命名导图';
-    const nextDoc = { ...doc, nodes: nextNodes };
+    const nextDoc = withNodeInk(doc, { ...doc, nodes: nextNodes });
     setUndoStack((s) => [...s.slice(-39), doc]);
     setRedoStack([]);
     setDoc(nextDoc);
@@ -844,6 +852,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     ctx.scale(zoom, zoom);
 
     doc.strokes.forEach((s) => {
+      if (s.cardId && doc.nodes.some((node) => node.id === s.cardId) && !visibleIds.has(s.cardId)) return;
       drawInkStroke(ctx, s, false);
       if (lassoIds.includes(s.id)) {
         const xs = s.points.map((p) => p.x);
@@ -929,8 +938,10 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       e.currentTarget.setPointerCapture(e.pointerId);
       setLassoIds([]);
       const toolToUse: StrokeTool = isPenToolActive ? (activeBrush.tool as StrokeTool) : activeBrush.lastPen;
+      const cards = [...(doc.mediaItems ?? []), ...(doc.stickies ?? []), ...boxMap.values()];
       activeStrokeRef.current = {
         id: uid('mk'),
+        cardId: toolToUse === 'laser' ? undefined : cardAt(cards, wx, wy),
         tool: toolToUse,
         color: activeBrush.color,
         width: activeBrush.size,
@@ -995,12 +1006,16 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       const dx = (e.clientX - dragState.startX) / zoom;
       const dy = (e.clientY - dragState.startY) / zoom;
       const snap = (val: number) => (gridSnap ? Math.round(val / 8) * 8 : Math.round(val));
-      const nx = snap(dragState.origX + dx);
-      const ny = snap(dragState.origY + dy);
       setDragState({ ...dragState, moved: true });
-      setDoc((prev) => ({
+      setDoc((prev) => withNodeInk(prev, {
         ...prev,
-        nodes: prev.nodes.map((n) => (n.id === dragState.nodeId ? { ...n, x: nx, y: ny } : n))
+        nodes: prev.nodes.map((n) => {
+          if (n.id !== dragState.nodeId) return n;
+          const box = dragState.box;
+          return dragState.corner
+            ? { ...n, ...resizeCardBox(box, dragState.corner, dx, dy, 90, measureNodeBox({ ...n, h: undefined }).h) }
+            : { ...n, x: snap(box.x + dx), y: snap(box.y + dy) };
+        })
       }));
     } else if (dragState.kind === 'frame') {
       const dx = (e.clientX - dragState.startX) / zoom;
@@ -1297,6 +1312,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         onPointerDown={handleViewportPointerDown}
         onPointerMove={handleViewportPointerMove}
         onPointerUp={handleViewportPointerUp}
+        onPointerCancel={handleViewportPointerUp}
       >
         {/* 点阵底纹 */}
         <div
@@ -1609,14 +1625,14 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             }}
             onChangeMedia={(mediaItems) => {
               setDoc((d) => {
-                const next = { ...d, mediaItems };
+                const next = { ...d, mediaItems, strokes: moveCardInk(d.strokes, d.mediaItems ?? [], mediaItems) };
                 onUpdateNote({ mapDoc: next, updatedAt: Date.now() });
                 return next;
               });
             }}
             onChangeStickies={(stickies) => {
               setDoc((d) => {
-                const next = { ...d, stickies };
+                const next = { ...d, stickies, strokes: moveCardInk(d.strokes, d.stickies ?? [], stickies) };
                 onUpdateNote({ mapDoc: next, updatedAt: Date.now() });
                 return next;
               });
@@ -1680,13 +1696,14 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   setSelectedRelId(null);
                   setSelectedFrameId(null);
                   if (!isEdit) {
+                    e.preventDefault();
+                    e.currentTarget.setPointerCapture(e.pointerId);
                     setDragState({
                       kind: 'node',
                       nodeId: n.id,
                       startX: e.clientX,
                       startY: e.clientY,
-                      origX: n.x,
-                      origY: n.y,
+                      box,
                       moved: false
                     });
                   }
@@ -1719,6 +1736,15 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   pointerEvents: isHand || isPenToolActive ? 'auto' : 'none'
                 }}
               >
+                {isSel && !isEdit && (
+                  <CardResizeHandles onResize={(e, corner) => {
+                    if (e.pointerType === 'pen') return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    setDragState({ kind: 'node', nodeId: n.id, startX: e.clientX, startY: e.clientY, box, corner, moved: false });
+                  }} />
+                )}
                 {n.imageUrl && (
                   <SmartImage
                     src={n.imageUrl}
