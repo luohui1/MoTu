@@ -92,6 +92,7 @@ interface MindMapEditorProps {
   hidePenDock?: boolean;
   compact?: boolean;
   embedded?: boolean;
+  suspendShortcuts?: boolean;
   externalSyncTick?: number;
   selectedIdOverride?: string | null;
   onSelectNodeId?: (id: string | null) => void;
@@ -118,6 +119,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   hidePenDock = false,
   compact = false,
   embedded = false,
+  suspendShortcuts = false,
   externalSyncTick,
   selectedIdOverride,
   onSelectNodeId,
@@ -802,8 +804,10 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (suspendShortcuts || e.defaultPrevented) return;
+      const target = e.target;
+      if (target instanceof HTMLElement &&
+        (target.isContentEditable || target.closest('input, textarea, select, [role="dialog"]'))) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) handleRedo();

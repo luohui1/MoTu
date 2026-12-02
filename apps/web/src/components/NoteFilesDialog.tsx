@@ -126,7 +126,7 @@ export function NoteFilesDialog({ note, onUpdate, onClose }: NoteFilesDialogProp
       <section className="modal-card" role="dialog" aria-modal="true" aria-label="笔记文件空间" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <strong>{note.title || '无标题笔记'} · 文件空间</strong>
-          <button className="icon-round-btn" type="button" onClick={onClose} aria-label="关闭文件空间"><X size={16} /></button>
+          <button className="icon-round-btn" type="button" autoFocus onClick={onClose} aria-label="关闭文件空间"><X size={16} /></button>
         </div>
         <div className="modal-body">
           <div onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}

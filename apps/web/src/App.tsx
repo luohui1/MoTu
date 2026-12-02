@@ -645,6 +645,7 @@ const AuthenticatedWorkspace: React.FC<{
     return (
       <MindMapEditor
         key={editorKey}
+        suspendShortcuts={!!fileSpaceNote}
         note={targetNote}
         themes={themes}
         shapesCatalog={shapesCatalog}
