@@ -811,6 +811,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       if (target instanceof HTMLElement &&
         (target.isContentEditable || target.closest('input, textarea, select, [role="dialog"]'))) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        if (!(e.shiftKey ? redoStack : undoStack).length) return;
         e.preventDefault();
         if (e.shiftKey) handleRedo();
         else handleUndo();

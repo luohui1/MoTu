@@ -607,6 +607,7 @@ const AuthenticatedWorkspace: React.FC<{
             onChangeBrush={setBrushSettings}
             hidePenDock={opts?.hidePenDock}
             compact={opts?.compact}
+            suspendShortcuts={!!fileSpaceNote || targetNote.id !== focusedNote?.id}
             aiVision={aiVision}
             onUpdateNote={(patch) =>
               commitWs((prev) => ({
@@ -654,7 +655,7 @@ const AuthenticatedWorkspace: React.FC<{
       <MindMapEditor
         key={editorKey}
         htmlInsertRef={htmlInsertRef}
-        suspendShortcuts={!!fileSpaceNote}
+        suspendShortcuts={!!fileSpaceNote || targetNote.id !== focusedNote?.id}
         note={targetNote}
         themes={themes}
         shapesCatalog={shapesCatalog}
@@ -687,6 +688,7 @@ const AuthenticatedWorkspace: React.FC<{
             className={`motu-split-pane ${focusedSplitSide === 'left' ? 'focused' : ''}`}
             style={{ width: `calc(${leftPct}% - 3px)` }}
             onPointerDownCapture={() => setFocusedSplitSide('left')}
+            onFocusCapture={() => setFocusedSplitSide('left')}
           >
             {renderNoteEditor(activeNote, {
               hidePenDock: focusedSplitSide !== 'left',
@@ -698,6 +700,7 @@ const AuthenticatedWorkspace: React.FC<{
             className={`motu-split-pane ${focusedSplitSide === 'right' ? 'focused' : ''}`}
             style={{ width: `calc(${100 - leftPct}% - 3px)` }}
             onPointerDownCapture={() => setFocusedSplitSide('right')}
+            onFocusCapture={() => setFocusedSplitSide('right')}
           >
             {renderNoteEditor(splitNote, {
               hidePenDock: focusedSplitSide !== 'right',
