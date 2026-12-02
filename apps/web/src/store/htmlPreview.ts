@@ -49,9 +49,12 @@ function srcsetCandidates(value: string): [string, string][] {
   return candidates;
 }
 
-export async function buildHtmlPreview(entry: NoteFile, files: NoteFile[]): Promise<{ srcdoc: string; missing: string[] }> {
+async function processHtml(entry: NoteFile, files: NoteFile[], dependencies?: Set<string>) {
   const html = await loadMediaBlob(entry.src);
-  if (!html) throw new Error('HTML 入口附件缺失，请到文件空间重新关联。');
+  if (!html) {
+    if (dependencies) return { srcdoc: '', missing: [] };
+    throw new Error('HTML 入口附件缺失，请到文件空间重新关联。');
+  }
   const entries = new Map(files.map((file) => [file.path, file]));
   const missing = new Set<string>();
   const read = new Map<string, Promise<Blob | null>>();
@@ -59,6 +62,9 @@ export async function buildHtmlPreview(entry: NoteFile, files: NoteFile[]): Prom
     if (/^data:|^#/i.test(path)) return path;
     const target = relativePath(from, path);
     if (target === null || stack.includes(target)) return '';
+    dependencies?.add(target);
+    const stylesheet = type === 'text/css' || /\.css$/i.test(target);
+    if (dependencies && !stylesheet) return '';
     const file = entries.get(target);
     if (!file) {
       missing.add(target);
@@ -70,9 +76,9 @@ export async function buildHtmlPreview(entry: NoteFile, files: NoteFile[]): Prom
       missing.add(target);
       return '';
     }
-    if (type === 'text/css' || /\.css$/i.test(target)) {
+    if (stylesheet) {
       const css = await rewriteCss(await blob.text(), target, [...stack, target]);
-      return toDataUrl(new Blob([css], { type: 'text/css' }));
+      return dependencies ? '' : toDataUrl(new Blob([css], { type: 'text/css' }));
     }
     return toDataUrl(type && blob.type !== type ? new Blob([blob], { type }) : blob);
   };
@@ -122,4 +128,14 @@ export async function buildHtmlPreview(entry: NoteFile, files: NoteFile[]): Prom
     srcdoc: `<!doctype html>${parser.documentElement.outerHTML}`,
     missing: [...missing].sort()
   };
+}
+
+export function buildHtmlPreview(entry: NoteFile, files: NoteFile[]) {
+  return processHtml(entry, files);
+}
+
+export async function htmlFileDependencies(entry: NoteFile, files: NoteFile[]): Promise<Set<string>> {
+  const dependencies = new Set<string>();
+  await processHtml(entry, files, dependencies);
+  return dependencies;
 }

@@ -4,6 +4,7 @@ import type { NoteFile, NoteItem } from '../types';
 import { isHtmlFile, noteFilePath, noteFiles, noteUsesHtmlFile, uniqueNoteFilePath, updateNoteMedia } from '../store/noteFiles';
 import { loadMediaBlob, saveMediaBlob, uid } from '../store/storage';
 import { addHtmlTemplate, HTML_TEMPLATE_NAMES, prepareHtmlTemplate, type HtmlTemplateKind } from '../store/htmlTemplates';
+import { htmlFileDependencies } from '../store/htmlPreview';
 
 interface NoteFilesDialogProps {
   note: NoteItem;
@@ -89,18 +90,26 @@ export function NoteFilesDialog({ note, onUpdate, onClose }: NoteFilesDialogProp
     }, true);
   });
 
-  const remove = (file: NoteFile) => {
+  const remove = (file: NoteFile) => run(async () => {
     let referenced = false;
     updateNoteMedia(note, (src) => {
       if (src === file.src) referenced = true;
       return src;
     });
     if (referenced || noteUsesHtmlFile(note, file.id)) {
-      setError('此文件仍被媒体卡片或正文引用，请先删除相关内容。');
-    } else if (window.confirm(`从此笔记移除「${file.path}」？`)) {
+      throw new Error('此文件仍被媒体卡片或正文引用，请先删除相关内容。');
+    }
+    const entries = files.filter((entry) => entry.id !== file.id && isHtmlFile(entry));
+    const affected = await Promise.all(entries.map(async (entry) => {
+      if (missing?.has(entry.src)) return null;
+      return (await htmlFileDependencies(entry, files)).has(file.path) ? entry.path : null;
+    }));
+    const affectedPaths = affected.filter(Boolean);
+    const warning = affectedPaths.length ? `\n以下 HTML 文件引用了此附件，移除后可能无法正常显示：\n${affectedPaths.join('\n')}` : '';
+    if (window.confirm(`从此笔记移除「${file.path}」？${warning}`)) {
       onUpdate((current) => ({ ...current, files: noteFiles(current).filter((entry) => entry.id !== file.id) }));
     }
-  };
+  });
 
   const saveHtml = () => run(async () => {
     if (!editing) return;
