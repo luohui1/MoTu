@@ -4,8 +4,6 @@ import { createHtmlCard, HtmlFileChoices, type HtmlCardInsertHandler } from '../
 import { useDismiss } from '../hooks/useDismiss';
 import {
   ArrowBendUpRight,
-  ArrowLeft,
-  CheckSquare,
   Copy,
   CornersOut,
   DotsSixVertical,
@@ -22,6 +20,7 @@ import {
   PencilSimple,
   Plus,
   Shapes,
+  SidebarSimple,
   SlidersHorizontal,
   Sparkle,
   Trash,
@@ -143,7 +142,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   onOpenMediaModal,
   onOpenDemoHub,
   htmlInsertRef,
-  onBack,
+  onBack: _onBack,
   onUpdateNote
 }) => {
   const initialDoc: MapDocument = note.mapDoc?.nodes?.length
@@ -240,7 +239,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [layoutOpen, setLayoutOpen] = useState(false);
-  const [titleDraft, setTitleDraft] = useState(note.title);
+  const titleDraft = note.title;
   // 控制近场浮动条可手动关闭、打字完不自动挡路、且支持自由拖拽偏移
   const [ctxBarHiddenForId, setCtxBarHiddenForId] = useState<string | null>(null);
   const [ctxBarOffset, setCtxBarOffset] = useState<{ x: number; y: number } | null>(null);
@@ -336,10 +335,6 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     () => resolveThemeVariant(themes, note.themeId, dark ? 'dark' : 'light'),
     [themes, note.themeId, dark]
   );
-
-  useEffect(() => {
-    setTitleDraft(note.title);
-  }, [note.id, note.title]);
 
   useEffect(() => {
     if (externalSyncTick && note.mapDoc) {
@@ -872,7 +867,6 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     setDoc(nextDoc);
 
     if (isRoot && clean.length > 0 && untitled) {
-      setTitleDraft(clean);
       onUpdateNote({ title: clean, mapDoc: nextDoc, updatedAt: Date.now() });
     } else {
       onUpdateNote({ mapDoc: nextDoc, updatedAt: Date.now() });
@@ -2612,11 +2606,11 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   borderLeft: cardBorder,
                   padding: isRoot ? '11px 18px' : isDeepBranch ? '7px 12px' : '9px 15px',
                   boxShadow: isSel
-                    ? '0 0 0 3px rgba(37, 99, 235, 0.16), var(--shadow-card)'
-                    : isRoot
-                      ? '0 10px 24px rgba(37, 99, 235, 0.18)'
+                    ? '0 0 0 3px rgba(37, 99, 235, 0.18), var(--shadow-card-hover)'
+                    : isRoot || solid
+                      ? 'inset 0 1.5px 0.5px rgba(255, 255, 255, 0.36), inset 0 -1.5px 1px rgba(15, 23, 42, 0.16), 0 12px 26px -6px rgba(37, 99, 235, 0.28)'
                       : isDeepBranch
-                        ? '0 1px 3px rgba(15, 23, 42, 0.04)'
+                        ? 'inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 2px 6px rgba(15, 32, 68, 0.05)'
                         : 'var(--shadow-card)',
                   color: n.textColor ?? (solid ? '#FFFFFF' : 'var(--text-primary)')
                 }}
@@ -3195,31 +3189,50 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           }}
         />
 
-        {/* 全局统一三段式顶栏：左标题 · 居中核心创作岛 · 右视图与更多 */}
+        {/* 全局统一三段式液态玻璃浮岛：左大纲与检索 · 中核心创作岛 · 右视图与导出（返回与改名已收归顶部全局页签栏） */}
         <header className="unified-topbar" ref={topbarRef}>
-          {!embedded ? (
-            <div className="unified-topbar-left" onPointerDown={(e) => e.stopPropagation()}>
-              <button type="button" className="icon-round-btn" style={{ width: 30, height: 30 }} onClick={onBack} title="返回书案">
-                <ArrowLeft size={16} />
-              </button>
-              <input
-                className="editor-title-input"
-                style={{ maxWidth: 168 }}
-                value={titleDraft}
-                placeholder="未命名导图"
-                onChange={(e) => setTitleDraft(e.target.value)}
-                onBlur={() => onUpdateNote({ title: titleDraft.trim() })}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    onUpdateNote({ title: titleDraft.trim() });
-                    e.currentTarget.blur();
-                  }
+          <div className="unified-topbar-left" onPointerDown={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className={`unified-tool-btn ${outlineOpen ? 'active' : ''}`}
+              onClick={() => {
+                setOutlineOpen((o) => !o);
+                setSearchOpen(false);
+              }}
+              title="切换卡片目录大纲"
+            >
+              <SidebarSimple size={14} />
+              <span>大纲</span>
+            </button>
+            <button
+              type="button"
+              className={`icon-round-btn ${searchOpen ? 'active' : ''}`}
+              style={{ width: 30, height: 30 }}
+              onClick={() => {
+                setSearchOpen((v) => !v);
+                setOutlineOpen(false);
+              }}
+              title="检索导图卡片"
+            >
+              <MagnifyingGlass size={15} />
+            </button>
+            {compact && !embedded && (
+              <span
+                style={{
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: 'var(--text-secondary)',
+                  maxWidth: 110,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  padding: '0 6px 0 2px'
                 }}
-              />
-            </div>
-          ) : (
-            <div style={{ width: 8 }} />
-          )}
+              >
+                {note.title || '未命名导图'}
+              </span>
+            )}
+          </div>
 
           <div className="unified-tool-island" onPointerDown={(e) => e.stopPropagation()}>
             <button
@@ -3291,25 +3304,17 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           <div className="unified-topbar-right" onPointerDown={(e) => e.stopPropagation()}>
             <button
               type="button"
-              className={`icon-round-btn ${searchOpen ? 'active' : ''}`}
-              style={{ width: 30, height: 30 }}
-              onClick={() => setSearchOpen((v) => !v)}
-              title="节点搜索"
-            >
-              <MagnifyingGlass size={15} />
-            </button>
-            <button
-              type="button"
-              className={`icon-round-btn ${layoutOpen ? 'active' : ''}`}
-              style={{ width: 30, height: 30 }}
+              className={`unified-tool-btn ${layoutOpen ? 'active' : ''}`}
               onClick={() => {
                 setLayoutOpen((o) => !o);
                 setTopMoreOpen(false);
                 setCompMenuOpen(false);
+                setWireframeMenuOpen(false);
               }}
               title="视图与自动排版"
             >
-              <TreeStructure size={15} />
+              <TreeStructure size={14} />
+              <span>排版</span>
             </button>
             <button
               type="button"
@@ -3319,8 +3324,9 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 setTopMoreOpen((o) => !o);
                 setLayoutOpen(false);
                 setCompMenuOpen(false);
+                setWireframeMenuOpen(false);
               }}
-              title="更多功能与导出"
+              title="画布外观与导出"
             >
               <DotsThree size={17} weight="bold" />
             </button>
@@ -3463,25 +3469,12 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
               <NoteIcon size={14} />
               <span>贴入彩色便利贴</span>
             </button>
-            <button
-              onClick={() => {
-                addFrame();
-                setCompMenuOpen(false);
-              }}
-            >
-              <Plus size={14} />
-              <span>概念分组框</span>
-            </button>
-            <button onClick={insertSummaryBracket}>
-              <TreeStructure size={14} />
-              <span>分支括弧总结 &#123; &#125;</span>
-            </button>
           </div>
         )}
 
-        {/* 右上角统一收敛菜单：视图与排版 / 更多设置与导出 */}
+        {/* 右上角统一收敛菜单：视图与自动排版 / 画布外观与导出 */}
         {layoutOpen && (
-          <div className="popover-menu" style={{ top: 62, right: 52, position: 'absolute', width: 204 }} onPointerDown={(e) => e.stopPropagation()}>
+          <div className="popover-menu" style={{ top: 62, right: 50, position: 'absolute', width: 208 }} onPointerDown={(e) => e.stopPropagation()}>
             <button
               onClick={() => {
                 commitDoc({ ...doc, nodes: autoLayoutNodes(doc.nodes, doc.layout ?? 'logic-right') });
@@ -3494,10 +3487,6 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             <button onClick={() => { fitAll(); setLayoutOpen(false); }}>
               <CornersOut size={14} />
               <span>适应全图视野</span>
-            </button>
-            <button onClick={() => { setOutlineOpen((o) => !o); setLayoutOpen(false); }}>
-              <TreeStructure size={14} />
-              <span>{outlineOpen ? '✓ 隐藏目录大纲' : '显示目录大纲'}</span>
             </button>
             <button onClick={() => { setShowStrokes((s) => !s); setLayoutOpen(false); }}>
               <Eye size={14} />
@@ -3554,17 +3543,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         )}
 
         {topMoreOpen && (
-          <div className="popover-menu" style={{ top: 62, right: 14, position: 'absolute', width: 204 }} onPointerDown={(e) => e.stopPropagation()}>
-            {shapesCatalog.length > 0 && (
-              <button onClick={() => { setTopMoreOpen(false); setShapesOpen(true); setDetailOpen(false); }}>
-                <Shapes size={14} />
-                <span>图形与立体几何工作台</span>
-              </button>
-            )}
-            <button onClick={() => { setDetailOpen((d) => !d); setShapesOpen(false); setTopMoreOpen(false); }}>
-              <SlidersHorizontal size={14} />
-              <span>卡片属性与待办详情</span>
-            </button>
+          <div className="popover-menu" style={{ top: 62, right: 14, position: 'absolute', width: 196 }} onPointerDown={(e) => e.stopPropagation()}>
             <button onClick={() => { setThemeOpen(true); setTopMoreOpen(false); }}>
               <Palette size={14} />
               <span>画布纸纹配色</span>
@@ -3966,25 +3945,10 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
               <PencilSimple size={14} />
               <span>编辑</span>
             </button>
-            <button onClick={() => setLinkFromId(selectedNode.id)}>
-              <ArrowBendUpRight size={14} />
-              <span>连线</span>
+            <button onClick={() => openInlineMathForNode(selectedNode.id)} title="在当前卡片插入或编辑公式">
+              <FunctionIcon size={14} />
+              <span>公式</span>
             </button>
-            {selectedNode.parentId && (
-              <button
-                onClick={() => {
-                  const pb = boxMap.get(selectedNode.parentId!);
-                  const cb = boxMap.get(selectedNode.id);
-                  if (!pb || !cb) return;
-                  const { mx, my } = buildTreeBezierPath(pb, cb, doc.layout);
-                  setEditingEdge({ kind: 'tree', id: selectedNode.id, x: mx, y: my, draft: selectedNode.edgeLabel ?? '' });
-                }}
-                title="在连向此卡片的导图分支线上加文字或 $公式$"
-              >
-                <PencilSimple size={14} />
-                <span>连线加字</span>
-              </button>
-            )}
             <button
               onClick={() => {
                 if (onOpenMediaModal) {
@@ -4000,18 +3964,18 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   fileInputRef.current?.click();
                 }
               }}
-              title="为当前卡片插入图片或视频"
+              title="为当前卡片挂载图片或视频"
             >
               <ImageIcon size={14} />
-              <span>图片/视频</span>
+              <span>媒体</span>
             </button>
             <span style={{ width: 1, height: 16, background: 'var(--line-subtle)', margin: '0 2px' }} />
             <div style={{ position: 'relative' }}>
-              <button onClick={() => setCtxMoreOpen((o) => !o)} style={{ padding: '0 7px' }}>
+              <button onClick={() => setCtxMoreOpen((o) => !o)} style={{ padding: '0 7px' }} title="更多卡片操作">
                 <DotsThree size={16} weight="bold" />
               </button>
               {ctxMoreOpen && (
-                <div className="popover-menu" style={{ position: 'absolute', right: 0, bottom: 40, top: 'auto' }}>
+                <div className="popover-menu" style={{ position: 'absolute', right: 0, bottom: 42, top: 'auto' }}>
                   <button
                     onClick={() => {
                       setDetailOpen(true);
@@ -4020,18 +3984,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                     }}
                   >
                     <SlidersHorizontal size={14} />
-                    <span>详情、待办与标签</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      patchNode(selectedNode.id, {
-                        todos: [...(selectedNode.todos ?? []), { id: uid('ntd'), text: '新建检查项', checked: false }]
-                      });
-                      setCtxMoreOpen(false);
-                    }}
-                  >
-                    <CheckSquare size={14} />
-                    <span>添加卡片待办项</span>
+                    <span>备注、待办与标签</span>
                   </button>
                   <button
                     onClick={() => {
@@ -4141,9 +4094,9 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           />
         )}
 
-        {/* 悬浮节点检索框 */}
+        {/* 悬浮节点检索框（锚定于左上大纲/检索胶囊正下方，空间指向一致） */}
         {searchOpen && (
-          <div className="map-detail-drawer" style={{ top: 64, right: 14, bottom: 'auto', width: 290, maxHeight: 320 }} onPointerDown={(e) => e.stopPropagation()}>
+          <div className="map-detail-drawer" style={{ top: 64, left: 14, right: 'auto', bottom: 'auto', width: 286, maxHeight: 320 }} onPointerDown={(e) => e.stopPropagation()}>
             <div className="drawer-head">
               <span>检索卡片 ({doc.nodes.length})</span>
               <button className="icon-round-btn" style={{ width: 26, height: 26 }} onClick={() => setSearchOpen(false)}>

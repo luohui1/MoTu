@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import {
-  ArrowLeft,
-  DotsThree,
+  CaretLeft,
+  CaretRight,
   DownloadSimple,
   Eye,
   EyeSlash,
@@ -11,6 +11,7 @@ import {
   MagicWand,
   Note as NoteIcon,
   Plus,
+  Shapes,
   SidebarSimple,
   Sparkle,
   Trash,
@@ -90,7 +91,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   onOpenMediaModal,
   onOpenDemoHub,
   htmlInsertRef,
-  onBack,
+  onBack: _onBack,
   onUpdateNote
 }) => {
   const initialDoc: InkDocument = note.inkDoc?.pages?.length
@@ -118,13 +119,11 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   const [paperModal, setPaperModal] = useState(false);
   const [railOpen, setRailOpen] = useState(false);
   const [shapesOpen, setShapesOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
   const [insertOpen, setInsertOpen] = useState(false);
   const insertBtnRef = useRef<HTMLButtonElement>(null);
   const insertMenuRef = useRef<HTMLDivElement>(null);
   useDismiss(insertOpen, () => {
     setInsertOpen(false);
-    setMoreOpen(false);
   }, [insertBtnRef, insertMenuRef]);
   const [selectedWidget, setSelectedWidget] = useState<
     | { kind: 'shape'; id: string }
@@ -691,12 +690,9 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
       {...mediaDrop(insertMedia)}
       style={{ position: 'relative', height: '100%', flex: 1, minWidth: 0, overflow: 'hidden', background: 'var(--bg-canvas)' }}
     >
-      {/* 统一三段式顶栏 */}
+      {/* 统一三段式液态玻璃浮岛：左页码导航 · 中插入创作 · 右底纸与导出（返回与改名统一收归顶部全局页签栏） */}
       <header className="unified-topbar">
         <div className="unified-topbar-left">
-          <button type="button" className="icon-round-btn" style={{ width: 30, height: 30 }} onClick={onBack} title="返回书案">
-            <ArrowLeft size={16} />
-          </button>
           <button
             type="button"
             className={`icon-round-btn ${railOpen ? 'active' : ''}`}
@@ -706,29 +702,54 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
           >
             <SidebarSimple size={15} />
           </button>
-          <input
-            className="editor-title-input"
-            style={{ maxWidth: 138 }}
-            value={titleDraft}
-            placeholder="未命名手写手账"
-            onChange={(e) => setTitleDraft(e.target.value)}
-            onBlur={() => onUpdateNote({ title: titleDraft.trim() || '未命名手写手账' })}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                onUpdateNote({ title: titleDraft.trim() || '未命名手写手账' });
-                e.currentTarget.blur();
-              }
-            }}
-          />
+          {doc.pages.length > 1 && (
+            <button
+              type="button"
+              className="icon-round-btn"
+              style={{ width: 26, height: 26 }}
+              disabled={pageIdx <= 0}
+              onClick={() => setPageIdx((i) => Math.max(0, i - 1))}
+              title="上一页"
+            >
+              <CaretLeft size={13} />
+            </button>
+          )}
           <span className="saved-chip" style={{ fontVariantNumeric: 'tabular-nums' }}>
-            {pageIdx + 1}/{doc.pages.length}
+            第 {pageIdx + 1} / {doc.pages.length} 页
           </span>
+          {doc.pages.length > 1 && (
+            <button
+              type="button"
+              className="icon-round-btn"
+              style={{ width: 26, height: 26 }}
+              disabled={pageIdx >= doc.pages.length - 1}
+              onClick={() => setPageIdx((i) => Math.min(doc.pages.length - 1, i + 1))}
+              title="下一页"
+            >
+              <CaretRight size={13} />
+            </button>
+          )}
+          <button
+            type="button"
+            className="icon-round-btn"
+            style={{ width: 28, height: 28 }}
+            onClick={addPage}
+            title="新增空白手写页"
+          >
+            <Plus size={14} weight="bold" />
+          </button>
         </div>
 
         <div className="unified-tool-island">
-          <button ref={insertBtnRef} type="button" className={`unified-tool-btn ${insertOpen ? 'active' : ''}`} aria-expanded={insertOpen}
-            onClick={() => { setInsertOpen((open) => !open); setMoreOpen(false); }}>
-            <Plus size={14} weight="bold" /><span>插入</span>
+          <button
+            ref={insertBtnRef}
+            type="button"
+            className={`unified-tool-btn ${insertOpen ? 'active' : ''}`}
+            aria-expanded={insertOpen}
+            onClick={() => setInsertOpen((open) => !open)}
+          >
+            <Plus size={14} weight="bold" />
+            <span>插入</span>
           </button>
         </div>
 
@@ -736,9 +757,6 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
           <button type="button" className="unified-tool-btn" onClick={() => setPaperModal(true)} title="切换手写底纸">
             <FileText size={14} />
             <span>{activePaper?.name ?? '纸张'}</span>
-          </button>
-          <button type="button" className="icon-round-btn" style={{ width: 30, height: 30 }} onClick={addPage} title="新增一页">
-            <Plus size={15} />
           </button>
           <button
             type="button"
@@ -1069,13 +1087,8 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
             <NoteIcon size={14} />便签
           </button>
           {shapesCatalog.length > 0 && (
-            <button type="button" aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)}>
-              <DotsThree size={14} weight="bold" />更多
-            </button>
-          )}
-          {moreOpen && (
             <button type="button" onClick={() => { setInsertOpen(false); setShapesOpen(true); }}>
-              图形与立体几何工作台
+              <Shapes size={14} />图形与立体几何
             </button>
           )}
         </div>

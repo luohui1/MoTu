@@ -921,14 +921,16 @@ const AuthenticatedWorkspace: React.FC<{
                 <span>新建</span>
               </button>
 
-              <button
-                type="button"
-                className="icon-round-btn"
-                onClick={() => setSettingsOpen(true)}
-                title="公式识别模型与数据备份"
-              >
-                <GearSix size={17} />
-              </button>
+              {!ws.prefs.sidebarOpen && (
+                <button
+                  type="button"
+                  className="icon-round-btn"
+                  onClick={() => setSettingsOpen(true)}
+                  title="公式识别模型与数据备份"
+                >
+                  <GearSix size={17} />
+                </button>
+              )}
             </div>
           </header>
 
@@ -1267,6 +1269,12 @@ const AuthenticatedWorkspace: React.FC<{
           onQuickToggleSplit={quickToggleSplit}
           onCreateBlankNote={(kind) => createBlankNote(kind)}
           onOpenNoteFiles={focusedNote ? () => setFileSpaceNoteId(focusedNote.id) : undefined}
+          onRenameNote={(noteId, nextTitle) =>
+            commitWs((prev) => ({
+              ...prev,
+              notes: prev.notes.map((n) => (n.id === noteId ? { ...n, title: nextTitle, updatedAt: Date.now() } : n))
+            }))
+          }
         />
       )}
 

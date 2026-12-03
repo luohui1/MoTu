@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import {
-  ArrowLeft,
   CaretLeft,
   CaretRight,
   Crop,
@@ -401,59 +400,7 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
 
   return (
     <div className="study-workspace">
-      {/* 顶部三段胶囊：左身份（标题 + 当前 PDF） · 右导入 */}
-      <div className="doc-topbar">
-        <div className="unified-topbar-left" style={{ maxWidth: 520 }}>
-          <button type="button" className="icon-round-btn" style={{ width: 30, height: 30 }} onClick={onBack} title="返回书案">
-            <ArrowLeft size={16} />
-          </button>
-          <input
-            type="text"
-            className="editor-title-input"
-            value={note.title}
-            onChange={(e) => onUpdateNote({ title: e.target.value })}
-            style={{ width: 200, maxWidth: 240, fontSize: 14.5 }}
-          />
-          <span
-            style={{
-              fontSize: 12,
-              color: 'var(--text-tertiary)',
-              whiteSpace: 'nowrap',
-              maxWidth: 220,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              paddingRight: 8
-            }}
-            title={study.pdfName}
-          >
-            {study.pdfName}
-          </span>
-        </div>
-
-        <div className="unified-topbar-right">
-          <button
-            type="button"
-            className="unified-tool-btn"
-            onClick={() => pdfInputRef.current?.click()}
-          >
-            <UploadSimple size={14} />
-            <span>{missingPdf ? '重新关联 PDF' : '导入本地 PDF'}</span>
-          </button>
-          <input
-            ref={pdfInputRef}
-            type="file"
-            accept="application/pdf,.pdf"
-            style={{ display: 'none' }}
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = '';
-              if (f) void handleUploadPdf(f);
-            }}
-          />
-        </div>
-      </div>
-
-      {/* 左右分屏主体 */}
+      {/* 左右分屏主体（返回书案与重命名已统一收归顶部全局页签栏，告别重复双顶栏） */}
       <div className="study-split" ref={splitContainerRef}>
         {/* 左侧 PDF 阅读与框选摘录区 */}
         <section className="study-pdf-pane" style={{ width: `${Math.round(splitRatio * 100)}%` }}>
@@ -468,7 +415,7 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
               >
                 <CaretLeft size={15} />
               </button>
-              <span style={{ fontSize: 12, fontWeight: 600, minWidth: 56, textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
+              <span style={{ fontSize: 12, fontWeight: 600, minWidth: 52, textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
                 {pdfDoc ? `${activePage} / ${totalPages}` : '—'}
               </span>
               <button
@@ -526,8 +473,29 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
                 }}
               >
                 <Crop size={12} style={{ marginRight: 4, verticalAlign: '-1px' }} />
-                框选截图 / 识公式
+                框选识公式
               </button>
+              <button
+                type="button"
+                className="pill-tab"
+                style={{ fontSize: 11.5, padding: '4px 9px' }}
+                onClick={() => pdfInputRef.current?.click()}
+                title={study.pdfName}
+              >
+                <UploadSimple size={12} />
+                <span>{missingPdf ? '重连 PDF' : '换 PDF'}</span>
+              </button>
+              <input
+                ref={pdfInputRef}
+                type="file"
+                accept="application/pdf,.pdf"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f) void handleUploadPdf(f);
+                }}
+              />
             </div>
           </div>
 

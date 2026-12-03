@@ -6,6 +6,7 @@ import {
   FolderSimple,
   House,
   Notebook as NotebookIcon,
+  PencilSimple,
   PenNib,
   Plus,
   X
@@ -25,6 +26,7 @@ interface WorkspaceTabBarProps {
   onQuickToggleSplit: () => void;
   onCreateBlankNote: (kind: NoteKind) => void;
   onOpenNoteFiles?: () => void;
+  onRenameNote?: (noteId: string, nextTitle: string) => void;
 }
 
 function renderKindIcon(kind: NoteKind) {
@@ -52,9 +54,19 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
   onToggleSplitForNote,
   onQuickToggleSplit,
   onCreateBlankNote,
-  onOpenNoteFiles
+  onOpenNoteFiles,
+  onRenameNote
 }) => {
   const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+
+  const commitRename = () => {
+    if (renamingId && onRenameNote) {
+      onRenameNote(renamingId, renameDraft.trim());
+    }
+    setRenamingId(null);
+  };
 
   const noteById = useMemo(() => {
     const m = new Map<string, NoteItem>();
@@ -105,17 +117,68 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
                 aria-selected={isActive}
                 data-tab-id={n.id}
                 className={`workspace-tab ${isActive ? 'active' : ''} ${isSplit ? 'split-right' : ''}`}
-                onClick={() => onActivateTab(n.id)}
+                onClick={() => {
+                  if (renamingId !== n.id) onActivateTab(n.id);
+                }}
+                onDoubleClick={(e) => {
+                  if (!onRenameNote) return;
+                  e.stopPropagation();
+                  setRenamingId(n.id);
+                  setRenameDraft(n.title);
+                }}
                 onAuxClick={(e) => {
                   if (e.button === 1) {
                     e.preventDefault();
                     onCloseTab(n.id);
                   }
                 }}
-                title={n.title || '无标题笔记'}
+                title={`${n.title || '无标题笔记'}（双击页签可直接改名）`}
               >
                 {renderKindIcon(n.kind)}
-                <span className="workspace-tab-title">{n.title || '无标题笔记'}</span>
+                {renamingId === n.id ? (
+                  <input
+                    autoFocus
+                    value={renameDraft}
+                    placeholder="输入标题…"
+                    onChange={(e) => setRenameDraft(e.target.value)}
+                    onClick={(e) => e.stopPropagation()}
+                    onBlur={commitRename}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (e.key === 'Enter') commitRename();
+                      else if (e.key === 'Escape') setRenamingId(null);
+                    }}
+                    style={{
+                      width: 116,
+                      height: 21,
+                      padding: '0 5px',
+                      borderRadius: 6,
+                      border: '1px solid var(--accent)',
+                      background: 'var(--bg-paper)',
+                      color: 'var(--text-primary)',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      outline: 'none'
+                    }}
+                  />
+                ) : (
+                  <span className="workspace-tab-title">{n.title || '无标题笔记'}</span>
+                )}
+                {isActive && renamingId !== n.id && onRenameNote && (
+                  <button
+                    type="button"
+                    className="workspace-tab-act"
+                    style={{ opacity: 0.72 }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setRenamingId(n.id);
+                      setRenameDraft(n.title);
+                    }}
+                    title="重命名当前笔记"
+                  >
+                    <PencilSimple size={11} />
+                  </button>
+                )}
                 {isSplit && <span className="workspace-tab-split-badge">副屏</span>}
                 {(!isActive || isSplit) && (
                   <button

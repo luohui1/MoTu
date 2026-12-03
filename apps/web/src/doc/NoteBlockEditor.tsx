@@ -1,7 +1,6 @@
 import React, { lazy, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
-  ArrowLeft,
   ArrowUp,
   ArrowsOutCardinal,
   CaretDown,
@@ -458,7 +457,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   initialPenPopoverOpen = false,
   aiVision,
   onUpdateNote,
-  onBack,
+  onBack: _onBack,
   onOpenMediaModal,
   onOpenDemoHub,
   htmlInsertRef,
@@ -495,7 +494,6 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   const insertMenuRef = useRef<HTMLDivElement>(null);
   useDismiss(insertMenuOpen, () => setInsertMenuOpen(false), [insertBtnRef, insertMenuRef]);
   const [selectedWidget, setSelectedWidget] = useState<SelectedWidget>(null);
-  const [moreBlocksOpen, setMoreBlocksOpen] = useState(false);
   const [canvasSel, setCanvasSel] = useState<{ kind: 'shape' | 'media' | 'sticky'; id: string } | null>(null);
   const [selectedFormulaId, setSelectedFormulaId] = useState<string | null>(null);
   const [inlineMath, setInlineMath] = useState<{
@@ -1273,35 +1271,44 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
 
   return (
     <div className="doc-workspace doc-editor-root" {...mediaDrop(insertMedia, true)}>
-      {/* 顶部三段胶囊：左身份 · 中插入 · 右导入导出（与导图 / 手账同一套布局） */}
+      {/* 顶部三段液态玻璃胶囊：左章节与底纸 · 中插入块 · 右导入导出（告别与页签栏/纸面标题的三重标题重复） */}
       <div className="doc-topbar">
         <div className="unified-topbar-left">
-          <button type="button" className="icon-round-btn" style={{ width: 30, height: 30 }} onClick={onBack} title="返回书案">
-            <ArrowLeft size={16} />
-          </button>
           <button
             type="button"
-            className={`icon-round-btn ${tocOpen ? 'active' : ''}`}
-            style={{ width: 30, height: 30 }}
+            className={`unified-tool-btn ${tocOpen ? 'active' : ''}`}
             onClick={() => setTocOpen((v) => !v)}
             title="切换章节目录"
           >
-            <SidebarSimple size={15} />
+            <SidebarSimple size={14} />
+            <span>大纲</span>
           </button>
-          <span
+          <select
+            value={note.paperId}
+            onChange={(e) => {
+              const pid = e.target.value;
+              onUpdateNote((prev) => ({ ...prev, paperId: pid, updatedAt: Date.now() }));
+            }}
+            aria-label="切换纸张底纹"
             style={{
-              fontSize: 14,
-              fontWeight: 700,
-              color: 'var(--text-primary)',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-              maxWidth: 220,
-              padding: '0 6px'
+              height: 28,
+              borderRadius: 999,
+              border: 'none',
+              background: 'transparent',
+              color: 'var(--text-secondary)',
+              fontSize: 12,
+              fontWeight: 600,
+              padding: '0 8px',
+              cursor: 'pointer',
+              outline: 'none'
             }}
           >
-            {note.title || '无标题笔记'}
-          </span>
+            {papers.map((p) => (
+              <option key={p.id} value={p.id}>
+                底纸 · {p.name}
+              </option>
+            ))}
+          </select>
         </div>
 
         <div className="unified-tool-island">
@@ -1309,7 +1316,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
             ref={insertBtnRef}
             type="button"
             className={`unified-tool-btn ${insertMenuOpen ? 'active' : ''}`}
-            onClick={() => { setInsertMenuOpen((v) => !v); setMoreBlocksOpen(false); }}
+            onClick={() => setInsertMenuOpen((v) => !v)}
             aria-expanded={insertMenuOpen}
           >
             <Plus size={14} weight="bold" />
@@ -1396,7 +1403,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
               <FunctionIcon size={14} />
               <span>公式</span>
             </button>
-            {SLASH_COMMANDS.filter((c) => c.type !== 'paragraph' && c.type !== 'math' && (moreBlocksOpen || c.type !== 'canvas')).map((cmd) => (
+            {SLASH_COMMANDS.filter((c) => c.type !== 'paragraph' && c.type !== 'math').map((cmd) => (
               <button
                 key={cmd.type}
                 type="button"
@@ -1420,9 +1427,6 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
                 </div>
               </button>
             ))}
-            {!moreBlocksOpen && (
-              <button type="button" className="doc-insert-item" onClick={() => setMoreBlocksOpen(true)}>更多</button>
-            )}
           </div>
       )}
 
@@ -1523,33 +1527,15 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
               }}
             />
             <div className="doc-meta-strip">
-              <span>共 {blocks.length} 个内容块</span>
+              <span>{blocks.length} 个内容块</span>
               <span>·</span>
               <span>约 {wordCount} 字</span>
-              <span>·</span>
-              <span>支持 `/ ` 插入、`$LaTeX$` 行内公式、`[[双链]]`、纸张纹理</span>
-              <select
-                value={note.paperId}
-                onChange={(e) => {
-                  const pid = e.target.value;
-                  onUpdateNote((prev) => ({ ...prev, paperId: pid, updatedAt: Date.now() }));
-                }}
-                style={{
-                  marginLeft: 'auto',
-                  borderRadius: 8,
-                  border: '1px solid var(--line-subtle)',
-                  background: 'var(--bg-paper)',
-                  color: 'var(--text-secondary)',
-                  fontSize: 11.5,
-                  padding: '2px 8px'
-                }}
-              >
-                {papers.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    底纸：{p.name}
-                  </option>
-                ))}
-              </select>
+              {backlinks.length > 0 && (
+                <>
+                  <span>·</span>
+                  <span>{backlinks.length} 处双链引用</span>
+                </>
+              )}
             </div>
 
             {blocks.map((block) => {

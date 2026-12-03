@@ -13,7 +13,6 @@ import {
   FolderPlus,
   FolderSimple,
   Graph,
-  MagnifyingGlass,
   Notebook as NotebookIcon,
   PencilSimple,
   PenNib,
@@ -306,7 +305,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onQuickCreate
 }) => {
   const [kindFilter, setKindFilter] = useState<'all' | NoteKind>('all');
-  const [localSearch, setLocalSearch] = useState('');
   const [viewLayout, setViewLayout] = useState<'grid' | 'list'>(() => {
     try {
       return localStorage.getItem('motu_home_layout') === 'list' ? 'list' : 'grid';
@@ -314,8 +312,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       return 'grid';
     }
   });
-  const searchQuery = externalSearch !== undefined ? externalSearch : localSearch;
-  const setSearchQuery = setLocalSearch;
+  const searchQuery = externalSearch ?? '';
   const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -410,42 +407,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
       }}
     >
       <div className="ipad-desk-inner">
-        {section === 'search' && (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-              padding: '0 16px',
-              height: 46,
-              borderRadius: 14,
-              background: 'var(--bg-content)',
-              boxShadow: 'var(--shadow-card)'
-            }}
-          >
-            <MagnifyingGlass size={18} style={{ color: 'var(--accent)' }} />
-            <input
-              autoFocus
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="搜寻文集、手写标题、公式与导图卡片…"
-              style={{
-                flex: 1,
-                fontSize: 15,
-                border: 'none',
-                outline: 'none',
-                background: 'transparent',
-                color: 'var(--text-primary)'
-              }}
-            />
-            {searchQuery && (
-              <button onClick={() => setSearchQuery('')} className="icon-round-btn" style={{ width: 28, height: 28 }}>
-                <X size={15} />
-              </button>
-            )}
-          </div>
-        )}
-
         {section === 'tags' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div className="section-bar">
@@ -636,15 +597,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
         {/* 纸页与画布清单 */}
         <section style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div className="section-bar">
-            <div className="section-title">
-              {section === 'home'
-                ? '近期书页'
-                : section === 'trash'
-                  ? '回收废纸篓'
-                  : section === 'search'
+            {section !== 'notebook' || curFolders.length > 0 ? (
+              <div className="section-title">
+                {section === 'home'
+                  ? searchQuery.trim()
                     ? `检索结果 (${sortedNotes.length})`
-                    : `全部笔记 (${sortedNotes.length})`}
-            </div>
+                    : '近期书页'
+                  : section === 'trash'
+                    ? '回收废纸篓'
+                    : section === 'notebook'
+                      ? '本级笔记'
+                      : `${section === 'starred' ? '星标收藏' : section === 'tags' ? '标签下笔记' : '全部笔记'} (${sortedNotes.length})`}
+              </div>
+            ) : (
+              <div />
+            )}
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <div className="seg-capsule">
