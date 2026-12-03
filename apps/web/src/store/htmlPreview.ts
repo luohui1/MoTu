@@ -4,6 +4,8 @@ import { loadMediaBlob } from './storage';
 const cssUrl = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*?))\s*\)/gi;
 const cssImport = /(@import\s+)(?:"([^"]*)"|'([^']*)')/gi;
 
+export class HtmlEntryMissingError extends Error {}
+
 function relativePath(from: string, path: string): string | null {
   if (!path || /^[a-z][a-z\d+.-]*:|^\/\/|^#/i.test(path)) return null;
   try {
@@ -53,7 +55,7 @@ async function processHtml(entry: NoteFile, files: NoteFile[], dependencies?: Se
   const html = await loadMediaBlob(entry.src);
   if (!html) {
     if (dependencies) return { srcdoc: '', missing: [] };
-    throw new Error('HTML 入口附件缺失，请到文件空间重新关联。');
+    throw new HtmlEntryMissingError('HTML 入口附件缺失，请到文件空间重新关联。');
   }
   const entries = new Map(files.map((file) => [file.path, file]));
   const missing = new Set<string>();

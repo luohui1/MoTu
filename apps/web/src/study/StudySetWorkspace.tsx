@@ -44,6 +44,7 @@ interface StudySetWorkspaceProps {
   brush?: BrushSettings;
   onChangeBrush?: (next: BrushSettings) => void;
   hidePenDock?: boolean;
+  suspendShortcuts?: boolean;
   compact?: boolean;
   aiVision?: AiVisionPrefs;
   onUpdateNote: (patch: Partial<NoteItem>) => void;
@@ -71,6 +72,7 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
   brush,
   onChangeBrush,
   hidePenDock = false,
+  suspendShortcuts,
   compact = false,
   aiVision,
   onUpdateNote,
@@ -730,6 +732,7 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
             brush={brush}
             onChangeBrush={onChangeBrush}
             hidePenDock={hidePenDock}
+            suspendShortcuts={suspendShortcuts}
             compact={compact}
             aiVision={aiVision}
             embedded

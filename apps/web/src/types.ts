@@ -399,6 +399,7 @@ export interface NoteItem {
   inkDoc?: InkDocument;
   studyDoc?: StudyDocument;
   files?: NoteFile[];
+  fileFolders?: string[];
 }
 
 export interface Notebook {

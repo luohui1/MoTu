@@ -46,6 +46,7 @@ import { Sidebar } from './components/Sidebar';
 import { HomeView } from './components/HomeView';
 import { WorkspaceTabBar } from './components/WorkspaceTabBar';
 import { NoteFilesDialog } from './components/NoteFilesDialog';
+import type { HtmlCardInsertHandler } from './components/HtmlCard';
 import { MindMapEditor } from './mindmap/MindMapEditor';
 import { InkNoteEditor } from './ink/InkNoteEditor';
 import { NoteBlockEditor } from './doc/NoteBlockEditor';
@@ -135,6 +136,7 @@ const AuthenticatedWorkspace: React.FC<{
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
   const [fileSpaceNoteId, setFileSpaceNoteId] = useState<string | null>(null);
+  const htmlInsertHandlers = useRef(new Map<string, HtmlCardInsertHandler>());
   const [fileRelinkVersions, setFileRelinkVersions] = useState<Record<string, number>>({});
   const [mediaModal, setMediaModal] = useState<{
     open: boolean;
@@ -184,7 +186,7 @@ const AuthenticatedWorkspace: React.FC<{
     setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 2500);
   };
 
-  const commitWs = (updater: (prev: WorkspaceData) => WorkspaceData, obsoleteMedia?: string) => {
+  const commitWs = (updater: (prev: WorkspaceData) => WorkspaceData, obsoleteMedia?: string[]) => {
     dirtyRef.current = true;
     setWs((prev) => {
       const next = updater(prev);
@@ -548,6 +550,10 @@ const AuthenticatedWorkspace: React.FC<{
 
   const renderNoteEditor = (targetNote: NoteItem, opts?: { hidePenDock?: boolean; compact?: boolean }) => {
     const editorKey = `${targetNote.id}:${fileRelinkVersions[targetNote.id] ?? 0}`;
+    const htmlInsertRef = (handler: HtmlCardInsertHandler | null) => {
+      if (handler) htmlInsertHandlers.current.set(targetNote.id, handler);
+      else htmlInsertHandlers.current.delete(targetNote.id);
+    };
     const goBackToDesk = () => {
       setFocusedSplitSide('left');
       commitTabPrefs(openTabIds, null, null);
@@ -557,6 +563,7 @@ const AuthenticatedWorkspace: React.FC<{
       return (
         <NoteBlockEditor
           key={editorKey}
+          htmlInsertRef={htmlInsertRef}
           note={targetNote}
           allNotes={ws.notes}
           appearance={ws.prefs.appearance}
@@ -600,6 +607,7 @@ const AuthenticatedWorkspace: React.FC<{
             onChangeBrush={setBrushSettings}
             hidePenDock={opts?.hidePenDock}
             compact={opts?.compact}
+            suspendShortcuts={!!fileSpaceNote || targetNote.id !== focusedNote?.id}
             aiVision={aiVision}
             onUpdateNote={(patch) =>
               commitWs((prev) => ({
@@ -619,6 +627,7 @@ const AuthenticatedWorkspace: React.FC<{
       return (
         <InkNoteEditor
           key={editorKey}
+          htmlInsertRef={htmlInsertRef}
           note={targetNote}
           papers={papers}
           shapesCatalog={shapesCatalog}
@@ -645,7 +654,8 @@ const AuthenticatedWorkspace: React.FC<{
     return (
       <MindMapEditor
         key={editorKey}
-        suspendShortcuts={!!fileSpaceNote}
+        htmlInsertRef={htmlInsertRef}
+        suspendShortcuts={!!fileSpaceNote || targetNote.id !== focusedNote?.id}
         note={targetNote}
         themes={themes}
         shapesCatalog={shapesCatalog}
@@ -678,6 +688,7 @@ const AuthenticatedWorkspace: React.FC<{
             className={`motu-split-pane ${focusedSplitSide === 'left' ? 'focused' : ''}`}
             style={{ width: `calc(${leftPct}% - 3px)` }}
             onPointerDownCapture={() => setFocusedSplitSide('left')}
+            onFocusCapture={() => setFocusedSplitSide('left')}
           >
             {renderNoteEditor(activeNote, {
               hidePenDock: focusedSplitSide !== 'left',
@@ -689,6 +700,7 @@ const AuthenticatedWorkspace: React.FC<{
             className={`motu-split-pane ${focusedSplitSide === 'right' ? 'focused' : ''}`}
             style={{ width: `calc(${100 - leftPct}% - 3px)` }}
             onPointerDownCapture={() => setFocusedSplitSide('right')}
+            onFocusCapture={() => setFocusedSplitSide('right')}
           >
             {renderNoteEditor(splitNote, {
               hidePenDock: focusedSplitSide !== 'right',
@@ -1221,6 +1233,12 @@ const AuthenticatedWorkspace: React.FC<{
           key={fileSpaceNote.id}
           note={fileSpaceNote}
           onClose={() => setFileSpaceNoteId(null)}
+          onInsert={fileSpaceNote.kind !== 'study' ? (file) => {
+            const insert = htmlInsertHandlers.current.get(fileSpaceNote.id);
+            if (!insert) return;
+            insert(file);
+            setFileSpaceNoteId(null);
+          } : undefined}
           onUpdate={(update, relink, obsoleteMedia) => {
             const id = fileSpaceNote.id;
             commitWs((current) => ({ ...current, notes: current.notes.map((note) => note.id === id ? update(note) : note) }), obsoleteMedia);

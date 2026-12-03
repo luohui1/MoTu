@@ -1,6 +1,6 @@
-import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { mediaDrop } from '../components/mediaDrop';
-import { createHtmlCard, HtmlFileChoices } from '../components/HtmlCard';
+import { createHtmlCard, HtmlFileChoices, type HtmlCardInsertHandler } from '../components/HtmlCard';
 import {
   ArrowBendUpRight,
   ArrowLeft,
@@ -74,6 +74,7 @@ import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModa
 import { SmartImage, SmartVideoPlayer } from '../components/MediaRenderer';
 import type { SelectedShapePayload, ShapeStyleConfig } from '../components/ShapeStudioPanel';
 import { CanvasWidgetsOverlay, CardResizeHandles } from '../components/CanvasWidgetsOverlay';
+import { pointerTool } from '../ink/pointerTool';
 import { EditableMathBox } from '../formula/EditableMathBox';
 import { FormulaWidgetsLayer } from '../formula/FormulaWidgetsLayer';
 import { InlineFormulaAnchor, InlineMathToolbar } from '../formula/InlineMathToolbar';
@@ -81,6 +82,7 @@ import { InlineFormulaAnchor, InlineMathToolbar } from '../formula/InlineMathToo
 const ShapeStudioPanel = lazy(() => import('../components/ShapeStudioPanel').then((module) => ({ default: module.ShapeStudioPanel })));
 
 interface MindMapEditorProps {
+  htmlInsertRef?: React.Ref<HtmlCardInsertHandler>;
   note: NoteItem;
   themes: ThemeCatalogItem[];
   shapesCatalog?: ShapeCatalogItem[];
@@ -125,6 +127,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   onSelectNodeId,
   onJumpToPdfPage,
   onOpenMediaModal,
+  htmlInsertRef,
   onBack,
   onUpdateNote
 }) => {
@@ -253,6 +256,10 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const inkCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const activeStrokeRef = useRef<InkStroke | null>(null);
+  const inkPointer = useRef<number | null>(null);
+  const dragPointer = useRef<number | null>(null);
+  const touchPan = useRef(new Map<number, { x: number; y: number }>());
+  const touchCardDrag = useRef<{ x: number; y: number; restore: () => MapDocument } | null>(null);
   const editingInputRef = useRef<HTMLInputElement | null>(null);
   const editingCursorRef = useRef<{ nodeId: string; start: number; end: number } | null>(null);
 
@@ -809,6 +816,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       if (target instanceof HTMLElement &&
         (target.isContentEditable || target.closest('input, textarea, select, [role="dialog"]'))) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        if (!(e.shiftKey ? redoStack : undoStack).length) return;
         e.preventDefault();
         if (e.shiftKey) handleRedo();
         else handleUndo();
@@ -904,14 +912,65 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     redrawOverlayStrokes();
   });
 
+  const startCardDrag = (e: React.PointerEvent, drag: Extract<NonNullable<typeof dragState>, { kind: 'node' | 'frame' }>) => {
+    dragPointer.current = e.pointerId;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDragState(drag);
+    if (e.pointerType !== 'touch') return;
+    const original = docRef.current;
+    touchCardDrag.current = {
+      x: e.clientX,
+      y: e.clientY,
+      restore: () => {
+        const current = docRef.current;
+        if (drag.kind === 'frame') {
+          return { ...current, frames: current.frames.map((frame) =>
+            frame.id === drag.frameId ? { ...frame, x: drag.origX, y: drag.origY } : frame) };
+        }
+        const node = original.nodes.find((item) => item.id === drag.nodeId);
+        if (!node) return current;
+        const restored = withNodeInk(current, { ...current, nodes: current.nodes.map((item) =>
+          item.id === node.id ? { ...item, x: node.x, y: node.y, w: node.w, h: node.h } : item) });
+        const originalInk = new Map(original.strokes.filter((stroke) => stroke.cardId === node.id).map((stroke) => [stroke.id, stroke]));
+        return { ...restored, strokes: restored.strokes.map((stroke) => originalInk.get(stroke.id) ?? stroke) };
+      }
+    };
+  };
+
+  const handlePinchTakeover = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = touchCardDrag.current;
+    const first = dragPointer.current;
+    if (e.pointerType !== 'touch' || !drag || first === null || first === e.pointerId) return;
+    e.stopPropagation();
+    dragPointer.current = null;
+    touchCardDrag.current = null;
+    docRef.current = drag.restore();
+    setDoc(docRef.current);
+    setDragState(null);
+    touchPan.current.set(first, { x: drag.x, y: drag.y });
+    touchPan.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    e.currentTarget.setPointerCapture(first);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
   const handleViewportPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     setCtxMoreOpen(false);
     setTopMoreOpen(false);
     setLayoutOpen(false);
     setInlineMath(null);
 
+    if (e.pointerType === 'touch') {
+      if (dragPointer.current !== null) return;
+      touchPan.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
+
     // 中键或 Alt 永远支持拖动画布视野
     if (e.button === 1 || e.altKey) {
+      if (dragPointer.current !== null) return;
+      dragPointer.current = e.pointerId;
+      e.currentTarget.setPointerCapture(e.pointerId);
       setDragState({ kind: 'pan', startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y });
       return;
     }
@@ -920,10 +979,15 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     const wx = (e.clientX - rect.left - pan.x) / zoom;
     const wy = (e.clientY - rect.top - pan.y) / zoom;
     const wp = e.pressure && e.pressure > 0 ? e.pressure : 0.6;
+    const tool = pointerTool(e.pointerType, activeBrush);
+    if (tool !== 'hand') {
+      if (inkPointer.current !== null) return;
+      inkPointer.current = e.pointerId;
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
 
     // 橡皮擦
-    if (isEraser) {
-      e.currentTarget.setPointerCapture(e.pointerId);
+    if (tool === 'eraser') {
       const rem = doc.strokes.filter((s) => !isVisibleStroke(s) || !hitTestStroke(s, wx, wy, 18 / zoom));
       if (rem.length !== doc.strokes.length) {
         commitDoc({ ...doc, strokes: rem });
@@ -932,8 +996,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     }
 
     // 套索框选笔迹
-    if (isLasso) {
-      e.currentTarget.setPointerCapture(e.pointerId);
+    if (tool === 'lasso') {
       setLassoIds([]);
       setOcrStatusMsg('');
       setLassoPoly([{ x: wx, y: wy }]);
@@ -941,11 +1004,9 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     }
 
     // 手写笔或触控笔在空白区自动落笔（无需任何模式切换！）
-    const shouldInk = isPenToolActive || (isHand && e.pointerType === 'pen');
-    if (shouldInk) {
-      e.currentTarget.setPointerCapture(e.pointerId);
+    if (tool !== 'hand') {
       setLassoIds([]);
-      const toolToUse: StrokeTool = isPenToolActive ? (activeBrush.tool as StrokeTool) : activeBrush.lastPen;
+      const toolToUse = tool as StrokeTool;
       const cards = [...(doc.mediaItems ?? []), ...(doc.stickies ?? []), ...boxMap.values()];
       activeStrokeRef.current = {
         id: uid('mk'),
@@ -962,6 +1023,9 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       return;
     }
 
+    if (dragPointer.current !== null) return;
+    dragPointer.current = e.pointerId;
+    e.currentTarget.setPointerCapture(e.pointerId);
     selectNode(null);
     setSelectedRelId(null);
     setSelectedFrameId(null);
@@ -974,12 +1038,56 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     setDragState({ kind: 'pan', startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y });
   };
 
+  const moveNode = (
+    drag: Extract<NonNullable<typeof dragState>, { kind: 'node' }>,
+    clientX: number,
+    clientY: number
+  ) => {
+    const dx = (clientX - drag.startX) / zoom;
+    const dy = (clientY - drag.startY) / zoom;
+    const snap = (value: number) => gridSnap ? Math.round(value / 8) * 8 : Math.round(value);
+    const previous = docRef.current;
+    return withNodeInk(previous, {
+      ...previous,
+      nodes: previous.nodes.map((node) => {
+        if (node.id !== drag.nodeId) return node;
+        const box = drag.box;
+        return drag.corner
+          ? { ...node, ...resizeCardBox(box, drag.corner, dx, dy, 90, measureNodeBox({ ...node, h: undefined }).h) }
+          : { ...node, x: snap(box.x + dx), y: snap(box.y + dy) };
+      })
+    });
+  };
+
   const handleViewportPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (touchCardDrag.current && dragPointer.current === e.pointerId) {
+      touchCardDrag.current.x = e.clientX;
+      touchCardDrag.current.y = e.clientY;
+    }
     const rect = e.currentTarget.getBoundingClientRect();
+    const previous = touchPan.current.get(e.pointerId);
+    if (previous) {
+      const point = { x: e.clientX, y: e.clientY };
+      const other = [...touchPan.current].find(([id]) => id !== e.pointerId)?.[1];
+      touchPan.current.set(e.pointerId, point);
+      if (touchPan.current.size === 1) {
+        setPan({ x: pan.x + point.x - previous.x, y: pan.y + point.y - previous.y });
+      } else if (touchPan.current.size === 2 && other) {
+        const distance = Math.hypot(previous.x - other.x, previous.y - other.y);
+        const nextZoom = Math.min(2.2, Math.max(0.35, zoom * Math.hypot(point.x - other.x, point.y - other.y) / Math.max(1, distance)));
+        const ratio = nextZoom / zoom;
+        setZoom(nextZoom);
+        setPan({
+          x: (point.x + other.x) / 2 - rect.left - ((previous.x + other.x) / 2 - rect.left - pan.x) * ratio,
+          y: (point.y + other.y) / 2 - rect.top - ((previous.y + other.y) / 2 - rect.top - pan.y) * ratio
+        });
+      }
+      return;
+    }
     const wx = (e.clientX - rect.left - pan.x) / zoom;
     const wy = (e.clientY - rect.top - pan.y) / zoom;
 
-    if (isEraser && e.buttons > 0) {
+    if (inkPointer.current === e.pointerId && isEraser && e.buttons > 0) {
       const rem = doc.strokes.filter((s) => !isVisibleStroke(s) || !hitTestStroke(s, wx, wy, 18 / zoom));
       if (rem.length !== doc.strokes.length) {
         commitDoc({ ...doc, strokes: rem });
@@ -987,12 +1095,12 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       return;
     }
 
-    if (isLasso && lassoPoly.length > 0 && e.buttons > 0) {
+    if (inkPointer.current === e.pointerId && isLasso && lassoPoly.length > 0 && e.buttons > 0) {
       setLassoPoly((prev) => [...prev, { x: wx, y: wy }]);
       return;
     }
 
-    if (activeStrokeRef.current) {
+    if (inkPointer.current === e.pointerId && activeStrokeRef.current) {
       activeStrokeRef.current.points.push({
         x: wx,
         y: wy,
@@ -1002,7 +1110,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       return;
     }
 
-    if (!dragState) return;
+    if (!dragState || dragPointer.current !== e.pointerId) return;
     if (dragState.kind === 'pan') {
       setPan({
         x: dragState.origX + (e.clientX - dragState.startX),
@@ -1011,20 +1119,9 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     } else if (dragState.kind === 'node') {
       const dist = Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY);
       if (!dragState.moved && dist < 4) return;
-      const dx = (e.clientX - dragState.startX) / zoom;
-      const dy = (e.clientY - dragState.startY) / zoom;
-      const snap = (val: number) => (gridSnap ? Math.round(val / 8) * 8 : Math.round(val));
       setDragState({ ...dragState, moved: true });
-      setDoc((prev) => withNodeInk(prev, {
-        ...prev,
-        nodes: prev.nodes.map((n) => {
-          if (n.id !== dragState.nodeId) return n;
-          const box = dragState.box;
-          return dragState.corner
-            ? { ...n, ...resizeCardBox(box, dragState.corner, dx, dy, 90, measureNodeBox({ ...n, h: undefined }).h) }
-            : { ...n, x: snap(box.x + dx), y: snap(box.y + dy) };
-        })
-      }));
+      docRef.current = moveNode(dragState, e.clientX, e.clientY);
+      setDoc(docRef.current);
     } else if (dragState.kind === 'frame') {
       const dx = (e.clientX - dragState.startX) / zoom;
       const dy = (e.clientY - dragState.startY) / zoom;
@@ -1039,8 +1136,13 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     }
   };
 
-  const handleViewportPointerUp = () => {
-    if (isLasso && lassoPoly.length > 2) {
+  const handleViewportPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (touchPan.current.delete(e.pointerId)) return;
+    const ownsInk = inkPointer.current === e.pointerId;
+    if (ownsInk) inkPointer.current = null;
+    if (ownsInk && isLasso && lassoPoly.length > 0) {
+      setLassoPoly([]);
+      if (lassoPoly.length < 3) return;
       const xs = lassoPoly.map((p) => p.x);
       const ys = lassoPoly.map((p) => p.y);
       const minX = Math.min(...xs);
@@ -1051,19 +1153,29 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         .filter((s) => isVisibleStroke(s) && s.points.some((p) => p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY))
         .map((s) => s.id);
       setLassoIds(picked);
-      setLassoPoly([]);
       return;
     }
 
-    if (activeStrokeRef.current) {
+    if (ownsInk && activeStrokeRef.current) {
       const s = activeStrokeRef.current;
       activeStrokeRef.current = null;
       commitDoc({ ...doc, strokes: [...doc.strokes, s] });
       return;
     }
 
-    if (dragState && ((dragState.kind === 'node' && dragState.moved) || dragState.kind === 'frame')) {
-      onUpdateNote({ mapDoc: doc, updatedAt: Date.now() });
+    if (dragPointer.current !== e.pointerId) return;
+    dragPointer.current = null;
+    touchCardDrag.current = null;
+    if (dragState?.kind === 'node') {
+      const released = e.type === 'pointerup';
+      const moved = Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY) >= 4;
+      if (dragState.moved || (released && moved)) {
+        const next = released ? moveNode(dragState, e.clientX, e.clientY) : docRef.current;
+        setDoc(next);
+        onUpdateNote({ mapDoc: next, updatedAt: Date.now() });
+      }
+    } else if (dragState?.kind === 'frame') {
+      onUpdateNote({ mapDoc: docRef.current, updatedAt: Date.now() });
     }
     setDragState(null);
   };
@@ -1153,6 +1265,17 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     setCompMenuOpen(false);
   };
 
+  const insertHtmlFile: HtmlCardInsertHandler = (file) => {
+    const current = docRef.current;
+    const offset = ((current.mediaItems?.length ?? 0) % 5) * 24;
+    const card = createHtmlCard(file, Math.round((vpSize.w / 2 - pan.x) / zoom - 160 + offset),
+      Math.round((vpSize.h / 2 - pan.y) / zoom - 115 + offset));
+    commitDoc({ ...current, mediaItems: [...(current.mediaItems ?? []), card] });
+    setSelectedWidget({ kind: 'media', id: card.id });
+    setCompMenuOpen(false);
+  };
+  useImperativeHandle(htmlInsertRef, () => insertHtmlFile);
+
   const insertMediaWidgets = (results: MediaInsertResult[]) => {
     const cx = Math.round((vpSize.w / 2 - pan.x) / zoom - 150);
     const cy = Math.round((vpSize.h / 2 - pan.y) / zoom - 100);
@@ -1202,7 +1325,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   };
 
   const detachMapNodeFormulaAndDrag = (e: React.PointerEvent, node: MindNode) => {
-    if (isEraser || isLasso || e.pointerType === 'pen' || !node.formula) return;
+    if (pointerTool(e.pointerType, activeBrush) !== 'hand' || !node.formula) return;
     e.stopPropagation();
     e.preventDefault();
     const startX = e.clientX;
@@ -1318,6 +1441,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           touchAction: 'none',
           cursor: isPenToolActive || isLasso ? 'crosshair' : isEraser ? 'cell' : dragState?.kind === 'pan' ? 'grabbing' : 'default'
         }}
+        onPointerDownCapture={handlePinchTakeover}
         onPointerDown={handleViewportPointerDown}
         onPointerMove={handleViewportPointerMove}
         onPointerUp={handleViewportPointerUp}
@@ -1350,11 +1474,11 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
               <div
                 key={f.id}
                 onPointerDown={(e) => {
-                  if (!isHand) return;
+                  if (pointerTool(e.pointerType, activeBrush) !== 'hand' || dragPointer.current !== null || touchPan.current.size) return;
                   e.stopPropagation();
                   setSelectedFrameId(f.id);
                   selectNode(null);
-                  setDragState({ kind: 'frame', frameId: f.id, startX: e.clientX, startY: e.clientY, origX: f.x, origY: f.y });
+                  startCardDrag(e, { kind: 'frame', frameId: f.id, startX: e.clientX, startY: e.clientY, origX: f.x, origY: f.y });
                 }}
                 style={{
                   position: 'absolute',
@@ -1617,6 +1741,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             stickies={doc.stickies ?? []}
             dark={dark}
             interactive={isHand}
+            touchDrag
             scale={zoom}
             selected={selectedWidget}
             onSelect={(w) => {
@@ -1654,7 +1779,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             const isRoot = n.parentId === null;
             const depth = nodeDepthMap.get(n.id) ?? (isRoot ? 0 : 1);
             const isDeepBranch = depth >= 2 && !n.shape && !n.fill && !n.borderW;
-            const isSel = selectedId === n.id && isHand;
+            const isSel = selectedId === n.id;
             const isEdit = editingId === n.id;
             const foldCount = hiddenCounts.get(n.id) ?? 0;
             const accent = nodeAccentHex(n, themeVariant, dark);
@@ -1690,7 +1815,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 className="map-node"
                 onPointerDown={(e) => {
                   // 当选中画笔/套索/橡皮或手写笔直书时，事件透传给画布，直接在卡片上方或周围涂鸦！
-                  if (!isHand || e.pointerType === 'pen') return;
+                  if (pointerTool(e.pointerType, activeBrush) !== 'hand' || dragPointer.current !== null || touchPan.current.size) return;
                   e.stopPropagation();
                   setCtxMoreOpen(false);
                   setSelectedWidget(null);
@@ -1707,8 +1832,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   setSelectedFrameId(null);
                   if (!isEdit) {
                     e.preventDefault();
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    setDragState({
+                    startCardDrag(e, {
                       kind: 'node',
                       nodeId: n.id,
                       startX: e.clientX,
@@ -1742,17 +1866,15 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                       : isDeepBranch
                         ? '0 1px 3px rgba(15, 23, 42, 0.04)'
                         : 'var(--shadow-card)',
-                  color: n.textColor ?? (solid ? '#FFFFFF' : 'var(--text-primary)'),
-                  pointerEvents: isHand || isPenToolActive ? 'auto' : 'none'
+                  color: n.textColor ?? (solid ? '#FFFFFF' : 'var(--text-primary)')
                 }}
               >
                 {isSel && !isEdit && (
                   <CardResizeHandles onResize={(e, corner) => {
-                    if (e.pointerType === 'pen') return;
+                    if (pointerTool(e.pointerType, activeBrush) !== 'hand' || dragPointer.current !== null || touchPan.current.size) return;
                     e.preventDefault();
                     e.stopPropagation();
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    setDragState({ kind: 'node', nodeId: n.id, startX: e.clientX, startY: e.clientY, box, corner, moved: false });
+                    startCardDrag(e, { kind: 'node', nodeId: n.id, startX: e.clientX, startY: e.clientY, box, corner, moved: false });
                   }} />
                 )}
                 {n.imageUrl && (
@@ -1906,7 +2028,17 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 {n.todos && n.todos.length > 0 && (
                   <div
                     style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 3 }}
-                    onPointerDown={(e) => e.stopPropagation()}
+                    onPointerDown={(e) => {
+                      if (pointerTool(e.pointerType, activeBrush) === 'hand') e.stopPropagation();
+                      else e.preventDefault();
+                    }}
+                    onClickCapture={(e) => {
+                      const type = (e.nativeEvent as PointerEvent).pointerType;
+                      if ((type || e.detail > 0) && pointerTool(type || 'mouse', activeBrush) !== 'hand') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                      }
+                    }}
                   >
                     {n.todos.map((td) => (
                       <label
@@ -2008,12 +2140,13 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   </button>
                 )}
 
-                {isSel && !isEdit && (
+                {isSel && !isEdit && isHand && (
                   <>
                     <button
                       className="map-port-btn right"
                       title="新增空白子卡片 (Tab)"
                       onPointerDown={(e) => {
+                        if (e.pointerType === 'pen') return;
                         e.stopPropagation();
                         addChildCard(n.id);
                       }}
@@ -2025,6 +2158,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                         className="map-port-btn bottom"
                         title="新增空白同级卡片 (Enter)"
                         onPointerDown={(e) => {
+                          if (e.pointerType === 'pen') return;
                           e.stopPropagation();
                           addSiblingCard(n.id);
                         }}
@@ -2179,15 +2313,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-tertiary)', padding: '2px 8px 6px' }}>
               插入画布素材
             </div>
-            <HtmlFileChoices files={note.files} onInsert={(file) => {
-              const current = docRef.current;
-              const offset = ((current.mediaItems?.length ?? 0) % 5) * 24;
-              const card = createHtmlCard(file, Math.round((vpSize.w / 2 - pan.x) / zoom - 160 + offset),
-                Math.round((vpSize.h / 2 - pan.y) / zoom - 115 + offset));
-              commitDoc({ ...current, mediaItems: [...(current.mediaItems ?? []), card] });
-              setSelectedWidget({ kind: 'media', id: card.id });
-              setCompMenuOpen(false);
-            }} />
+            <HtmlFileChoices files={note.files} onInsert={insertHtmlFile} />
             <button
               type="button"
               onMouseDown={(e) => e.preventDefault()}

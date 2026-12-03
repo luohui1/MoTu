@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CanvasMediaItem, NoteFile } from '../types';
 import { isHtmlFile } from '../store/noteFiles';
-import { buildHtmlPreview } from '../store/htmlPreview';
-import { uid } from '../store/storage';
+import { buildHtmlPreview, HtmlEntryMissingError } from '../store/htmlPreview';
+import { loadMediaBlob, uid } from '../store/storage';
 
 export function createHtmlCard(file: NoteFile, x: number, y: number): CanvasMediaItem {
   return { id: uid('html'), kind: 'html', src: file.id, x, y, w: 320, h: 230 };
 }
+
+export type HtmlCardInsertHandler = (file: NoteFile) => void;
 
 export function HtmlFileChoices({ files = [], onInsert }: { files?: NoteFile[]; onInsert: (file: NoteFile) => void }) {
   const entries = files.filter(isHtmlFile);
@@ -20,9 +22,16 @@ export function HtmlFileChoices({ files = [], onInsert }: { files?: NoteFile[]; 
   );
 }
 
-export function HtmlCard({ entryFileId, files = [], interactive }: { entryFileId: string; files?: NoteFile[]; interactive: boolean }) {
+export function HtmlCard({ entryFileId, files = [], interactive, onRelink }: {
+  entryFileId: string;
+  files?: NoteFile[];
+  interactive: boolean;
+  onRelink?: HtmlCardInsertHandler;
+}) {
   const [preview, setPreview] = useState<{ srcdoc: string; missing: string[] } | null>(null);
   const [error, setError] = useState('');
+  const [entryMissing, setEntryMissing] = useState(false);
+  const [relinkCandidates, setRelinkCandidates] = useState<NoteFile[] | null>(null);
   const [interacting, setInteracting] = useState(false);
   const sawFrameLoad = useRef(false);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -34,20 +43,38 @@ export function HtmlCard({ entryFileId, files = [], interactive }: { entryFileId
     const items: NoteFile[] = JSON.parse(filesKey);
     const entry = items.find((file) => file.id === entryFileId && isHtmlFile(file));
     setError('');
+    setEntryMissing(false);
     setPreview(null);
     setInteracting(false);
     sawFrameLoad.current = false;
     if (!entry) {
+      setEntryMissing(true);
       setError('HTML 入口缺失，请在文件空间检查文件。');
       return;
     }
     void buildHtmlPreview(entry, items).then((next) => {
       if (!cancelled) setPreview(next);
     }, (cause) => {
-      if (!cancelled) setError(cause instanceof Error ? cause.message : 'HTML 无法加载。');
+      if (!cancelled) {
+        setEntryMissing(cause instanceof HtmlEntryMissingError);
+        setError(cause instanceof Error ? cause.message : 'HTML 无法加载。');
+      }
     });
     return () => { cancelled = true; };
   }, [entryFileId, filesKey]);
+
+  useEffect(() => {
+    setRelinkCandidates(null);
+    if (!entryMissing || !onRelink) return;
+    let cancelled = false;
+    const candidates = (JSON.parse(filesKey) as NoteFile[])
+      .filter((file) => file.id !== entryFileId && isHtmlFile(file));
+    void Promise.all(candidates.map(async (file) => await loadMediaBlob(file.src) ? file : null))
+      .then((available) => {
+        if (!cancelled) setRelinkCandidates(available.filter((file) => file !== null));
+      });
+    return () => { cancelled = true; };
+  }, [entryFileId, entryMissing, filesKey, !!onRelink]);
 
   useEffect(() => {
     if (!interactive) setInteracting(false);
@@ -95,6 +122,19 @@ export function HtmlCard({ entryFileId, files = [], interactive }: { entryFileId
           }}
           srcDoc={preview.srcdoc} tabIndex={inFrame ? 0 : -1}
           style={{ width: '100%', flex: 1, minHeight: 0, border: 0, pointerEvents: inFrame ? 'auto' : 'none' }} />
+      ) : entryMissing && onRelink ? (
+        <div onPointerDown={(event) => event.stopPropagation()}>
+          <small role="status">文件缺失，重新关联</small>
+          {relinkCandidates === null ? <p><small>正在检查可用的 HTML 文件…</small></p> : relinkCandidates.length ? (
+            <select aria-label="选择要重新关联的 HTML 文件" disabled={!interactive} value="" onChange={(event) => {
+              const file = relinkCandidates.find((item) => item.id === event.target.value);
+              if (file) onRelink(file);
+            }} style={{ display: 'block', maxWidth: '100%' }}>
+              <option value="" disabled>选择文件空间内的 HTML</option>
+              {relinkCandidates.map((file) => <option key={file.id} value={file.id}>{file.path}</option>)}
+            </select>
+          ) : <p><small>请先到「文件空间」上传或新建 HTML。</small></p>}
+        </div>
       ) : <small role="status">{error || '正在加载 HTML…'}</small>}
     </div>
   );

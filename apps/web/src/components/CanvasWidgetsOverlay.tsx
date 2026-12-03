@@ -44,11 +44,13 @@ interface CanvasWidgetsOverlayProps {
   dark: boolean;
   /** 为 true（手势选择态）时可拖拽、旋转、三轴调参、点面着色与删除；画笔模式自动穿透 */
   interactive: boolean;
+  touchDrag?: boolean;
   scale?: number;
   selected: SelectedWidget;
   onSelect: (sel: SelectedWidget) => void;
   onChangeShapes: (next: InkShapeItem[]) => void;
   onChangeMedia: (next: CanvasMediaItem[], preview?: boolean) => void;
+  allowHtmlRelink?: boolean;
   onChangeStickies: (next: StickyNoteItem[], preview?: boolean) => void;
   onCardDragEnd?: (kind: 'media' | 'sticky', initial: CardBox) => void;
 }
@@ -87,6 +89,29 @@ export function CardResizeHandles({ onResize }: { onResize: (event: React.Pointe
   ));
 }
 
+function CanvasVideo({ src, interactive }: { src: string; interactive: boolean }) {
+  const [playingMode, setPlayingMode] = useState(false);
+  const playing = interactive && playingMode;
+  useEffect(() => {
+    if (!interactive) setPlayingMode(false);
+  }, [interactive]);
+
+  return (
+    <div style={{ position: 'relative', height: '100%' }}>
+      <div style={{ height: '100%' }} onPointerDown={playing ? (event) => event.stopPropagation() : undefined}>
+        <SmartVideoPlayer src={src} inputDisabled={!playing} style={{ height: '100%' }} />
+      </div>
+      {interactive && (
+        <button type="button" className="pencase-action-btn" aria-pressed={playing}
+          style={{ position: 'absolute', top: 4, right: 4 }}
+          onPointerDown={(event) => event.stopPropagation()} onClick={() => setPlayingMode(!playing)}>
+          {playing ? '返回书写' : '视频交互'}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function magneticSnapAngle(val: number, targets: number[], threshold = 5): number {
   for (const t of targets) {
     if (Math.abs(val - t) <= threshold) return t;
@@ -106,11 +131,13 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
   stickies,
   dark,
   interactive,
+  touchDrag = false,
   scale = 1,
   selected,
   onSelect,
   onChangeShapes,
   onChangeMedia,
+  allowHtmlRelink = false,
   onChangeStickies,
   onCardDragEnd
 }) => {
@@ -263,7 +290,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
     item: { id: string; x: number; y: number; w: number; h: number },
     corner?: ResizeCorner
   ) => {
-    if (!interactive || e.pointerType === 'pen') return;
+    if (e.pointerType === 'pen' || (!interactive && !(touchDrag && e.pointerType === 'touch'))) return;
     e.stopPropagation();
     if (beginDrag(e.pointerId, {
       kind,
@@ -320,7 +347,8 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
               top: shp.y,
               width: shp.w,
               height: shp.h,
-              pointerEvents: interactive ? 'auto' : 'none',
+              pointerEvents: interactive || touchDrag ? 'auto' : 'none',
+              touchAction: touchDrag ? 'none' : undefined,
               cursor: interactive ? 'move' : 'default',
               outline: shp.parametric ? 'none' : isSel ? '1.5px solid var(--accent)' : 'none',
               outlineOffset: 4,
@@ -793,19 +821,20 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
               display: 'flex',
               flexDirection: 'column',
               gap: 4,
-              pointerEvents: interactive ? 'auto' : 'none',
+              pointerEvents: interactive || touchDrag ? 'auto' : 'none',
+              touchAction: touchDrag ? 'none' : undefined,
               cursor: interactive ? 'move' : 'default'
             }}
             onPointerDown={(e) => startDrag(e, 'media', 'move', m)}
           >
             <div
               style={{ flex: 1, minHeight: 0, borderRadius: 8, overflow: 'hidden' }}
-              onPointerDown={(e) => {
-                if (m.kind === 'video') e.stopPropagation();
-              }}
             >
               {m.kind === 'html' ? (
-                <HtmlCard entryFileId={m.src} files={files} interactive={interactive} />
+                <HtmlCard entryFileId={m.src} files={files} interactive={interactive}
+                  onRelink={allowHtmlRelink ? (file) => {
+                    onChangeMedia(mediaItems.map((item) => item.id === m.id ? { ...item, src: file.id } : item));
+                  } : undefined} />
               ) : m.kind === 'image' ? (
                 <SmartImage
                   src={m.src}
@@ -813,7 +842,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                   style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
                 />
               ) : (
-                <SmartVideoPlayer src={m.src} style={{ height: '100%' }} />
+                <CanvasVideo key={m.src} src={m.src} interactive={interactive} />
               )}
             </div>
             {m.caption && (
@@ -874,7 +903,8 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
               border: `1.5px solid ${isSel ? 'var(--accent)' : spec.border}`,
               boxShadow: '0 8px 20px rgba(24, 20, 14, 0.12)',
               padding: '10px 12px',
-              pointerEvents: interactive ? 'auto' : 'none',
+              pointerEvents: interactive || touchDrag ? 'auto' : 'none',
+              touchAction: touchDrag ? 'none' : undefined,
               cursor: interactive ? 'move' : 'default',
               display: 'flex',
               flexDirection: 'column'
