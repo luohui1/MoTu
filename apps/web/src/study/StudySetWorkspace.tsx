@@ -396,30 +396,18 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
 
   return (
     <div className="study-workspace">
-      {/* 顶部简洁导航栏 */}
+      {/* 顶部三段胶囊：左身份（标题 + 当前 PDF） · 右导入 */}
       <div className="doc-topbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-          <button type="button" className="icon-round-btn" onClick={onBack} title="返回书案">
-            <ArrowLeft size={18} />
+        <div className="unified-topbar-left" style={{ maxWidth: 520 }}>
+          <button type="button" className="icon-round-btn" style={{ width: 30, height: 30 }} onClick={onBack} title="返回书案">
+            <ArrowLeft size={16} />
           </button>
           <input
             type="text"
+            className="editor-title-input"
             value={note.title}
             onChange={(e) => onUpdateNote({ title: e.target.value })}
-            style={{
-              border: 'none',
-              outline: 'none',
-              background: 'transparent',
-              color: 'var(--text-primary)',
-              fontSize: 14.5,
-              fontWeight: 700,
-              minWidth: 120,
-              width: 220,
-              maxWidth: 260,
-              textOverflow: 'ellipsis',
-              overflow: 'hidden',
-              whiteSpace: 'nowrap'
-            }}
+            style={{ width: 200, maxWidth: 240, fontSize: 14.5 }}
           />
           <span
             style={{
@@ -428,18 +416,19 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
               whiteSpace: 'nowrap',
               maxWidth: 220,
               overflow: 'hidden',
-              textOverflow: 'ellipsis'
+              textOverflow: 'ellipsis',
+              paddingRight: 8
             }}
+            title={study.pdfName}
           >
             {study.pdfName}
           </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div className="unified-topbar-right">
           <button
             type="button"
-            className="btn-secondary"
-            style={{ height: 32, fontSize: 12, padding: '0 10px' }}
+            className="unified-tool-btn"
             onClick={() => pdfInputRef.current?.click()}
           >
             <UploadSimple size={14} />

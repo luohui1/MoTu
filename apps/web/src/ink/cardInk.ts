@@ -39,12 +39,15 @@ export function moveCardInk(strokes: InkStroke[], before: CardBox[], after: Card
   });
 }
 
-export type ResizeCorner = 'nw' | 'ne' | 'sw' | 'se';
+/** 四角 + 四边：角同时改宽高，边只改一个方向 */
+export type ResizeCorner = 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'e' | 'w';
 
 export function resizeCardBox(box: CardBox, corner: ResizeCorner, dx: number, dy: number, minW: number, minH: number) {
   const west = corner.endsWith('w');
   const north = corner.startsWith('n');
-  const w = Math.max(minW, Math.round(box.w + (west ? -dx : dx)));
-  const h = Math.max(minH, Math.round(box.h + (north ? -dy : dy)));
+  const horizontal = corner !== 'n' && corner !== 's';
+  const vertical = corner !== 'e' && corner !== 'w';
+  const w = horizontal ? Math.max(minW, Math.round(box.w + (west ? -dx : dx))) : box.w;
+  const h = vertical ? Math.max(minH, Math.round(box.h + (north ? -dy : dy))) : box.h;
   return { w, h, x: west ? box.x + box.w - w : box.x, y: north ? box.y + box.h - h : box.y };
 }

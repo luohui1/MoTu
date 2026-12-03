@@ -32,6 +32,8 @@ import {
   StrokeTool
 } from '../types';
 import { drawInkStroke, exportInkPagePng, hitTestStroke } from './strokeRenderer';
+import { paperBackgroundStyle } from '../store/paperStyle';
+import { useDismiss } from '../hooks/useDismiss';
 import { pointerTool } from './pointerTool';
 import { cardAt, CardBox, moveCardInk } from './cardInk';
 import { EASTERN_INKS, PenCaseDock } from './PenCaseDock';
@@ -115,6 +117,12 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   const [shapesOpen, setShapesOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [insertOpen, setInsertOpen] = useState(false);
+  const insertBtnRef = useRef<HTMLButtonElement>(null);
+  const insertMenuRef = useRef<HTMLDivElement>(null);
+  useDismiss(insertOpen, () => {
+    setInsertOpen(false);
+    setMoreOpen(false);
+  }, [insertBtnRef, insertMenuRef]);
   const [selectedWidget, setSelectedWidget] = useState<
     | { kind: 'shape'; id: string }
     | { kind: 'media'; id: string }
@@ -715,7 +723,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
         </div>
 
         <div className="unified-tool-island">
-          <button type="button" className="unified-tool-btn" aria-expanded={insertOpen}
+          <button ref={insertBtnRef} type="button" className={`unified-tool-btn ${insertOpen ? 'active' : ''}`} aria-expanded={insertOpen}
             onClick={() => { setInsertOpen((open) => !open); setMoreOpen(false); }}>
             <Plus size={14} weight="bold" /><span>插入</span>
           </button>
@@ -839,9 +847,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
               aspectRatio: `${PAGE_W} / ${PAGE_H}`,
               borderRadius: 16,
               backgroundColor: 'var(--bg-paper)',
-              backgroundImage: paperUrl ? `url("${paperUrl}")` : undefined,
-              backgroundSize: 'cover',
-              backgroundPosition: 'top center',
+              ...paperBackgroundStyle(activePaper?.id, paperUrl, 'page'),
               boxShadow: 'var(--shadow-float)',
               position: 'relative',
               overflow: 'hidden'
@@ -1029,7 +1035,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
       </div>
 
       {insertOpen && (
-        <div className="popover-menu" style={{ position: 'absolute', top: 62, left: '50%', zIndex: 30 }}>
+        <div ref={insertMenuRef} className="popover-menu" style={{ position: 'absolute', top: 62, left: '50%', transform: 'translateX(-50%)', zIndex: 180 }}>
           <HtmlFileChoices files={note.files} onInsert={insertHtmlFile} />
           <button type="button" title="原地插入可编辑公式组件" onClick={() => { setInsertOpen(false); openInlineMathOnInkPage(); }}>
             <FunctionIcon size={14} />公式
@@ -1209,9 +1215,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                         style={{
                           height: 112,
                           backgroundColor: 'var(--bg-paper)',
-                          backgroundImage: `url("${dark ? p.darkUrl : p.lightUrl}")`,
-                          backgroundSize: 'cover',
-                          backgroundPosition: 'top center'
+                          ...paperBackgroundStyle(p.id, dark ? p.darkUrl : p.lightUrl, 'scroll')
                         }}
                       />
                       <div style={{ padding: '7px 10px', fontSize: 12.5, fontWeight: selected ? 700 : 500 }}>

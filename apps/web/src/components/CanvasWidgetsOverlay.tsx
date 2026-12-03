@@ -83,9 +83,13 @@ const VIEW_PILLS: Array<{ id: ProjectionView; label: string }> = [
 ];
 
 export function CardResizeHandles({ onResize }: { onResize: (event: React.PointerEvent, corner: ResizeCorner) => void }) {
-  return (['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
-    <div key={corner} className={`canvas-resize-handle corner-${corner}`} data-resize-corner={corner}
-      onPointerDown={(event) => onResize(event, corner)} title="拖拽调整卡片大小" />
+  // 四条边（细长透明热区，悬停显示短条）+ 四个角圆点：拖边只改一个方向，拖角同时改宽高
+  return (['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se'] as const).map((corner) => (
+    <div key={corner}
+      className={corner.length === 1 ? `canvas-resize-edge edge-${corner}` : `canvas-resize-handle corner-${corner}`}
+      data-resize-corner={corner}
+      onPointerDown={(event) => onResize(event, corner)}
+      title={corner.length === 1 ? '拖动边缘调整大小' : '拖拽调整卡片大小'} />
   ));
 }
 

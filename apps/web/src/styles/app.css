@@ -881,14 +881,14 @@
 }
 
 .map-port-btn.right {
-  right: -30px;
+  right: -42px;
   top: 50%;
   transform: translateY(-50%);
 }
 
 .map-port-btn.bottom {
   left: 50%;
-  bottom: -30px;
+  bottom: -42px;
   transform: translateX(-50%);
 }
 
@@ -1339,18 +1339,28 @@ textarea,
   overflow: hidden;
 }
 
+/*
+ * 纸页 / 学习集的顶栏：与导图、手账同一套「左身份 · 中创作岛 · 右视图」三段胶囊，
+ * 只是占据文档流（内容从栏下方开始），不再是一条整宽白条。
+ */
 .doc-topbar {
-  height: 52px;
-  padding: 0 16px;
-  background: var(--bg-glass);
-  backdrop-filter: blur(16px);
-  border-bottom: 1px solid var(--line-subtle);
+  height: 66px;
+  padding: 12px 14px;
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   flex-shrink: 0;
   z-index: 20;
+}
+
+.doc-topbar > .unified-topbar-left {
+  max-width: 340px;
+}
+
+.doc-topbar .editor-title-input {
+  min-width: 60px;
 }
 
 .doc-body-wrap {
@@ -2822,6 +2832,30 @@ textarea,
 .canvas-resize-handle.corner-sw, .canvas-resize-handle.corner-nw { left: -6px; right: auto; }
 .canvas-resize-handle.corner-ne, .canvas-resize-handle.corner-sw { cursor: nesw-resize; }
 
+/* 四边缩放热区：透明细条，避开四角；悬停时露出一小段强调色短条 */
+.canvas-resize-edge {
+  position: absolute;
+  z-index: 24;
+  touch-action: none;
+}
+.canvas-resize-edge.edge-n, .canvas-resize-edge.edge-s { left: 12px; right: 12px; height: 12px; cursor: ns-resize; }
+.canvas-resize-edge.edge-e, .canvas-resize-edge.edge-w { top: 12px; bottom: 12px; width: 12px; cursor: ew-resize; }
+.canvas-resize-edge.edge-n { top: -6px; }
+.canvas-resize-edge.edge-s { bottom: -6px; }
+.canvas-resize-edge.edge-e { right: -6px; }
+.canvas-resize-edge.edge-w { left: -6px; }
+.canvas-resize-edge::after {
+  content: '';
+  position: absolute;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.canvas-resize-edge.edge-n::after, .canvas-resize-edge.edge-s::after { left: 50%; top: 4px; width: 22px; height: 4px; transform: translateX(-50%); }
+.canvas-resize-edge.edge-e::after, .canvas-resize-edge.edge-w::after { top: 50%; left: 4px; width: 4px; height: 22px; transform: translateY(-50%); }
+.canvas-resize-edge:hover::after { opacity: 0.85; }
+
 /* 移动端侧栏遮罩 */
 .sidebar-backdrop {
   display: none;
@@ -2830,9 +2864,10 @@ textarea,
 /* 块级文档新组件样式 */
 .doc-insert-popover {
   position: absolute;
-  top: 56px;
-  right: 16px;
-  width: 396px;
+  top: 62px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 420px;
   max-width: calc(100vw - 32px);
   max-height: 70dvh;
   overflow-y: auto;

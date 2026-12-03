@@ -3,31 +3,110 @@ import type { CanvasMediaItem, NoteFile } from '../types';
 import { isHtmlFile } from '../store/noteFiles';
 import { buildHtmlPreview, HtmlEntryMissingError } from '../store/htmlPreview';
 import { loadMediaBlob, uid } from '../store/storage';
+import { describeWebUrl, isWebLinkFile, readWebLinkUrl, webLinkSandbox } from '../store/webLink';
+
+/** 可以作为画布卡片嵌入的文件：HTML 容器，或在线静态网页链接 */
+export function isEmbeddableFile(file: NoteFile): boolean {
+  return isHtmlFile(file) || isWebLinkFile(file);
+}
 
 export function createHtmlCard(file: NoteFile, x: number, y: number): CanvasMediaItem {
-  return { id: uid('html'), kind: 'html', src: file.id, x, y, w: 320, h: 230 };
+  const web = isWebLinkFile(file);
+  return { id: uid('html'), kind: 'html', src: file.id, x, y, w: web ? 440 : 320, h: web ? 320 : 230 };
 }
 
 export type HtmlCardInsertHandler = (file: NoteFile) => void;
 
 export function HtmlFileChoices({ files = [], onInsert }: { files?: NoteFile[]; onInsert: (file: NoteFile) => void }) {
-  const entries = files.filter(isHtmlFile);
+  const entries = files.filter(isEmbeddableFile);
   return (
     <details>
-      <summary>HTML 容器</summary>
+      <summary>HTML / 网页</summary>
       {entries.length ? entries.map((file) => (
-        <button key={file.id} type="button" onClick={() => onInsert(file)}>{file.path}</button>
-      )) : <p>先在「文件空间」新建或上传 HTML。</p>}
+        <button key={file.id} type="button" onClick={() => onInsert(file)}>
+          {isWebLinkFile(file) ? '🌐 ' : ''}{file.path}
+        </button>
+      )) : <p>先在「文件空间」新建 HTML，或添加网页链接。</p>}
     </details>
   );
 }
 
-export function HtmlCard({ entryFileId, files = [], interactive, onRelink }: {
+/** 在线静态网页卡：沙箱 iframe 直接加载网址；默认不接收指针，点「交互」后才能操作网页 */
+function WebLinkCard({ file, interactive }: { file: NoteFile; interactive: boolean }) {
+  const [url, setUrl] = useState<string | null | undefined>(undefined);
+  const [interacting, setInteracting] = useState(false);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const inFrame = interactive && interacting;
+
+  useEffect(() => {
+    let cancelled = false;
+    setUrl(undefined);
+    void readWebLinkUrl(file).then((value) => { if (!cancelled) setUrl(value); });
+    return () => { cancelled = true; };
+  }, [file.id, file.src]);
+
+  useEffect(() => {
+    if (!interactive) setInteracting(false);
+  }, [interactive]);
+
+  useEffect(() => {
+    if (!inFrame) return;
+    const keydown = (event: KeyboardEvent) => { if (event.key === 'Escape') setInteracting(false); };
+    // 点进 iframe 后父页面收不到按键；焦点回到父页面（点了画布别处）时自动退出交互
+    const blurBack = () => { if (document.activeElement !== frame.current) setInteracting(false); };
+    window.addEventListener('keydown', keydown);
+    window.addEventListener('focus', blurBack);
+    return () => {
+      window.removeEventListener('keydown', keydown);
+      window.removeEventListener('focus', blurBack);
+    };
+  }, [inFrame]);
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+      {interactive && (
+        <div onPointerDown={(event) => event.stopPropagation()} style={{ display: 'flex', gap: 6, alignItems: 'center', minWidth: 0 }}>
+          <button className="pencase-action-btn" type="button" disabled={!url}
+            aria-pressed={inFrame} onClick={() => setInteracting((value) => !value)}>
+            {inFrame ? '返回书写' : '交互'}
+          </button>
+          {url && (
+            <button className="pencase-action-btn" type="button" title="部分网站禁止被嵌入，可在新窗口打开"
+              onClick={() => window.open(url, '_blank', 'noopener,noreferrer')}>
+              新窗口
+            </button>
+          )}
+          <small style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-tertiary)' }}>
+            {url ? describeWebUrl(url) : ''}
+          </small>
+        </div>
+      )}
+      {url ? (
+        <iframe ref={frame} title={`网页：${file.path}`} src={url} sandbox={webLinkSandbox(url)}
+          referrerPolicy="no-referrer-when-downgrade" loading="lazy" tabIndex={inFrame ? 0 : -1}
+          allow="fullscreen; clipboard-write; autoplay; encrypted-media; picture-in-picture"
+          style={{ width: '100%', flex: 1, minHeight: 0, border: 0, background: '#fff', pointerEvents: inFrame ? 'auto' : 'none' }} />
+      ) : (
+        <small role="status">{url === undefined ? '正在读取网页链接…' : '网页链接缺失或无效，请在文件空间重新编辑。'}</small>
+      )}
+    </div>
+  );
+}
+
+type HtmlCardProps = {
   entryFileId: string;
   files?: NoteFile[];
   interactive: boolean;
   onRelink?: HtmlCardInsertHandler;
-}) {
+};
+
+export function HtmlCard(props: HtmlCardProps) {
+  const entry = props.files?.find((file) => file.id === props.entryFileId);
+  if (entry && isWebLinkFile(entry)) return <WebLinkCard file={entry} interactive={props.interactive} />;
+  return <HtmlContainerCard {...props} />;
+}
+
+function HtmlContainerCard({ entryFileId, files = [], interactive, onRelink }: HtmlCardProps) {
   const [preview, setPreview] = useState<{ srcdoc: string; missing: string[] } | null>(null);
   const [error, setError] = useState('');
   const [entryMissing, setEntryMissing] = useState(false);
@@ -68,7 +147,7 @@ export function HtmlCard({ entryFileId, files = [], interactive, onRelink }: {
     if (!entryMissing || !onRelink) return;
     let cancelled = false;
     const candidates = (JSON.parse(filesKey) as NoteFile[])
-      .filter((file) => file.id !== entryFileId && isHtmlFile(file));
+      .filter((file) => file.id !== entryFileId && isEmbeddableFile(file));
     void Promise.all(candidates.map(async (file) => await loadMediaBlob(file.src) ? file : null))
       .then((available) => {
         if (!cancelled) setRelinkCandidates(available.filter((file) => file !== null));

@@ -13,6 +13,7 @@ import {
 import { ActiveCanvasTool, BrushSettings, PenDockPlacement, StrokeTool } from '../types';
 import { PenNibSvg } from './PenNibSvg';
 import { buildPreviewStrokePath } from './strokeRenderer';
+import { useDismiss } from '../hooks/useDismiss';
 
 export const EASTERN_INKS: Array<{ hex: string; name: string }> = [
   { hex: '#1C1B19', name: '松烟黑' },
@@ -101,7 +102,14 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
   const [placeMenuOpen, setPlaceMenuOpen] = useState(false);
   const [dragPreviewEdge, setDragPreviewEdge] = useState<PenDockPlacement | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
+  const anchorRef = useRef<HTMLDivElement>(null);
   const cancelGripRef = useRef<(() => void) | null>(null);
+
+  // 笔锋面板 / 停靠菜单：点笔坞以外任意处或按 Esc 即收起，不再"弹出来关不掉"
+  useDismiss(popoverOpen || placeMenuOpen, () => {
+    setPopoverOpen(false);
+    setPlaceMenuOpen(false);
+  }, [anchorRef]);
 
   const placement: PenDockPlacement = settings.dockPlacement ?? 'bottom';
   const collapsed = Boolean(settings.dockCollapsed);
@@ -329,6 +337,7 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
         </motion.div>
       ) : (
         <div
+          ref={anchorRef}
           className={`pencase-anchor place-${placement} ${isVertical ? 'is-vertical' : ''} ${compact ? 'compact' : ''}`}
           data-dock-placement={placement}
           onPointerDown={(e) => e.stopPropagation()}

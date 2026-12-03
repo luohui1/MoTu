@@ -13,6 +13,7 @@ import { AiVisionPrefs, InkStroke } from '../types';
 import { drawInkStroke } from '../ink/strokeRenderer';
 import { FormulaModelLoadError, recognizeStrokesFormula } from './formulaOcr';
 import { insertStructureSnippet, WORD_FORMULA_TEMPLATES, WORD_SYMBOL_PALETTE } from './formulaAst';
+import { useDismiss } from '../hooks/useDismiss';
 
 export interface InlineFormulaAnchor {
   left: number;
@@ -58,6 +59,10 @@ export const InlineMathToolbar: React.FC<InlineMathToolbarProps> = ({
   const [recognizing, setRecognizing] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+
+  // 点工具条以外任意处 / 按 Esc 收起（之前只能点 × 关闭）
+  useDismiss(open && Boolean(anchorRect), onClose, [barRef]);
   const drawingRef = useRef<InkStroke | null>(null);
   const debounceRef = useRef<number | null>(null);
 
@@ -146,6 +151,7 @@ export const InlineMathToolbar: React.FC<InlineMathToolbarProps> = ({
   return (
     <AnimatePresence>
       <motion.div
+        ref={barRef}
         className="inline-math-toolbar"
         style={{ left, top, width: barWidth }}
         initial={{ opacity: 0, y: 6, scale: 0.97 }}

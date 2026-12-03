@@ -53,6 +53,8 @@ import { docBlocksToMarkdown, markdownToDocBlocks } from '../store/seed';
 import { MathView, RichInlineText } from '../formula/MathView';
 import { HANDWRITE_FORMULA_PRESETS, recognizeStrokesFormula } from '../formula/formulaOcr';
 import { drawInkStroke, hitTestStroke } from '../ink/strokeRenderer';
+import { paperBackgroundStyle } from '../store/paperStyle';
+import { useDismiss } from '../hooks/useDismiss';
 import { pointerTool } from '../ink/pointerTool';
 import { PenCaseDock } from '../ink/PenCaseDock';
 import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
@@ -486,6 +488,9 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   const [shapePickerBlockId, setShapePickerBlockId] = useState<string | null>(null);
   const [tocOpen, setTocOpen] = useState(false);
   const [insertMenuOpen, setInsertMenuOpen] = useState(false);
+  const insertBtnRef = useRef<HTMLButtonElement>(null);
+  const insertMenuRef = useRef<HTMLDivElement>(null);
+  useDismiss(insertMenuOpen, () => setInsertMenuOpen(false), [insertBtnRef, insertMenuRef]);
   const [selectedWidget, setSelectedWidget] = useState<SelectedWidget>(null);
   const [moreBlocksOpen, setMoreBlocksOpen] = useState(false);
   const [canvasSel, setCanvasSel] = useState<{ kind: 'shape' | 'media' | 'sticky'; id: string } | null>(null);
@@ -1265,19 +1270,20 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
 
   return (
     <div className="doc-workspace doc-editor-root" {...mediaDrop(insertMedia, true)}>
-      {/* 顶部简洁单排栏 */}
+      {/* 顶部三段胶囊：左身份 · 中插入 · 右导入导出（与导图 / 手账同一套布局） */}
       <div className="doc-topbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          <button type="button" className="icon-round-btn" onClick={onBack} title="返回书案">
-            <ArrowLeft size={18} />
+        <div className="unified-topbar-left">
+          <button type="button" className="icon-round-btn" style={{ width: 30, height: 30 }} onClick={onBack} title="返回书案">
+            <ArrowLeft size={16} />
           </button>
           <button
             type="button"
             className={`icon-round-btn ${tocOpen ? 'active' : ''}`}
+            style={{ width: 30, height: 30 }}
             onClick={() => setTocOpen((v) => !v)}
             title="切换章节目录"
           >
-            <SidebarSimple size={17} />
+            <SidebarSimple size={15} />
           </button>
           <span
             style={{
@@ -1287,15 +1293,17 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',
-              maxWidth: 260
+              maxWidth: 220,
+              padding: '0 6px'
             }}
           >
             {note.title || '无标题笔记'}
           </span>
         </div>
 
-        <div className="unified-tool-island" style={{ height: 38, boxShadow: 'none' }}>
+        <div className="unified-tool-island">
           <button
+            ref={insertBtnRef}
             type="button"
             className={`unified-tool-btn ${insertMenuOpen ? 'active' : ''}`}
             onClick={() => { setInsertMenuOpen((v) => !v); setMoreBlocksOpen(false); }}
@@ -1306,11 +1314,11 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
           </button>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div className="unified-topbar-right">
           <button
             type="button"
             className="icon-round-btn"
-            style={{ width: 32, height: 32 }}
+            style={{ width: 30, height: 30 }}
             onClick={() => mdInputRef.current?.click()}
             title="导入 Markdown (.md)"
           >
@@ -1330,7 +1338,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
           <button
             type="button"
             className="icon-round-btn"
-            style={{ width: 32, height: 32 }}
+            style={{ width: 30, height: 30 }}
             onClick={() => onExportMarkdown(`${note.title || 'note'}.md`, docBlocksToMarkdown(note.title || '无标题笔记', blocks))}
             title="导出 Markdown (.md)"
           >
@@ -1341,9 +1349,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
 
       {/* 顶部 "+ 插入组件" 多模态积木菜单 */}
       {insertMenuOpen && (
-        <>
-          <div style={{ position: 'fixed', inset: 0, zIndex: 170 }} onClick={() => setInsertMenuOpen(false)} />
-          <div className="doc-insert-popover">
+        <div ref={insertMenuRef} className="doc-insert-popover">
             <HtmlFileChoices files={note.files} onInsert={insertHtmlFile} />
             <button
               type="button"
@@ -1394,7 +1400,6 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
               <button type="button" className="doc-insert-item" onClick={() => setMoreBlocksOpen(true)}>更多</button>
             )}
           </div>
-        </>
       )}
 
       <div className="doc-body-wrap">
@@ -1421,23 +1426,21 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
           </aside>
         )}
 
-        {/* 中央类纸排版编辑区 */}
-        <div
-          className="doc-scroll-area"
-          style={
-            activePaper
-              ? {
-                  backgroundImage: `url("${appearance === 'dark' ? activePaper.darkUrl : activePaper.lightUrl}")`,
-                  backgroundSize: '480px',
-                  backgroundRepeat: 'repeat'
-                }
-              : undefined
-          }
-        >
+        {/* 中央类纸排版编辑区：底纹铺在纸面上（按素材真实毫米尺寸平铺） */}
+        <div className="doc-scroll-area">
           <div
             ref={paperRef}
             className="doc-paper"
-            style={{ position: 'relative' }}
+            style={{
+              position: 'relative',
+              ...(activePaper
+                ? paperBackgroundStyle(
+                    activePaper.id,
+                    appearance === 'dark' ? activePaper.darkUrl : activePaper.lightUrl,
+                    'scroll'
+                  )
+                : {})
+            }}
             onPointerDownCapture={handlePaperPointerDown}
             onPointerMove={handlePaperPointerMove}
             onPointerUp={handlePaperPointerUp}

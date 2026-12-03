@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  CaretRight, Code, File as FileIcon, Folder, FolderSimplePlus, Function as FunctionIcon,
-  Image, PencilSimple, Plus, Stack, Swap, Trash, UploadSimple, Video, WaveSine, X
+  ArrowSquareOut, CaretRight, Code, File as FileIcon, Folder, FolderSimplePlus, Function as FunctionIcon,
+  Globe, Image, PencilSimple, Plus, Stack, Swap, Trash, UploadSimple, Video, WaveSine, X
 } from '@phosphor-icons/react';
 import type { NoteFile, NoteItem } from '../types';
 import { isHtmlFile, noteFileFolders, noteFilePath, noteFiles, noteUsesHtmlFile, uniqueNoteFilePath, updateNoteMedia } from '../store/noteFiles';
 import { loadMediaBlob, saveMediaBlob, uid } from '../store/storage';
 import { addHtmlTemplate, HTML_TEMPLATE_NAMES, prepareHtmlTemplate, type HtmlTemplateKind } from '../store/htmlTemplates';
 import { htmlFileDependencies } from '../store/htmlPreview';
+import { isWebLinkFile, normalizeWebUrl, readWebLinkUrl, saveWebLink, suggestWebLinkName, WEB_LINK_TYPE } from '../store/webLink';
 import './NoteFilesDialog.css';
 
 interface NoteFilesDialogProps {
@@ -34,6 +35,7 @@ const containsFile = (item: TreeItem, file: NoteFile) =>
   item.kind === 'folder' ? file.path.startsWith(item.path + '/') : file.id === item.file.id;
 
 function fileIcon(file: NoteFile) {
+  if (isWebLinkFile(file)) return Globe;
   if (isHtmlFile(file)) return Code;
   if (file.type.startsWith('image/')) return Image;
   if (file.type.startsWith('video/')) return Video;
@@ -55,6 +57,8 @@ export function NoteFilesDialog({ note, onUpdate, onInsert, onClose }: NoteFiles
   const [editing, setEditing] = useState<{
     id?: string; path: string; html: string; original: { path: string; html: string };
   } | null>(null);
+  /** 添加 / 编辑在线静态网页链接（GitHub Pages、Vercel、Netlify 等） */
+  const [linkForm, setLinkForm] = useState<{ id?: string; name: string; url: string } | null>(null);
   const files = noteFiles(note);
   const folders = noteFileFolders(note, files);
   const currentDirectory = folders.includes(directory) ? directory : '';
@@ -154,12 +158,14 @@ export function NoteFilesDialog({ note, onUpdate, onInsert, onClose }: NoteFiles
       !window.confirm('HTML 有未保存的修改。确定放弃修改？选择取消可返回编辑并保存。')) return;
     setError('');
     setEditing(null);
+    setLinkForm(null);
     setPathAction(action);
     setPathValue(action.kind === 'folder' ? '' : action.kind === 'rename' ? basename(action.item.path) : parentPath(action.item.path));
   };
 
   const startEditing = (path: string, html: string, id?: string) => {
     setPathAction(null);
+    setLinkForm(null);
     setEditing({ id, path, html, original: { path, html } });
   };
 
@@ -177,6 +183,9 @@ export function NoteFilesDialog({ note, onUpdate, onInsert, onClose }: NoteFiles
       if (name.includes('/')) throw new Error('名称不能包含斜杠。');
       if (item.kind === 'file' && isHtmlFile(item.file) && !/\.html?$/i.test(name)) {
         throw new Error('HTML 文件名需要以 .html 或 .htm 结尾。');
+      }
+      if (item.kind === 'file' && isWebLinkFile(item.file) && !/\.url$/i.test(name)) {
+        throw new Error('网页链接文件名需要以 .url 结尾。');
       }
       const next = join(kind === 'move' ? pathValue : parentPath(item.path), name);
       if (next !== item.path) {
@@ -222,6 +231,40 @@ export function NoteFilesDialog({ note, onUpdate, onInsert, onClose }: NoteFiles
       files: [...noteFiles(current).filter((entry) => entry.id !== file.id), file]
     }), false, previous && !previous.id.startsWith('legacy:') ? [previous.src] : []);
     setEditing(null);
+  });
+
+  const startLink = (file?: NoteFile) => run(async () => {
+    setPathAction(null);
+    setEditing(null);
+    if (!file) {
+      setLinkForm({ name: '', url: '' });
+      return;
+    }
+    setLinkForm({ id: file.id, name: basename(file.path).replace(/\.url$/i, ''), url: (await readWebLinkUrl(file)) ?? '' });
+  });
+
+  const saveLink = () => run(async () => {
+    if (!linkForm) return;
+    const url = normalizeWebUrl(linkForm.url);
+    const previous = files.find((entry) => entry.id === linkForm.id);
+    const rawName = (linkForm.name.trim() || suggestWebLinkName(url)).replace(/\.url$/i, '');
+    if (rawName.includes('/')) throw new Error('名称不能包含斜杠。');
+    const path = previous ? previous.path : noteFilePath(join(currentDirectory, `${rawName}.url`));
+    const src = await saveWebLink(url);
+    const file: NoteFile = { id: previous?.id ?? uid('file'), path, type: WEB_LINK_TYPE, src };
+    onUpdate((current) => {
+      const currentFiles = noteFiles(current).filter((entry) => entry.id !== file.id);
+      const occupied = [...currentFiles, ...noteFileFolders(current, currentFiles).map((p) => ({ path: p }))];
+      const entry = previous ? file : { ...file, path: uniqueNoteFilePath(file.path, occupied) };
+      return { ...current, files: [...currentFiles, entry] };
+    }, false, previous && !previous.id.startsWith('legacy:') ? [previous.src] : []);
+    setLinkForm(null);
+  });
+
+  const openLink = (file: NoteFile) => run(async () => {
+    const url = await readWebLinkUrl(file);
+    if (!url) throw new Error('网页链接无效，请重新编辑。');
+    window.open(url, '_blank', 'noopener,noreferrer');
   });
 
   const addTemplate = (kind: HtmlTemplateKind, media?: File) => run(async () => {
@@ -291,6 +334,13 @@ export function NoteFilesDialog({ note, onUpdate, onInsert, onClose }: NoteFiles
                 <Icon size={17} weight="duotone" /><span>{basename(path)}</span>
               </div>
               <div className="note-files-row-actions">
+                {isWebLinkFile(file) && !unavailable && <>
+                  <button type="button" className="icon-round-btn" disabled={busy} onClick={() => void openLink(file)}
+                    title="在新窗口打开" aria-label={`在新窗口打开 ${path}`}><ArrowSquareOut size={16} /></button>
+                  <button type="button" className="btn-secondary" disabled={busy} onClick={() => void startLink(file)}>编辑</button>
+                  {onInsert && <button type="button" className="btn-secondary note-files-insert" disabled={busy}
+                    onClick={() => onInsert(file)}>插入画布</button>}
+                </>}
                 {isHtmlFile(file) && !unavailable && <>
                   <button type="button" className="btn-secondary" disabled={busy} onClick={() => void editHtml(file)}>编辑</button>
                   {onInsert && <button type="button" className="btn-secondary note-files-insert" disabled={busy}
@@ -320,7 +370,7 @@ export function NoteFilesDialog({ note, onUpdate, onInsert, onClose }: NoteFiles
       <section className="modal-card note-files-dialog" role="dialog" aria-modal="true" aria-label="笔记文件空间"
         onClick={(e) => e.stopPropagation()} onKeyDown={(e) => {
           if (e.key === 'Escape' && !busy) {
-            if (editing || pathAction) { setEditing(null); setPathAction(null); }
+            if (editing || pathAction || linkForm) { setEditing(null); setPathAction(null); setLinkForm(null); }
             else onClose();
           }
         }}>
@@ -358,10 +408,15 @@ export function NoteFilesDialog({ note, onUpdate, onInsert, onClose }: NoteFiles
                 <Plus size={16} />新建 HTML
               </button>
               <button type="button" className="btn-secondary" disabled={busy}
+                title="引用 GitHub Pages、Vercel、Netlify 等在线静态网页"
+                onClick={() => void startLink()}>
+                <Globe size={16} />添加网页链接
+              </button>
+              <button type="button" className="btn-secondary" disabled={busy}
                 onClick={() => showPathAction({ kind: 'folder' })}><FolderSimplePlus size={16} />新建文件夹</button>
             </div>
             <div className="note-files-drop-caption">
-              <span>也可将 HTML、图片、视频等文件拖到这里</span>
+              <span>也可将 HTML、图片、视频等文件拖到这里；在线静态网页可用「添加网页链接」引用</span>
               <label>目标目录 <select value={currentDirectory} disabled={busy} onChange={(e) => setDirectory(e.target.value)}>
                 <option value="">根目录</option>
                 {folders.map((path) => <option key={path} value={path}>{path}</option>)}
@@ -407,6 +462,26 @@ export function NoteFilesDialog({ note, onUpdate, onInsert, onClose }: NoteFiles
               <div className="note-files-toolbar">
                 <button type="submit" className="btn-primary" disabled={busy}>{pathAction.kind === 'folder' ? '创建' : '保存'}</button>
                 <button type="button" className="btn-secondary" onClick={() => setPathAction(null)}>取消</button>
+              </div>
+            </form>
+          )}
+          {linkForm && (
+            <form className="note-files-form" onSubmit={(e) => { e.preventDefault(); void saveLink(); }}>
+              <label>网页地址
+                <input autoFocus required value={linkForm.url} placeholder="https://yourname.github.io/notes/demo.html"
+                  onChange={(e) => setLinkForm({ ...linkForm, url: e.target.value })} />
+              </label>
+              <label>名称（选填，保存为 .url 文件）
+                <input value={linkForm.name} readOnly={!!linkForm.id} placeholder="留空则按网址自动命名"
+                  onChange={(e) => setLinkForm({ ...linkForm, name: e.target.value })} />
+              </label>
+              <p className="note-files-hint">
+                适合引用放在 GitHub Pages、Vercel、Netlify 等处的静态 HTML。插入画布后点「交互」即可操作网页；
+                个别网站禁止被嵌入会显示空白，可用「新窗口」打开。
+              </p>
+              <div className="note-files-toolbar">
+                <button type="submit" className="btn-primary" disabled={busy}>{linkForm.id ? '保存链接' : '添加链接'}</button>
+                <button type="button" className="btn-secondary" onClick={() => setLinkForm(null)}>取消</button>
               </div>
             </form>
           )}

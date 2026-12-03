@@ -1,6 +1,7 @@
 import React, { lazy, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { mediaDrop } from '../components/mediaDrop';
 import { createHtmlCard, HtmlFileChoices, type HtmlCardInsertHandler } from '../components/HtmlCard';
+import { useDismiss } from '../hooks/useDismiss';
 import {
   ArrowBendUpRight,
   ArrowLeft,
@@ -210,6 +211,17 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [layoutOpen, setLayoutOpen] = useState(false);
   const [titleDraft, setTitleDraft] = useState(note.title);
+
+  // 顶栏三个下拉菜单 + 卡片浮条「更多」：点外部或 Esc 一律收起
+  const topbarRef = useRef<HTMLElement>(null);
+  const topMenusRef = useRef<HTMLDivElement>(null);
+  const ctxBarRef = useRef<HTMLDivElement>(null);
+  useDismiss(compMenuOpen || layoutOpen || topMoreOpen, () => {
+    setCompMenuOpen(false);
+    setLayoutOpen(false);
+    setTopMoreOpen(false);
+  }, [topbarRef, topMenusRef]);
+  useDismiss(ctxMoreOpen, () => setCtxMoreOpen(false), [ctxBarRef]);
 
   // 同画布套索圈选 & 识别公式转导图卡
   const [lassoSelection, setLassoIds] = useState<string[]>([]);
@@ -822,6 +834,22 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         else handleUndo();
         return;
       }
+      if (e.key === 'Escape') {
+        // Esc：逐层收起浮层与选中态（菜单 → 连线模式 → 选中卡片/连线/组件）
+        setCtxMoreOpen(false);
+        setTopMoreOpen(false);
+        setLayoutOpen(false);
+        setCompMenuOpen(false);
+        setLinkFromId(null);
+        setEditingEdge(null);
+        setLassoIds([]);
+        selectNode(null);
+        setSelectedRelId(null);
+        setSelectedFrameId(null);
+        setSelectedWidget(null);
+        setSelectedFormulaId(null);
+        return;
+      }
       if (!selectedId) return;
       if (e.key === 'Tab') {
         e.preventDefault();
@@ -1271,6 +1299,10 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     const card = createHtmlCard(file, Math.round((vpSize.w / 2 - pan.x) / zoom - 160 + offset),
       Math.round((vpSize.h / 2 - pan.y) / zoom - 115 + offset));
     commitDoc({ ...current, mediaItems: [...(current.mediaItems ?? []), card] });
+    setBrush({ ...activeBrush, tool: 'hand' });
+    selectNode(null);
+    setEditingId(null);
+    setSelectedFormulaId(null);
     setSelectedWidget({ kind: 'media', id: card.id });
     setCompMenuOpen(false);
   };
@@ -1293,6 +1325,8 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     const current = docRef.current;
     commitDoc({ ...current, mediaItems: [...(current.mediaItems ?? []), ...items] });
     setBrush({ ...activeBrush, tool: 'hand' });
+    selectNode(null);
+    setEditingId(null);
     setSelectedWidget({ kind: 'media', id: items[items.length - 1].id });
     setSelectedFormulaId(null);
   };
@@ -2142,12 +2176,17 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
 
                 {isSel && !isEdit && isHand && (
                   <>
+                    {/* + 号：按下只拦截事件，松手点击才新建，避免拖边缩放时误按出新卡片 */}
                     <button
                       className="map-port-btn right"
                       title="新增空白子卡片 (Tab)"
                       onPointerDown={(e) => {
                         if (e.pointerType === 'pen') return;
                         e.stopPropagation();
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if ((e.nativeEvent as PointerEvent).pointerType === 'pen') return;
                         addChildCard(n.id);
                       }}
                     >
@@ -2160,6 +2199,10 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                         onPointerDown={(e) => {
                           if (e.pointerType === 'pen') return;
                           e.stopPropagation();
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if ((e.nativeEvent as PointerEvent).pointerType === 'pen') return;
                           addSiblingCard(n.id);
                         }}
                       >
@@ -2210,7 +2253,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         />
 
         {/* 全局统一三段式顶栏：左标题 · 居中核心创作岛 · 右视图与更多 */}
-        <header className="unified-topbar">
+        <header className="unified-topbar" ref={topbarRef}>
           {!embedded ? (
             <div className="unified-topbar-left" onPointerDown={(e) => e.stopPropagation()}>
               <button type="button" className="icon-round-btn" style={{ width: 30, height: 30 }} onClick={onBack} title="返回书案">
@@ -2303,6 +2346,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           </div>
         </header>
 
+        <div ref={topMenusRef} style={{ display: 'contents' }}>
         {/* "+ 插入" 轻量素材与标注面板 */}
         {compMenuOpen && (
           <div
@@ -2477,6 +2521,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             )}
           </div>
         )}
+        </div>
 
         {/* 连线引导胶囊 */}
         {linkFromId && (
@@ -2546,6 +2591,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         {/* 精简近场浮条（当原地公式工具条开启时自动让位，确保画布只浮出一组焦点交互） */}
         {contextBarPos && selectedNode && !inlineMath && (
           <div
+            ref={ctxBarRef}
             className="ctx-float-bar"
             style={{ left: contextBarPos.left, top: contextBarPos.top }}
             onPointerDown={(e) => e.stopPropagation()}
