@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowsClockwise, DotsSixVertical, Trash, X } from '@phosphor-icons/react';
+import { ArrowsClockwise, Copy, DotsSixVertical, PencilSimple, Trash, X } from '@phosphor-icons/react';
 import {
   CanvasMediaItem,
   InkShapeItem,
@@ -9,10 +9,11 @@ import {
   StickyNoteColor,
   StickyNoteItem
 } from '../types';
-import { safeSvgViewBox } from '../store/storage';
+import { safeSvgViewBox, uid } from '../store/storage';
 import { CardBox, resizeCardBox, ResizeCorner } from '../ink/cardInk';
 import { SmartImage, SmartVideoPlayer } from './MediaRenderer';
 import { HtmlCard } from './HtmlCard';
+import { RichInlineText } from '../formula/MathView';
 import type { NoteFile } from '../types';
 import {
   buildParametricSvg,
@@ -149,6 +150,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
   const [editingText, setEditingText] = useState('');
   const editInputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const dragRef = useRef<DragSession | null>(null);
+  const lastShapeTapRef = useRef<{ id: string; ts: number; x: number; y: number } | null>(null);
 
   useEffect(() => {
     if (!editingId) return;
@@ -373,10 +375,31 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
               outlineOffset: 4,
               borderRadius: 8
             }}
-            onPointerDown={(e) => startDrag(e, 'shape', 'move', shp)}
+            onPointerDown={(e) => {
+              if (!shp.parametric && (interactive || (touchDrag && e.pointerType === 'touch'))) {
+                const now = performance.now();
+                const prev = lastShapeTapRef.current;
+                if (
+                  prev &&
+                  prev.id === shp.id &&
+                  now - prev.ts < 480 &&
+                  Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 28
+                ) {
+                  lastShapeTapRef.current = null;
+                  e.stopPropagation();
+                  onSelect({ kind: 'shape', id: shp.id });
+                  setEditingId(shp.id);
+                  setEditingText(shp.label ?? '');
+                  return;
+                }
+                lastShapeTapRef.current = { id: shp.id, ts: now, x: e.clientX, y: e.clientY };
+              }
+              startDrag(e, 'shape', 'move', shp);
+            }}
             onDoubleClick={(e) => {
-              if (!interactive || shp.parametric) return;
+              if ((!interactive && !touchDrag) || shp.parametric) return;
               e.stopPropagation();
+              onSelect({ kind: 'shape', id: shp.id });
               setEditingId(shp.id);
               setEditingText(shp.label ?? '');
             }}
@@ -462,14 +485,23 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                 ))}
               </svg>
             ) : (
-              <svg width="100%" height="100%" viewBox={safeSvgViewBox(shp.viewBox)} preserveAspectRatio="xMidYMid meet">
+              <svg
+                width="100%"
+                height="100%"
+                viewBox={safeSvgViewBox(shp.viewBox)}
+                preserveAspectRatio="none"
+                style={{ display: 'block', overflow: 'visible' }}
+              >
                 {shp.paths.map((p, idx) => (
                   <path
                     key={idx}
                     d={p.d}
-                    fill={fill}
+                    fill={p.role !== 'line' && /[Zz]\s*$/.test(p.d) ? fill : 'none'}
                     stroke={shp.color}
                     strokeWidth={shp.strokeWidth ?? 2.2}
+                    vectorEffect="non-scaling-stroke"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
                     strokeDasharray={shp.strokeStyle === 'dashed' ? '6 4' : undefined}
                   />
                 ))}
@@ -589,6 +621,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                   editInputRef.current = el;
                 }}
                 value={editingText}
+                placeholder="文字或 $LaTeX$…"
                 onChange={(e) => setEditingText(e.target.value)}
                 onBlur={() => {
                   onChangeShapes(shapes.map((x) => (x.id === shp.id ? { ...x, label: editingText } : x)));
@@ -605,18 +638,20 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                 onPointerDown={(e) => e.stopPropagation()}
                 style={{
                   position: 'absolute',
-                  left: '10%',
+                  left: '8%',
                   top: '50%',
-                  width: '80%',
+                  width: '84%',
                   transform: 'translateY(-50%)',
                   textAlign: 'center',
-                  fontSize: 12,
+                  fontSize: 13,
                   fontWeight: 600,
                   background: 'var(--bg-content)',
                   color: 'var(--text-primary)',
-                  borderRadius: 6,
-                  border: '1px solid var(--accent)',
-                  padding: '2px 4px'
+                  borderRadius: 8,
+                  border: '1.5px solid var(--accent)',
+                  boxShadow: 'var(--shadow-sm)',
+                  padding: '4px 6px',
+                  outline: 'none'
                 }}
               />
             ) : (
@@ -624,207 +659,300 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                 <div
                   style={{
                     position: 'absolute',
-                    inset: 4,
+                    inset: '6px 10px',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     textAlign: 'center',
-                    fontSize: 11.5,
+                    fontSize: 13,
                     fontWeight: 600,
-                    color: dark ? '#EFEDE8' : '#111827',
+                    lineHeight: 1.35,
+                    color:
+                      fill.toLowerCase() === shp.color.toLowerCase()
+                        ? '#FFFFFF'
+                        : dark
+                          ? '#F1F5F9'
+                          : '#0F172A',
                     pointerEvents: 'none',
-                    overflow: 'hidden'
+                    overflow: 'hidden',
+                    wordBreak: 'break-word'
                   }}
                 >
-                  {shp.label}
+                  <RichInlineText text={shp.label} fontSize={13} />
                 </div>
               )
             )}
 
-            {/* 顶部极简单排上下文控制条（无复杂页签表单） */}
+            {/* 顶部极简单排上下文控制条（打字时自动收起，不遮挡文字） */}
             {isSel && (
               <>
-                <div className="canvas-widget-toolbar" onPointerDown={(e) => e.stopPropagation()}>
-                  <button
-                    type="button"
-                    className="pencase-action-btn"
-                    style={{ height: 22, padding: '0 4px', cursor: 'grab', touchAction: 'none' }}
-                    onPointerDown={(e) => startDrag(e, 'shape', 'move', shp)}
-                    title="按住拖动图形位置"
-                  >
-                    <DotsSixVertical size={13} weight="bold" />
-                  </button>
-                  {shp.parametric ? (
-                    <>
-                      {canViews &&
-                        VIEW_PILLS.map((vp) => {
-                          const isActive = shp.parametric?.view === vp.id;
-                          return (
-                            <button
-                              key={vp.id}
-                              type="button"
-                              className={`pencase-action-btn ${isActive ? 'active' : ''}`}
-                              style={{
-                                height: 22,
-                                fontSize: 11,
-                                color: isActive ? 'var(--accent)' : undefined,
-                                fontWeight: isActive ? 700 : 500
-                              }}
-                              onClick={() =>
+                {editingId !== shp.id && (
+                  <div className="canvas-widget-toolbar" onPointerDown={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      className="pencase-action-btn"
+                      style={{ height: 22, padding: '0 4px', cursor: 'grab', touchAction: 'none' }}
+                      onPointerDown={(e) => startDrag(e, 'shape', 'move', shp)}
+                      title="按住拖动图形位置"
+                    >
+                      <DotsSixVertical size={13} weight="bold" />
+                    </button>
+                    {shp.parametric ? (
+                      <>
+                        {canViews &&
+                          VIEW_PILLS.map((vp) => {
+                            const isActive = shp.parametric?.view === vp.id;
+                            return (
+                              <button
+                                key={vp.id}
+                                type="button"
+                                className={`pencase-action-btn ${isActive ? 'active' : ''}`}
+                                style={{
+                                  height: 22,
+                                  fontSize: 11,
+                                  color: isActive ? 'var(--accent)' : undefined,
+                                  fontWeight: isActive ? 700 : 500
+                                }}
+                                onClick={() =>
+                                  patchParametricShape(shp, {
+                                    ...shp.parametric!,
+                                    view: vp.id,
+                                    unfold: 0,
+                                    ...(vp.id === '3d' ? { rotX: 22, rotY: -32 } : {})
+                                  })
+                                }
+                              >
+                                {vp.label}
+                              </button>
+                            );
+                          })}
+
+                        {canUnfold && (
+                          <label
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              fontSize: 11,
+                              color: 'var(--text-secondary)',
+                              padding: '0 4px'
+                            }}
+                            title="连续拖动查看三维折纸展开过程"
+                          >
+                            <span>展开</span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={100}
+                              value={Math.round((shp.parametric.view === 'net' ? 1 : shp.parametric.unfold ?? 0) * 100)}
+                              onChange={(e) => {
+                                const t = Number(e.target.value) / 100;
                                 patchParametricShape(shp, {
                                   ...shp.parametric!,
-                                  view: vp.id,
-                                  unfold: 0,
-                                  ...(vp.id === '3d' ? { rotX: 22, rotY: -32 } : {})
-                                })
-                              }
-                            >
-                              {vp.label}
-                            </button>
-                          );
-                        })}
+                                  view: '3d',
+                                  unfold: t,
+                                  rotX: t > 0.05 && (shp.parametric!.rotX ?? 22) < 35 ? 48 : shp.parametric!.rotX
+                                });
+                              }}
+                              style={{ width: 58 }}
+                            />
+                          </label>
+                        )}
 
-                      {canUnfold && (
-                        <label
+                        <button
+                          type="button"
+                          className={`pencase-action-btn ${shp.parametric.showDimensions ? 'active' : ''}`}
                           style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4,
+                            height: 22,
                             fontSize: 11,
-                            color: 'var(--text-secondary)',
-                            padding: '0 4px'
+                            color: shp.parametric.showDimensions ? 'var(--accent)' : undefined
                           }}
-                          title="连续拖动查看三维折纸展开过程"
+                          onClick={() =>
+                            patchParametricShape(shp, {
+                              ...shp.parametric!,
+                              showDimensions: !shp.parametric!.showDimensions
+                            })
+                          }
                         >
-                          <span>展开</span>
-                          <input
-                            type="range"
-                            min={0}
-                            max={100}
-                            value={Math.round((shp.parametric.view === 'net' ? 1 : shp.parametric.unfold ?? 0) * 100)}
-                            onChange={(e) => {
-                              const t = Number(e.target.value) / 100;
-                              patchParametricShape(shp, {
-                                ...shp.parametric!,
-                                view: '3d',
-                                unfold: t,
-                                rotX: t > 0.05 && (shp.parametric!.rotX ?? 22) < 35 ? 48 : shp.parametric!.rotX
-                              });
+                          尺寸
+                        </button>
+
+                        <button
+                          type="button"
+                          className={`pencase-action-btn ${shp.parametric.showHiddenEdges ? 'active' : ''}`}
+                          style={{
+                            height: 22,
+                            fontSize: 11,
+                            color: shp.parametric.showHiddenEdges ? 'var(--accent)' : undefined
+                          }}
+                          onClick={() =>
+                            patchParametricShape(shp, {
+                              ...shp.parametric!,
+                              showHiddenEdges: !shp.parametric!.showHiddenEdges
+                            })
+                          }
+                        >
+                          虚线
+                        </button>
+
+                        {canViews && (
+                          <button
+                            type="button"
+                            className="pencase-action-btn"
+                            style={{ height: 22, fontSize: 11 }}
+                            onClick={() => {
+                              const derived = deriveOrthographicViews(shp);
+                              if (derived.length > 0) onChangeShapes([...shapes, ...derived]);
                             }}
-                            style={{ width: 58 }}
-                          />
-                        </label>
-                      )}
-
-                      <button
-                        type="button"
-                        className={`pencase-action-btn ${shp.parametric.showDimensions ? 'active' : ''}`}
-                        style={{
-                          height: 22,
-                          fontSize: 11,
-                          color: shp.parametric.showDimensions ? 'var(--accent)' : undefined
-                        }}
-                        onClick={() =>
-                          patchParametricShape(shp, {
-                            ...shp.parametric!,
-                            showDimensions: !shp.parametric!.showDimensions
-                          })
-                        }
-                      >
-                        尺寸
-                      </button>
-
-                      <button
-                        type="button"
-                        className={`pencase-action-btn ${shp.parametric.showHiddenEdges ? 'active' : ''}`}
-                        style={{
-                          height: 22,
-                          fontSize: 11,
-                          color: shp.parametric.showHiddenEdges ? 'var(--accent)' : undefined
-                        }}
-                        onClick={() =>
-                          patchParametricShape(shp, {
-                            ...shp.parametric!,
-                            showHiddenEdges: !shp.parametric!.showHiddenEdges
-                          })
-                        }
-                      >
-                        虚线
-                      </button>
-
-                      {canViews && (
+                            title="在旁侧一键生成正视 / 侧视 / 俯视三视图"
+                          >
+                            + 三视图
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <>
                         <button
                           type="button"
                           className="pencase-action-btn"
-                          style={{ height: 22, fontSize: 11 }}
+                          style={{ height: 22, fontSize: 11, gap: 3 }}
                           onClick={() => {
-                            const derived = deriveOrthographicViews(shp);
-                            if (derived.length > 0) onChangeShapes([...shapes, ...derived]);
+                            setEditingId(shp.id);
+                            setEditingText(shp.label ?? '');
                           }}
-                          title="在旁侧一键生成正视 / 侧视 / 俯视三视图"
+                          title="在线框内写入文字或 $LaTeX$ 公式"
                         >
-                          + 三视图
+                          <PencilSimple size={12} />
+                          <span>文字</span>
                         </button>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      {['#2563EB', '#1D9A6C', '#D97706', '#DC2626', '#7C3AED'].map((hex) => (
-                        <button
-                          key={hex}
-                          type="button"
-                          className="inkwell-dot small"
-                          style={{ width: 14, height: 14, background: hex }}
-                          onClick={() =>
-                            onChangeShapes(
-                              shapes.map((x) =>
-                                x.id === shp.id ? { ...x, color: hex, fillColor: `${hex}18` } : x
-                              )
-                            )
-                          }
-                        />
-                      ))}
-                      <button
-                        type="button"
-                        className="pencase-action-btn"
-                        style={{ height: 22, fontSize: 11 }}
-                        onClick={() =>
-                          onChangeShapes(
-                            shapes.map((x) =>
-                              x.id === shp.id
-                                ? { ...x, strokeStyle: x.strokeStyle === 'dashed' ? 'solid' : 'dashed' }
-                                : x
-                            )
-                          )
-                        }
-                      >
-                        {shp.strokeStyle === 'dashed' ? '实线' : '虚线'}
-                      </button>
-                    </>
-                  )}
+                        {(() => {
+                          const paperHex = dark ? '#1E2432' : '#FFFFFF';
+                          const fl = fill.toLowerCase();
+                          const fillKind: 'paper' | 'tint' | 'solid' | 'none' =
+                            fl === 'transparent' || fl === 'none'
+                              ? 'none'
+                              : fl === shp.color.toLowerCase()
+                                ? 'solid'
+                                : fl === '#ffffff' || fl === '#1e2432'
+                                  ? 'paper'
+                                  : 'tint';
+                          const fillLabel =
+                            fillKind === 'paper'
+                              ? '白底'
+                              : fillKind === 'tint'
+                                ? '柔彩'
+                                : fillKind === 'solid'
+                                  ? '实色'
+                                  : '空心';
+                          return (
+                            <>
+                              <button
+                                type="button"
+                                className="pencase-action-btn"
+                                style={{ height: 22, fontSize: 11 }}
+                                onClick={() => {
+                                  const nextFill =
+                                    fillKind === 'paper'
+                                      ? `${shp.color}1F`
+                                      : fillKind === 'tint'
+                                        ? shp.color
+                                        : fillKind === 'solid'
+                                          ? 'transparent'
+                                          : paperHex;
+                                  onChangeShapes(
+                                    shapes.map((x) => (x.id === shp.id ? { ...x, fillColor: nextFill } : x))
+                                  );
+                                }}
+                                title="切换底色：白底 / 柔彩 / 实色 / 空心"
+                              >
+                                {fillLabel}
+                              </button>
+                              <button
+                                type="button"
+                                className="pencase-action-btn"
+                                style={{ height: 22, fontSize: 11 }}
+                                onClick={() =>
+                                  onChangeShapes(
+                                    shapes.map((x) =>
+                                      x.id === shp.id
+                                        ? { ...x, strokeStyle: x.strokeStyle === 'dashed' ? 'solid' : 'dashed' }
+                                        : x
+                                    )
+                                  )
+                                }
+                              >
+                                {shp.strokeStyle === 'dashed' ? '虚线' : '实线'}
+                              </button>
+                              {['#2563EB', '#1D9A6C', '#D97706', '#DC2626', '#7C3AED'].map((hex) => (
+                                <button
+                                  key={hex}
+                                  type="button"
+                                  className={`inkwell-dot small ${shp.color.toLowerCase() === hex.toLowerCase() ? 'active' : ''}`}
+                                  style={{ width: 14, height: 14, background: hex }}
+                                  onClick={() => {
+                                    const nextFill =
+                                      fillKind === 'solid'
+                                        ? hex
+                                        : fillKind === 'tint'
+                                          ? `${hex}1F`
+                                          : fillKind === 'none'
+                                            ? 'transparent'
+                                            : paperHex;
+                                    onChangeShapes(
+                                      shapes.map((x) =>
+                                        x.id === shp.id ? { ...x, color: hex, fillColor: nextFill } : x
+                                      )
+                                    );
+                                  }}
+                                />
+                              ))}
+                              <button
+                                type="button"
+                                className="pencase-action-btn"
+                                style={{ height: 22, padding: '0 5px' }}
+                                onClick={() => {
+                                  const clone: InkShapeItem = {
+                                    ...shp,
+                                    id: uid('mshp'),
+                                    x: shp.x + 28,
+                                    y: shp.y + 28
+                                  };
+                                  onChangeShapes([...shapes, clone]);
+                                  onSelect({ kind: 'shape', id: clone.id });
+                                }}
+                                title="复制一份同款线框/图形"
+                              >
+                                <Copy size={12} />
+                              </button>
+                            </>
+                          );
+                        })()}
+                      </>
+                    )}
 
-                  <button
-                    type="button"
-                    className="pencase-action-btn"
-                    style={{ height: 22, color: 'var(--danger)' }}
-                    onClick={() => {
-                      onChangeShapes(shapes.filter((x) => x.id !== shp.id));
-                      onSelect(null);
-                    }}
-                    title="删除图形"
-                  >
-                    <Trash size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    className="pencase-action-btn"
-                    style={{ height: 22, padding: '0 4px' }}
-                    onClick={() => onSelect(null)}
-                    title="收起选中工具条"
-                  >
-                    <X size={13} />
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      className="pencase-action-btn"
+                      style={{ height: 22, color: 'var(--danger)' }}
+                      onClick={() => {
+                        onChangeShapes(shapes.filter((x) => x.id !== shp.id));
+                        onSelect(null);
+                      }}
+                      title="删除图形"
+                    >
+                      <Trash size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="pencase-action-btn"
+                      style={{ height: 22, padding: '0 4px' }}
+                      onClick={() => onSelect(null)}
+                      title="收起选中工具条"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                )}
 
                 {!shp.parametric && (
                   <CardResizeHandles onResize={(e, corner) => startDrag(e, 'shape', 'resize', shp, corner)} />

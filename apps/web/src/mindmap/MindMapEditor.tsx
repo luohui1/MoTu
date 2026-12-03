@@ -32,7 +32,6 @@ import {
   AiVisionPrefs,
   BrushSettings,
   CanvasMediaItem,
-  CardShape,
   FormulaWidgetItem,
   InkShapeItem,
   InkStroke,
@@ -85,6 +84,7 @@ import { recognizeStrokesFormula } from '../formula/formulaOcr';
 import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
 import { SmartImage, SmartVideoPlayer } from '../components/MediaRenderer';
 import type { SelectedShapePayload, ShapeStyleConfig } from '../components/ShapeStudioPanel';
+import { buildWireframeCombo, WireframeComboTemplate } from '../components/wireframeCatalog';
 import { CanvasWidgetsOverlay, CardResizeHandles } from '../components/CanvasWidgetsOverlay';
 import { pointerTool } from '../ink/pointerTool';
 import { EditableMathBox } from '../formula/EditableMathBox';
@@ -183,7 +183,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const [editingText, setEditingText] = useState('');
   const [linkFromId, setLinkFromId] = useState<string | null>(null);
   const [connectMode, setConnectMode] = useState(false);
-  const [wireframeMenuOpen, setWireframeMenuOpen] = useState(false);
+  const [minimapOpen, setMinimapOpen] = useState(false);
   const [defaultRelStyle, setDefaultRelStyle] = useState<LineRouteStyle>('elbow');
   const [activeLinkDrag, setActiveLinkDrag] = useState<{
     mode: 'create' | 'reconnect-from' | 'reconnect-to';
@@ -248,9 +248,9 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const topbarRef = useRef<HTMLElement>(null);
   const topMenusRef = useRef<HTMLDivElement>(null);
   const ctxBarRef = useRef<HTMLDivElement>(null);
-  useDismiss(compMenuOpen || wireframeMenuOpen || layoutOpen || topMoreOpen, () => {
+  useDismiss(compMenuOpen || shapesOpen || layoutOpen || topMoreOpen, () => {
     setCompMenuOpen(false);
-    setWireframeMenuOpen(false);
+    setShapesOpen(false);
     setLayoutOpen(false);
     setTopMoreOpen(false);
   }, [topbarRef, topMenusRef]);
@@ -555,67 +555,6 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     }
   };
 
-  /** 一键新建清爽流程图/笔记线框（白底实线边框，可直接打字/写公式且四边支持拖拽直连） */
-  const addWireframeCard = (shape: CardShape = 'rect', customX?: number, customY?: number) => {
-    const offset = (doc.nodes.length % 5) * 18;
-    const cx = customX ?? (vpSize.w / 2 - pan.x) / zoom - 72 + offset;
-    const cy = customY ?? (vpSize.h / 2 - pan.y) / zoom - 26 + offset;
-    const wire: MindNode = {
-      id: uid('node'),
-      parentId: null,
-      title: '',
-      x: Math.round(cx),
-      y: Math.round(cy),
-      w: 148,
-      h: 52,
-      shape,
-      fill: 'none',
-      borderW: 2,
-      color: SEMANTIC_COLORS[doc.nodes.length % SEMANTIC_COLORS.length].key
-    };
-    commitDoc({ ...doc, nodes: [...doc.nodes, wire] });
-    setBrush({ ...activeBrush, tool: 'hand' });
-    selectNode(wire.id);
-    setSelectedFrameId(null);
-    setSelectedWidget(null);
-    setSelectedRelId(null);
-    setWireframeMenuOpen(false);
-    setCtxBarHiddenForId(wire.id);
-    return wire.id;
-  };
-
-  /** 快捷插入菱形判断框或椭圆流程图框 */
-  const addFlowShapeWireframe = (kind: 'diamond' | 'ellipse') => {
-    const offset = ((doc.shapes?.length ?? 0) % 5) * 20;
-    const cx = Math.round((vpSize.w / 2 - pan.x) / zoom - 72 + offset);
-    const cy = Math.round((vpSize.h / 2 - pan.y) / zoom - 44 + offset);
-    const item: InkShapeItem = {
-      id: uid('mshp'),
-      shapeId: kind === 'diamond' ? 'flow_diamond' : 'flow_ellipse',
-      name: kind === 'diamond' ? '判断框' : '起止椭圆框',
-      viewBox: '0 0 140 88',
-      paths:
-        kind === 'diamond'
-          ? [{ d: 'M 70 4 L 136 44 L 70 84 L 4 44 Z' }]
-          : [{ d: 'M 70 6 A 64 38 0 1 1 69.9 6 Z' }],
-      x: cx,
-      y: cy,
-      w: 144,
-      h: 88,
-      color: '#2563EB',
-      fillColor: 'rgba(37, 99, 235, 0.06)',
-      strokeStyle: 'solid',
-      label: ''
-    };
-    commitDoc({ ...doc, shapes: [...(doc.shapes ?? []), item] });
-    setBrush({ ...activeBrush, tool: 'hand' });
-    selectNode(null);
-    setSelectedFrameId(null);
-    setSelectedRelId(null);
-    setSelectedWidget({ kind: 'shape', id: item.id });
-    setWireframeMenuOpen(false);
-  };
-
   const addFrame = () => {
     let x = (vpSize.w / 2 - pan.x) / zoom - 150;
     let y = (vpSize.h / 2 - pan.y) / zoom - 100;
@@ -631,6 +570,38 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     const f: MindFrame = { id: uid('frm'), title: '概念分组', x: Math.round(x), y: Math.round(y), w, h, color: 'sky' };
     commitDoc({ ...doc, frames: [...doc.frames, f] });
     setSelectedFrameId(f.id);
+  };
+
+  /** 一键插入成套线框组（自动排版并生成关联箭头或虚线概念分组框） */
+  const handleInsertWireframeCombo = (templateId: WireframeComboTemplate['id'], strokeColor: string) => {
+    setBrush({ ...activeBrush, tool: 'hand' });
+    if (templateId === 'group-frame' && selectedNode) {
+      addFrame();
+      setShapesOpen(false);
+      return;
+    }
+    const offset = ((doc.shapes?.length ?? 0) % 4) * 18;
+    const cx = Math.round((vpSize.w / 2 - pan.x) / zoom + offset);
+    const cy = Math.round((vpSize.h / 2 - pan.y) / zoom + offset);
+    const combo = buildWireframeCombo(templateId, cx, cy, strokeColor, dark);
+    commitDoc({
+      ...doc,
+      frames: combo.frame ? [...doc.frames, combo.frame] : doc.frames,
+      shapes: combo.shapes.length ? [...(doc.shapes ?? []), ...combo.shapes] : doc.shapes,
+      relations: combo.relations.length ? [...doc.relations, ...combo.relations] : doc.relations
+    });
+    selectNode(null);
+    setEditingId(null);
+    setSelectedRelId(null);
+    setSelectedFormulaId(null);
+    if (combo.frame) {
+      setSelectedFrameId(combo.frame.id);
+      setSelectedWidget(null);
+    } else if (combo.shapes[0]) {
+      setSelectedFrameId(null);
+      setSelectedWidget({ kind: 'shape', id: combo.shapes[0].id });
+    }
+    setShapesOpen(false);
   };
 
   const patchNode = (id: string, patch: Partial<MindNode>) => {
@@ -925,14 +896,15 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   };
 
   const fitAll = (focusIds?: string[]) => {
-    const targets = focusIds?.length ? visibleNodes.filter((n) => focusIds.includes(n.id)) : visibleNodes;
-    if (targets.length === 0) return;
+    const boxes: NodeBox[] = focusIds?.length
+      ? visibleNodes.filter((n) => focusIds.includes(n.id)).map((n) => measureNodeBox(n))
+      : [...allBoxesMap.values()];
+    if (boxes.length === 0) return;
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
     let maxY = -Infinity;
-    targets.forEach((n) => {
-      const b = measureNodeBox(n);
+    boxes.forEach((b) => {
       minX = Math.min(minX, b.x);
       minY = Math.min(minY, b.y);
       maxX = Math.max(maxX, b.x + b.w);
@@ -992,7 +964,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         setTopMoreOpen(false);
         setLayoutOpen(false);
         setCompMenuOpen(false);
-        setWireframeMenuOpen(false);
+        setShapesOpen(false);
         setConnectMode(false);
         setLinkFromId(null);
         setEditingEdge(null);
@@ -1122,7 +1094,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     setTopMoreOpen(false);
     setLayoutOpen(false);
     setCompMenuOpen(false);
-    setWireframeMenuOpen(false);
+    setShapesOpen(false);
     setLinkFromId(null);
     setLassoIds([]);
     if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
@@ -1522,8 +1494,11 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   };
 
   const insertCanvasShape = (shp: SelectedShapePayload, style: ShapeStyleConfig) => {
-    const cx = Math.round((vpSize.w / 2 - pan.x) / zoom - 60);
-    const cy = Math.round((vpSize.h / 2 - pan.y) / zoom - 38);
+    const w = shp.defaultSize?.w ? Math.round(shp.defaultSize.w) : 144;
+    const h = shp.defaultSize?.h ? Math.round(shp.defaultSize.h) : 92;
+    const offset = ((doc.shapes?.length ?? 0) % 5) * 18;
+    const cx = Math.round((vpSize.w / 2 - pan.x) / zoom - w / 2 + offset);
+    const cy = Math.round((vpSize.h / 2 - pan.y) / zoom - h / 2 + offset);
     const item: InkShapeItem = {
       id: uid('mshp'),
       shapeId: shp.id,
@@ -1532,18 +1507,20 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       paths: shp.paths,
       x: cx,
       y: cy,
-      w: shp.defaultSize?.w ? Math.min(200, shp.defaultSize.w * 1.15) : 132,
-      h: shp.defaultSize?.h ? Math.min(180, shp.defaultSize.h * 1.15) : 96,
+      w,
+      h,
       color: style.color,
       fillColor: style.fillColor,
       strokeStyle: style.strokeStyle,
-      label: shp.parametric ? '' : shp.name,
+      label: '',
       parametric: shp.parametric
     };
     commitDoc({ ...doc, shapes: [...(doc.shapes ?? []), item] });
     setBrush({ ...activeBrush, tool: 'hand' });
     selectNode(null);
     setEditingId(null);
+    setSelectedFrameId(null);
+    setSelectedRelId(null);
     setSelectedFormulaId(null);
     setSelectedWidget({ kind: 'shape', id: item.id });
     setShapesOpen(false);
@@ -3247,18 +3224,19 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             <button
               type="button"
               data-tool-wireframe
-              className={`unified-tool-btn ${wireframeMenuOpen ? 'active' : ''}`}
+              className={`unified-tool-btn ${shapesOpen ? 'active' : ''}`}
               onClick={() => {
-                setWireframeMenuOpen((v) => !v);
+                setShapesOpen((v) => !v);
+                setDetailOpen(false);
                 setCompMenuOpen(false);
                 setLayoutOpen(false);
                 setTopMoreOpen(false);
               }}
-              title="新建流程图线框、菱形框或虚线分组容器"
-              aria-expanded={wireframeMenuOpen}
+              title="打开统一线框与学科图形工坊（145+ 常用线框、成套流程组、函数曲线、3D 几何与理化电路）"
+              aria-expanded={shapesOpen}
             >
               <Shapes size={14} weight="bold" />
-              <span>线框</span>
+              <span>线框·图形</span>
             </button>
             <button
               type="button"
@@ -3271,7 +3249,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 if (next) {
                   setBrush({ ...activeBrush, tool: 'hand' });
                 }
-                setWireframeMenuOpen(false);
+                setShapesOpen(false);
                 setCompMenuOpen(false);
                 setLayoutOpen(false);
                 setTopMoreOpen(false);
@@ -3289,7 +3267,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
               }}
               onClick={() => {
                 setCompMenuOpen((v) => !v);
-                setWireframeMenuOpen(false);
+                setShapesOpen(false);
                 setLayoutOpen(false);
                 setTopMoreOpen(false);
               }}
@@ -3309,7 +3287,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 setLayoutOpen((o) => !o);
                 setTopMoreOpen(false);
                 setCompMenuOpen(false);
-                setWireframeMenuOpen(false);
+                setShapesOpen(false);
               }}
               title="视图与自动排版"
             >
@@ -3324,7 +3302,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 setTopMoreOpen((o) => !o);
                 setLayoutOpen(false);
                 setCompMenuOpen(false);
-                setWireframeMenuOpen(false);
+                setShapesOpen(false);
               }}
               title="画布外观与导出"
             >
@@ -3334,62 +3312,22 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         </header>
 
         <div ref={topMenusRef} style={{ display: 'contents' }}>
-        {/* "线框" 快捷面板：一键放置流程图矩形/圆角/胶囊/菱形线框或虚线分组框 */}
-        {wireframeMenuOpen && (
+        {/* 统一液态玻璃「线框与学科图形工坊」浮层：锚定于顶栏中央工具岛正下方，点外侧自动收起 */}
+        {shapesOpen && (
           <div
-            className="popover-menu"
-            style={{ top: 62, left: '50%', transform: 'translateX(-50%)', position: 'absolute', width: 236, padding: 8 }}
+            className="shape-studio-popover"
+            data-shape-studio
             onPointerDown={(e) => e.stopPropagation()}
           >
-            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-tertiary)', padding: '2px 8px 6px' }}>
-              新建可互连线框（四边圆点一拉即连）
-            </div>
-            <button type="button" onClick={() => addWireframeCard('rounded')}>
-              <span style={{ width: 15, height: 11, border: '1.8px solid currentColor', borderRadius: 4, display: 'inline-block' }} />
-              <span>圆角线框（可写字/公式）</span>
-            </button>
-            <button type="button" onClick={() => addWireframeCard('rect')}>
-              <span style={{ width: 15, height: 11, border: '1.8px solid currentColor', borderRadius: 1, display: 'inline-block' }} />
-              <span>直角矩形线框</span>
-            </button>
-            <button type="button" onClick={() => addWireframeCard('pill')}>
-              <span style={{ width: 16, height: 11, border: '1.8px solid currentColor', borderRadius: 99, display: 'inline-block' }} />
-              <span>起止胶囊线框</span>
-            </button>
-            <button type="button" onClick={() => addFlowShapeWireframe('diamond')}>
-              <span style={{ width: 11, height: 11, border: '1.8px solid currentColor', transform: 'rotate(45deg)', display: 'inline-block', margin: '0 2px' }} />
-              <span>菱形判断框</span>
-            </button>
-            <button type="button" onClick={() => addFlowShapeWireframe('ellipse')}>
-              <span style={{ width: 15, height: 11, border: '1.8px solid currentColor', borderRadius: '50%', display: 'inline-block' }} />
-              <span>椭圆流程框</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                addFrame();
-                setWireframeMenuOpen(false);
-              }}
-            >
-              <span style={{ width: 15, height: 11, border: '1.6px dashed currentColor', borderRadius: 3, display: 'inline-block' }} />
-              <span>虚线概念分组框</span>
-            </button>
-            {shapesCatalog.length > 0 && (
-              <>
-                <div style={{ height: 1, background: 'var(--line-subtle)', margin: '4px 6px' }} />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setWireframeMenuOpen(false);
-                    setShapesOpen(true);
-                    setDetailOpen(false);
-                  }}
-                >
-                  <Shapes size={14} />
-                  <span>更多平面与立体几何库…</span>
-                </button>
-              </>
-            )}
+            <Suspense fallback={<div role="status" style={{ padding: 18, fontSize: 12 }}>正在加载图形工坊…</div>}>
+              <ShapeStudioPanel
+                shapes={shapesCatalog}
+                dark={dark}
+                onSelect={insertCanvasShape}
+                onInsertCombo={handleInsertWireframeCombo}
+                onClose={() => setShapesOpen(false)}
+              />
+            </Suspense>
           </div>
         )}
         {/* "+ 插入" 轻量素材与标注面板 */}
@@ -4462,37 +4400,246 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           </aside>
         )}
 
-        {/* 右侧矢量图形工作台抽屉 */}
-        {shapesOpen && shapesCatalog.length > 0 && (
-          <aside className="map-detail-drawer" onPointerDown={(e) => e.stopPropagation()}>
-            <Suspense fallback={<div role="status">正在加载图形…</div>}>
-              <ShapeStudioPanel
-                shapes={shapesCatalog}
-                dark={dark}
-                onSelect={insertCanvasShape}
-                onClose={() => setShapesOpen(false)}
-              />
-            </Suspense>
-          </aside>
-        )}
-
-        {/* 底部右下角缩略图（双分屏时隐藏避免挤占笔盒） */}
+        {/* 右下角液态玻璃缩放胶囊 + 可按需展开的 1:1 视口导航雷达（默认收起不挡画布，展开后支持拖拽取景框平移全图） */}
         {!embedded && !compact && (
           <div className="minimap-box" onPointerDown={(e) => e.stopPropagation()}>
-            <div className="seg-capsule" style={{ padding: '2px 4px', fontSize: 11.5 }}>
-              <button onClick={() => setZoom((z) => Math.max(0.35, Number((z - 0.15).toFixed(2))))}>−</button>
-              <span style={{ padding: '3px 7px', fontWeight: 600 }}>{Math.round(zoom * 100)}%</span>
-              <button onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))))}>＋</button>
-            </div>
-            <div className="minimap-card" onClick={() => fitAll()} title="点击适应全图">
-              <svg width="100%" height="100%" viewBox="0 0 140 86" fill="none">
-                {visibleNodes.slice(0, 16).map((n) => {
-                  const color = nodeAccentHex(n, themeVariant, dark);
-                  const mx = Math.max(4, Math.min(116, n.x * 0.13 + 8));
-                  const my = Math.max(6, Math.min(72, n.y * 0.14 + 4));
-                  return <rect key={n.id} x={mx} y={my} width={n.parentId ? 18 : 24} height={8} rx={3} fill={color} />;
-                })}
-              </svg>
+            {minimapOpen && (() => {
+              const vx = -pan.x / zoom;
+              const vy = -pan.y / zoom;
+              const vw = Math.max(120, vpSize.w / zoom);
+              const vh = Math.max(80, vpSize.h / zoom);
+              let minWX = vx;
+              let minWY = vy;
+              let maxWX = vx + vw;
+              let maxWY = vy + vh;
+              for (const b of allBoxesMap.values()) {
+                minWX = Math.min(minWX, b.x);
+                minWY = Math.min(minWY, b.y);
+                maxWX = Math.max(maxWX, b.x + b.w);
+                maxWY = Math.max(maxWY, b.y + b.h);
+              }
+              const padW = 90;
+              minWX -= padW;
+              minWY -= padW;
+              maxWX += padW;
+              maxWY += padW;
+              const worldW = Math.max(240, maxWX - minWX);
+              const worldH = Math.max(160, maxWY - minWY);
+              const scaleR = Math.min(172 / worldW, 100 / worldH);
+              const offX = (184 - worldW * scaleR) / 2 - minWX * scaleR;
+              const offY = (112 - worldH * scaleR) / 2 - minWY * scaleR;
+              const toRX = (wx: number) => wx * scaleR + offX;
+              const toRY = (wy: number) => wy * scaleR + offY;
+
+              const panFromRadarEvent = (
+                clientX: number,
+                clientY: number,
+                rect: DOMRect,
+                snapScale: number,
+                snapOffX: number,
+                snapOffY: number
+              ) => {
+                const rx = ((clientX - rect.left - 6) / Math.max(1, rect.width - 12)) * 184;
+                const ry = ((clientY - rect.top - 6) / Math.max(1, rect.height - 12)) * 112;
+                const targetWX = (rx - snapOffX) / snapScale;
+                const targetWY = (ry - snapOffY) / snapScale;
+                setPan({
+                  x: Math.round(vpSize.w / 2 - targetWX * zoom),
+                  y: Math.round(vpSize.h / 2 - targetWY * zoom)
+                });
+              };
+
+              return (
+                <div
+                  className="minimap-card"
+                  data-minimap-radar
+                  title="点击或按住拖动取景框，快速平移大画布"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    const el = e.currentTarget;
+                    const pid = e.pointerId;
+                    const rect = el.getBoundingClientRect();
+                    const snapScale = scaleR;
+                    const snapOffX = offX;
+                    const snapOffY = offY;
+                    try {
+                      el.setPointerCapture(pid);
+                    } catch {
+                      // 忽略合成事件异常
+                    }
+                    panFromRadarEvent(e.clientX, e.clientY, rect, snapScale, snapOffX, snapOffY);
+                    const onMove = (ev: PointerEvent) => {
+                      if (ev.pointerId !== pid) return;
+                      panFromRadarEvent(ev.clientX, ev.clientY, rect, snapScale, snapOffX, snapOffY);
+                    };
+                    const onEnd = (ev: PointerEvent) => {
+                      if (ev.pointerId !== pid) return;
+                      window.removeEventListener('pointermove', onMove);
+                      window.removeEventListener('pointerup', onEnd);
+                      window.removeEventListener('pointercancel', onEnd);
+                    };
+                    window.addEventListener('pointermove', onMove);
+                    window.addEventListener('pointerup', onEnd);
+                    window.addEventListener('pointercancel', onEnd);
+                  }}
+                >
+                  <svg width="100%" height="100%" viewBox="0 0 184 112" fill="none">
+                    {/* 分组虚线框 */}
+                    {doc.frames.map((f) => (
+                      <rect
+                        key={`rf_${f.id}`}
+                        x={toRX(f.x)}
+                        y={toRY(f.y)}
+                        width={Math.max(4, f.w * scaleR)}
+                        height={Math.max(3, f.h * scaleR)}
+                        rx={2}
+                        stroke="var(--accent)"
+                        strokeOpacity={0.45}
+                        strokeDasharray="2 2"
+                      />
+                    ))}
+                    {/* 树连线与自由关联线 */}
+                    {visibleNodes.map((n) => {
+                      if (!n.parentId) return null;
+                      const pb = boxMap.get(n.parentId);
+                      const cb = boxMap.get(n.id);
+                      if (!pb || !cb) return null;
+                      return (
+                        <line
+                          key={`re_${n.id}`}
+                          x1={toRX(pb.x + pb.w / 2)}
+                          y1={toRY(pb.y + pb.h / 2)}
+                          x2={toRX(cb.x + cb.w / 2)}
+                          y2={toRY(cb.y + cb.h / 2)}
+                          stroke={dark ? '#94A3B8' : '#64748B'}
+                          strokeOpacity={0.45}
+                          strokeWidth={1}
+                        />
+                      );
+                    })}
+                    {doc.relations.map((rel) => {
+                      const a = allBoxesMap.get(rel.fromId);
+                      const b = allBoxesMap.get(rel.toId);
+                      if (!a || !b) return null;
+                      return (
+                        <line
+                          key={`rr_${rel.id}`}
+                          x1={toRX(a.x + a.w / 2)}
+                          y1={toRY(a.y + a.h / 2)}
+                          x2={toRX(b.x + b.w / 2)}
+                          y2={toRY(b.y + b.h / 2)}
+                          stroke={rel.color ?? 'var(--accent)'}
+                          strokeOpacity={0.6}
+                          strokeWidth={1}
+                        />
+                      );
+                    })}
+                    {/* 导图卡片真实比例缩略块 */}
+                    {visibleNodes.map((n) => {
+                      const b = boxMap.get(n.id);
+                      if (!b) return null;
+                      const color = nodeAccentHex(n, themeVariant, dark);
+                      return (
+                        <rect
+                          key={`rn_${n.id}`}
+                          x={toRX(b.x)}
+                          y={toRY(b.y)}
+                          width={Math.max(4, b.w * scaleR)}
+                          height={Math.max(2.5, b.h * scaleR)}
+                          rx={1.5}
+                          fill={color}
+                          fillOpacity={n.parentId === null ? 0.95 : 0.78}
+                        />
+                      );
+                    })}
+                    {/* 线框、形状、便签与媒体真实比例缩略块 */}
+                    {(doc.shapes ?? []).map((s) => (
+                      <rect
+                        key={`rs_${s.id}`}
+                        x={toRX(s.x)}
+                        y={toRY(s.y)}
+                        width={Math.max(4, s.w * scaleR)}
+                        height={Math.max(2.5, s.h * scaleR)}
+                        rx={1.5}
+                        fill={s.color || '#2563EB'}
+                        fillOpacity={0.25}
+                        stroke={s.color || '#2563EB'}
+                        strokeWidth={1}
+                      />
+                    ))}
+                    {(doc.stickies ?? []).map((st) => (
+                      <rect
+                        key={`rk_${st.id}`}
+                        x={toRX(st.x)}
+                        y={toRY(st.y)}
+                        width={Math.max(4, st.w * scaleR)}
+                        height={Math.max(3, st.h * scaleR)}
+                        rx={1.5}
+                        fill="#EAB308"
+                        fillOpacity={0.65}
+                      />
+                    ))}
+                    {/* 当前屏幕视口实时取景框 */}
+                    <rect
+                      data-radar-lens
+                      x={toRX(vx)}
+                      y={toRY(vy)}
+                      width={Math.max(8, vw * scaleR)}
+                      height={Math.max(6, vh * scaleR)}
+                      rx={3}
+                      fill="rgba(37, 99, 235, 0.12)"
+                      stroke="var(--accent)"
+                      strokeWidth={1.6}
+                    />
+                  </svg>
+                </div>
+              );
+            })()}
+
+            <div className="seg-capsule" data-zoom-capsule style={{ padding: '2px 4px', fontSize: 11.5, alignItems: 'center' }}>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.max(0.35, Number((z - 0.15).toFixed(2))))}
+                title="缩小视图"
+              >
+                −
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom(1)}
+                style={{ padding: '3px 6px', fontWeight: 600 }}
+                title="点击恢复 100% 比例"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))))}
+                title="放大视图"
+              >
+                ＋
+              </button>
+              <span style={{ width: 1, height: 13, background: 'var(--line-subtle)', margin: '0 2px' }} />
+              <button
+                type="button"
+                data-fit-all
+                onClick={() => fitAll()}
+                style={{ padding: '3px 6px', display: 'inline-flex', alignItems: 'center' }}
+                title="适应全图视野"
+              >
+                <CornersOut size={13} weight="bold" />
+              </button>
+              <button
+                type="button"
+                data-minimap-toggle
+                className={minimapOpen ? 'active' : ''}
+                onClick={() => setMinimapOpen((v) => !v)}
+                style={{ padding: '3px 7px', fontSize: 11, fontWeight: 600 }}
+                title="展开/收起实时视口导航雷达"
+              >
+                雷达
+              </button>
             </div>
           </div>
         )}

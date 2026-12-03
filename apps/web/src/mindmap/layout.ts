@@ -419,7 +419,7 @@ export function exportMindMapPng(
 ): void {
   const { visibleIds } = computeVisibility(doc.nodes);
   const visNodes = doc.nodes.filter((n) => visibleIds.has(n.id));
-  if (visNodes.length === 0) return;
+  if (visNodes.length === 0 && (doc.shapes?.length ?? 0) === 0 && doc.frames.length === 0) return;
 
   const boxes = visNodes.map((n) => ({ node: n, box: measureNodeBox(n) }));
   let minX = Infinity;
@@ -438,6 +438,12 @@ export function exportMindMapPng(
     minY = Math.min(minY, f.y);
     maxX = Math.max(maxX, f.x + f.w);
     maxY = Math.max(maxY, f.y + f.h);
+  }
+  for (const s of doc.shapes ?? []) {
+    minX = Math.min(minX, s.x);
+    minY = Math.min(minY, s.y);
+    maxX = Math.max(maxX, s.x + s.w);
+    maxY = Math.max(maxY, s.y + s.h);
   }
 
   const pad = 64;
@@ -575,6 +581,49 @@ export function exportMindMapPng(
     ctx.restore();
   }
 
+  // 矢量线框与学科图形
+  for (const shp of doc.shapes ?? []) {
+    const vb = (shp.viewBox || '0 0 140 84').trim().split(/[\s,]+/).map(Number);
+    const vx = Number.isFinite(vb[0]) ? vb[0] : 0;
+    const vy = Number.isFinite(vb[1]) ? vb[1] : 0;
+    const vw = Number.isFinite(vb[2]) && vb[2] > 0 ? vb[2] : 140;
+    const vh = Number.isFinite(vb[3]) && vb[3] > 0 ? vb[3] : 84;
+    const sx = shp.w / vw;
+    const sy = shp.h / vh;
+    const fillCol = shp.fillColor ?? shp.fill ?? 'transparent';
+    ctx.save();
+    ctx.translate(shp.x - vx * sx, shp.y - vy * sy);
+    ctx.scale(sx, sy);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = shp.color || '#2563EB';
+    ctx.lineWidth = (shp.strokeWidth ?? 2.2) / Math.max(0.25, Math.sqrt(sx * sy));
+    if (shp.strokeStyle === 'dashed') ctx.setLineDash([6 / sx, 4 / sx]);
+    for (const p of shp.paths ?? []) {
+      const path2d = new Path2D(p.d);
+      if (fillCol !== 'transparent' && fillCol !== 'none' && p.role !== 'line' && /[Zz]\s*$/.test(p.d)) {
+        ctx.fillStyle = fillCol;
+        ctx.fill(path2d);
+      }
+      ctx.stroke(path2d);
+    }
+    ctx.restore();
+    if (shp.label && shp.label.trim()) {
+      ctx.save();
+      ctx.fillStyle =
+        fillCol.toLowerCase() === (shp.color || '').toLowerCase()
+          ? '#FFFFFF'
+          : dark
+            ? '#F1F5F9'
+            : '#0F172A';
+      ctx.font = '600 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(shp.label, shp.x + shp.w / 2, shp.y + shp.h / 2);
+      ctx.restore();
+    }
+  }
+
   // 批注笔迹
   for (const s of doc.strokes) {
     if (s.points.length === 0) continue;
@@ -690,7 +739,7 @@ export function exportMindMapSvg(
 ): void {
   const { visibleIds } = computeVisibility(doc.nodes);
   const visNodes = doc.nodes.filter((n) => visibleIds.has(n.id));
-  if (visNodes.length === 0) return;
+  if (visNodes.length === 0 && (doc.shapes?.length ?? 0) === 0 && doc.frames.length === 0) return;
   const boxes = visNodes.map((n) => ({ node: n, box: measureNodeBox(n) }));
   let minX = Infinity;
   let minY = Infinity;
@@ -701,6 +750,18 @@ export function exportMindMapSvg(
     minY = Math.min(minY, box.y);
     maxX = Math.max(maxX, box.x + box.w);
     maxY = Math.max(maxY, box.y + box.h);
+  }
+  for (const f of doc.frames) {
+    minX = Math.min(minX, f.x);
+    minY = Math.min(minY, f.y);
+    maxX = Math.max(maxX, f.x + f.w);
+    maxY = Math.max(maxY, f.y + f.h);
+  }
+  for (const s of doc.shapes ?? []) {
+    minX = Math.min(minX, s.x);
+    minY = Math.min(minY, s.y);
+    maxX = Math.max(maxX, s.x + s.w);
+    maxY = Math.max(maxY, s.y + s.h);
   }
   const pad = 56;
   const w = Math.max(320, Math.round(maxX - minX + pad * 2));
@@ -756,12 +817,34 @@ export function exportMindMapSvg(
     return `<g><rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.h}" rx="${node.shape === 'pill' ? box.h / 2 : 12}" fill="${fillCol}" stroke="${accent}" stroke-width="1.5" /><text x="${box.x + box.w / 2}" y="${box.y + box.h / 2 + 5}" text-anchor="middle" font-size="14" font-family="sans-serif" fill="${txtCol}">${escapeXml(node.title)}</text></g>`;
   });
 
+  const shapeGroups = (doc.shapes ?? []).map((shp) => {
+    const vb = (shp.viewBox || '0 0 140 84').trim().split(/[\s,]+/).map(Number);
+    const vx = Number.isFinite(vb[0]) ? vb[0] : 0;
+    const vy = Number.isFinite(vb[1]) ? vb[1] : 0;
+    const vw = Number.isFinite(vb[2]) && vb[2] > 0 ? vb[2] : 140;
+    const vh = Number.isFinite(vb[3]) && vb[3] > 0 ? vb[3] : 84;
+    const fillCol = shp.fillColor ?? shp.fill ?? 'none';
+    const dashAttr = shp.strokeStyle === 'dashed' ? ' stroke-dasharray="6 4"' : '';
+    const innerPaths = (shp.paths ?? [])
+      .map((p) => {
+        const pf = p.role !== 'line' && /[Zz]\s*$/.test(p.d) ? fillCol : 'none';
+        return `<path d="${p.d}" fill="${pf}" stroke="${shp.color || '#2563EB'}" stroke-width="${shp.strokeWidth ?? 2.2}" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"${dashAttr} />`;
+      })
+      .join('');
+    const lbl =
+      shp.label && shp.label.trim()
+        ? `<text x="${shp.x + shp.w / 2}" y="${shp.y + shp.h / 2 + 4}" text-anchor="middle" font-size="13" font-family="sans-serif" font-weight="600" fill="${fillCol.toLowerCase() === (shp.color || '').toLowerCase() ? '#FFFFFF' : dark ? '#F1F5F9' : '#0F172A'}">${escapeXml(shp.label)}</text>`
+        : '';
+    return `<g><svg x="${shp.x}" y="${shp.y}" width="${shp.w}" height="${shp.h}" viewBox="${vx} ${vy} ${vw} ${vh}" preserveAspectRatio="none">${innerPaths}</svg>${lbl}</g>`;
+  });
+
   const svg = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`,
     `<rect width="${w}" height="${h}" fill="${bg}" />`,
     `<g transform="translate(${ox}, ${oy})">`,
     ...paths,
     ...relPaths,
+    ...shapeGroups,
     ...rects,
     '</g>',
     '</svg>'

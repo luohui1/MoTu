@@ -1203,7 +1203,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
           color: style?.color ?? '#2351C6',
           fillColor: style?.fillColor,
           strokeStyle: style?.strokeStyle ?? 'solid',
-          label: shape.parametric ? '' : shape.name,
+          label: '',
           parametric: shape.parametric
         };
         return { ...b, shapes: [...b.shapes, item] };

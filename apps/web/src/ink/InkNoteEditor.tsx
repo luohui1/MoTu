@@ -561,12 +561,12 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
       paths: shp.paths,
       x: 220 + offset,
       y: 240 + offset,
-      w: shp.defaultSize?.w ? Math.min(200, shp.defaultSize.w * 1.2) : 136,
-      h: shp.defaultSize?.h ? Math.min(180, shp.defaultSize.h * 1.2) : 96,
+      w: shp.defaultSize?.w ? Math.round(shp.defaultSize.w) : 144,
+      h: shp.defaultSize?.h ? Math.round(shp.defaultSize.h) : 96,
       color: style.color,
       fillColor: style.fillColor,
       strokeStyle: style.strokeStyle,
-      label: shp.parametric ? '' : shp.name,
+      label: '',
       parametric: shp.parametric
     };
     patchCurPage((p) => ({ ...p, shapes: [...(p.shapes ?? []), item] }));

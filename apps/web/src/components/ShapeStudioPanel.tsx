@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { MagnifyingGlass, X } from '@phosphor-icons/react';
+import { MagnifyingGlass, Sparkle, X } from '@phosphor-icons/react';
 import { ParametricShapeSpec, ShapeCatalogItem } from '../types';
 import { safeSvgViewBox } from '../store/storage';
 import {
@@ -7,15 +7,35 @@ import {
   createParametricCatalogItem,
   PARAMETRIC_SHAPE_PRESETS
 } from './parametricShapes';
+import {
+  EXTRA_WIREFRAME_SHAPES,
+  WIREFRAME_COMBO_TEMPLATES,
+  WireframeComboTemplate
+} from './wireframeCatalog';
 
-const PRIMARY_TABS: Array<{ id: '3d' | '2d' | 'flow' | 'mind'; label: string }> = [
+type StudioTabId = 'wireframe' | 'flow' | 'math' | '3d' | 'science' | 'annot';
+
+const STUDIO_TABS: Array<{ id: StudioTabId; label: string }> = [
+  { id: 'wireframe', label: '常用线框' },
+  { id: 'flow', label: '流程架构' },
+  { id: 'math', label: '数学函数' },
   { id: '3d', label: '立体几何' },
-  { id: '2d', label: '平面与坐标' },
-  { id: 'flow', label: '流程与架构' },
-  { id: 'mind', label: '思维与标注' }
+  { id: 'science', label: '理化电路' },
+  { id: 'annot', label: '箭头标注' }
 ];
 
-const SHAPE_SWATCHES = ['#2563EB', '#1D9A6C', '#D97706', '#DC2626', '#7C3AED', '#1E293B'];
+const SHAPE_SWATCHES = ['#2563EB', '#1D9A6C', '#D97706', '#DC2626', '#7C3AED', '#0F172A'];
+
+const ANNOT_BASIC_IDS = new Set([
+  'star-5', 'star-4', 'star-6', 'burst', 'plus',
+  'arrow-right', 'arrow-left', 'arrow-up', 'arrow-down',
+  'arrow-left-right', 'arrow-up-down', 'arrow-bent', 'arrow-uturn', 'chevron',
+  'cloud', 'heart', 'callout-rect', 'callout-round', 'sticky-note', 'tag'
+]);
+
+const SCIENCE_LEARNING_IDS = new Set([
+  'scale', 'microscope', 'ecg', 'molecule', 'dna'
+]);
 
 export interface ShapeStyleConfig {
   color: string;
@@ -29,55 +49,92 @@ interface ShapeStudioPanelProps {
   shapes: ShapeCatalogItem[];
   dark: boolean;
   onSelect: (shape: SelectedShapePayload, style: ShapeStyleConfig) => void;
+  onInsertCombo?: (templateId: WireframeComboTemplate['id'], strokeColor: string) => void;
   onClose?: () => void;
   compact?: boolean;
 }
 
 /**
- * 极简多分类图形抽屉：选定图形即插入画布进入直觉三轴拖拽、旋转与展开模式
+ * 统一 2.5D 液态玻璃「线框与学科图形工坊」：
+ * 整合常用线框、一键成套流程模板、流程图/UML、数学函数曲线、GeoGebra 3D 立体几何、理化电路器材与箭头标注（共 145+ 图元）
  */
 export const ShapeStudioPanel: React.FC<ShapeStudioPanelProps> = ({
   shapes,
   dark,
   onSelect,
+  onInsertCombo,
   onClose,
   compact = false
 }) => {
-  const [tab, setTab] = useState<'3d' | '2d' | 'flow' | 'mind'>('3d');
+  const [tab, setTab] = useState<StudioTabId>('wireframe');
   const [query, setQuery] = useState('');
   const [strokeHex, setStrokeHex] = useState(dark ? '#689BFF' : '#2563EB');
-  const [filled, setFilled] = useState(true);
+  const [fillMode, setFillMode] = useState<'paper' | 'tint' | 'none'>('paper');
   const [dashed, setDashed] = useState(false);
 
+  const resolvedFill =
+    fillMode === 'paper'
+      ? dark
+        ? '#1E2432'
+        : '#FFFFFF'
+      : fillMode === 'tint'
+        ? `${strokeHex}18`
+        : 'transparent';
+
+  const mergedCatalog = useMemo(() => {
+    const existingIds = new Set(EXTRA_WIREFRAME_SHAPES.map((x) => x.id));
+    return [...EXTRA_WIREFRAME_SHAPES, ...shapes.filter((s) => !existingIds.has(s.id))];
+  }, [shapes]);
+
+  const q = query.trim().toLowerCase();
+
   const parametricItems = useMemo(() => {
-    const q = query.trim().toLowerCase();
     return PARAMETRIC_SHAPE_PRESETS.filter((p) => {
-      if (tab === '3d' && p.category !== '3d') return false;
-      if (tab === '2d' && p.category !== '2d') return false;
-      if (tab === 'flow' || tab === 'mind') return false;
-      if (!q) return true;
-      return p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q);
+      if (q) {
+        return p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q);
+      }
+      if (tab === '3d') return p.category === '3d';
+      if (tab === 'math') return p.category === '2d';
+      return false;
     });
-  }, [tab, query]);
+  }, [tab, q]);
 
   const catalogItems = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return shapes.filter((s) => {
-      if (tab === '3d') return false;
-      if (tab === '2d' && s.category !== 'math') return false;
-      if (tab === 'flow' && s.category !== 'flowchart' && s.category !== 'uml') return false;
-      if (tab === 'mind' && s.category !== 'basic' && s.category !== 'learning') return false;
-      if (!q) return true;
-      return s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q);
+    return mergedCatalog.filter((s) => {
+      if (q) {
+        return s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q);
+      }
+      if (tab === 'wireframe') {
+        return s.category === 'wireframe' || (s.category === 'basic' && !ANNOT_BASIC_IDS.has(s.id));
+      }
+      if (tab === 'flow') {
+        return s.category === 'flowchart' || s.category === 'uml';
+      }
+      if (tab === 'math') {
+        return s.category === 'math';
+      }
+      if (tab === 'science') {
+        return s.category === 'science' || (s.category === 'learning' && SCIENCE_LEARNING_IDS.has(s.id));
+      }
+      if (tab === 'annot') {
+        return (
+          (s.category === 'basic' && ANNOT_BASIC_IDS.has(s.id)) ||
+          (s.category === 'learning' && !SCIENCE_LEARNING_IDS.has(s.id))
+        );
+      }
+      return false;
     });
-  }, [shapes, tab, query]);
+  }, [mergedCatalog, tab, q]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 9, height: '100%' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, height: '100%' }}>
       {onClose && (
         <div className="drawer-head">
-          <span>图形与立体几何</span>
-          <button type="button" className="icon-round-btn" style={{ width: 26, height: 26 }} onClick={onClose}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span>线框与学科图形库</span>
+            <span className="saved-chip" style={{ fontSize: 10.5 }}>145+ 图元</span>
+          </div>
+          <button type="button" className="icon-round-btn" style={{ width: 26, height: 26 }} onClick={onClose} title="关闭面板">
             <X size={15} />
           </button>
         </div>
@@ -91,33 +148,41 @@ export const ShapeStudioPanel: React.FC<ShapeStudioPanelProps> = ({
           gap: 8
         }}
       >
-        {/* 一级分类页签 */}
-        <div className="shape-tab-bar">
-          {PRIMARY_TABS.map((t) => (
+        {/* 六大清晰分类胶囊栏 */}
+        <div
+          className="shape-tab-bar"
+          style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 3 }}
+        >
+          {STUDIO_TABS.map((t) => (
             <button
               key={t.id}
               type="button"
-              className={`shape-tab-btn ${tab === t.id ? 'active' : ''}`}
-              onClick={() => setTab(t.id)}
+              data-shape-tab={t.id}
+              className={`shape-tab-btn ${!q && tab === t.id ? 'active' : ''}`}
+              onClick={() => {
+                setTab(t.id);
+                if (q) setQuery('');
+              }}
             >
               {t.label}
             </button>
           ))}
         </div>
 
-        {/* 搜索框 + 风格色 */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        {/* 全局跨分类检索 + 底色填充与线型切换 */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
           <div
             style={{
               flex: 1,
               display: 'flex',
               alignItems: 'center',
-              gap: 6,
+              gap: 5,
               height: 30,
               padding: '0 8px',
-              borderRadius: 9,
-              border: '1px solid var(--line-subtle)',
-              background: 'var(--bg-paper)'
+              borderRadius: 999,
+              border: '1px solid var(--glass-border)',
+              background: 'var(--bg-paper)',
+              boxShadow: 'inset 0 1px 2px rgba(15, 28, 58, 0.05)'
             }}
           >
             <MagnifyingGlass size={13} style={{ color: 'var(--text-tertiary)', flexShrink: 0 }} />
@@ -125,8 +190,16 @@ export const ShapeStudioPanel: React.FC<ShapeStudioPanelProps> = ({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="筛选图形..."
-              style={{ flex: 1, minWidth: 0, fontSize: 12, background: 'transparent', border: 'none', outline: 'none', color: 'var(--text-primary)' }}
+              placeholder="搜线框、判断、电阻、圆柱、正弦…"
+              style={{
+                flex: 1,
+                minWidth: 0,
+                fontSize: 11.5,
+                background: 'transparent',
+                border: 'none',
+                outline: 'none',
+                color: 'var(--text-primary)'
+              }}
             />
             {query && (
               <button type="button" onClick={() => setQuery('')} style={{ color: 'var(--text-tertiary)' }}>
@@ -136,11 +209,14 @@ export const ShapeStudioPanel: React.FC<ShapeStudioPanelProps> = ({
           </div>
           <button
             type="button"
-            className={`pill-tab ${filled ? 'active' : ''}`}
-            style={{ fontSize: 10.5, padding: '3px 7px' }}
-            onClick={() => setFilled((v) => !v)}
+            className="pill-tab active"
+            style={{ fontSize: 10.5, padding: '3px 8px' }}
+            onClick={() =>
+              setFillMode((m) => (m === 'paper' ? 'tint' : m === 'tint' ? 'none' : 'paper'))
+            }
+            title="切换默认底色：白底实框 / 柔彩填充 / 透明空心"
           >
-            {filled ? '着色' : '线框'}
+            {fillMode === 'paper' ? '白底' : fillMode === 'tint' ? '柔彩' : '空心'}
           </button>
           <button
             type="button"
@@ -152,10 +228,10 @@ export const ShapeStudioPanel: React.FC<ShapeStudioPanelProps> = ({
           </button>
         </div>
 
-        {/* 线框配色 */}
+        {/* 主题色盘 */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
           {SHAPE_SWATCHES.map((hex) => {
-            const actual = hex === '#1E293B' && dark ? '#E8EAEF' : hex;
+            const actual = hex === '#0F172A' && dark ? '#E8EAEF' : hex;
             const active = strokeHex.toLowerCase() === actual.toLowerCase();
             return (
               <button
@@ -169,20 +245,53 @@ export const ShapeStudioPanel: React.FC<ShapeStudioPanelProps> = ({
             );
           })}
           <span style={{ fontSize: 10.5, color: 'var(--text-tertiary)', marginLeft: 'auto' }}>
-            插入后可调长宽高与着色
+            双击框内可写字 / $公式$
           </span>
         </div>
       </div>
 
-      {/* 图形栅格展示区 */}
+      {/* 图形与一键成套线框栅格 */}
       <div
         className="drawer-body"
         style={{
           padding: compact ? '4px 8px 10px' : '4px 12px 14px',
           flex: 1,
-          overflowY: 'auto'
+          overflowY: 'auto',
+          gap: 10
         }}
       >
+        {onInsertCombo && !q && tab === 'wireframe' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-tertiary)', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <Sparkle size={12} weight="duotone" style={{ color: 'var(--accent)' }} />
+              <span>一键成套线框组（自动排版并连好箭头）</span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+              {WIREFRAME_COMBO_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  data-combo-id={tpl.id}
+                  className="shape-tile"
+                  style={{
+                    alignItems: 'flex-start',
+                    padding: '7px 9px',
+                    textAlign: 'left',
+                    gridColumn: tpl.id === 'group-frame' ? '1 / -1' : undefined
+                  }}
+                  onClick={() => onInsertCombo(tpl.id, strokeHex)}
+                  title={tpl.desc}
+                >
+                  <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-primary)' }}>{tpl.name}</span>
+                  <span style={{ fontSize: 10, color: 'var(--text-tertiary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>
+                    {tpl.desc}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div
           className="shapes-grid"
           style={{
@@ -190,7 +299,7 @@ export const ShapeStudioPanel: React.FC<ShapeStudioPanelProps> = ({
             gap: 6
           }}
         >
-          {/* 可编辑参数化图形（立体几何 & 平面坐标系） */}
+          {/* 参数化三维几何与动态平面图形 */}
           {parametricItems.map((preset) => {
             const spec: ParametricShapeSpec = {
               ...preset.defaultSpec,
@@ -201,16 +310,17 @@ export const ShapeStudioPanel: React.FC<ShapeStudioPanelProps> = ({
               <button
                 key={preset.id}
                 type="button"
+                data-shape-item={preset.id}
                 className="shape-tile"
                 onClick={() => {
-                  const item = createParametricCatalogItem(preset, '3d', strokeHex, filled);
+                  const item = createParametricCatalogItem(preset, '3d', strokeHex, fillMode !== 'none');
                   onSelect(item, {
                     color: strokeHex,
-                    fillColor: filled ? `${strokeHex}18` : 'transparent',
+                    fillColor: resolvedFill,
                     strokeStyle: dashed ? 'dashed' : 'solid'
                   });
                 }}
-                title={`插入可调图形：${preset.name}`}
+                title={`插入可调 3D/参数图形：${preset.name}`}
               >
                 <svg
                   width={44}
@@ -223,7 +333,7 @@ export const ShapeStudioPanel: React.FC<ShapeStudioPanelProps> = ({
                     <path
                       key={idx}
                       d={fc.d}
-                      fill={filled ? fc.fill : 'none'}
+                      fill={fillMode !== 'none' ? fc.fill : 'none'}
                       fillOpacity={fc.opacity}
                     />
                   ))}
@@ -244,7 +354,7 @@ export const ShapeStudioPanel: React.FC<ShapeStudioPanelProps> = ({
                       d={d}
                       fill="none"
                       stroke="currentColor"
-                      strokeWidth={2.2}
+                      strokeWidth={2}
                       strokeDasharray={dashed ? '6 4' : undefined}
                       strokeLinejoin="round"
                     />
@@ -257,29 +367,39 @@ export const ShapeStudioPanel: React.FC<ShapeStudioPanelProps> = ({
             );
           })}
 
-          {/* 标准矢量形状库 */}
+          {/* 矢量线框、流程图、函数曲线与理化实验元件 */}
           {catalogItems.map((shp) => (
             <button
               key={shp.id}
               type="button"
+              data-shape-item={shp.id}
               className="shape-tile"
               onClick={() =>
                 onSelect(shp, {
                   color: strokeHex,
-                  fillColor: filled ? `${strokeHex}18` : 'transparent',
+                  fillColor: resolvedFill,
                   strokeStyle: dashed ? 'dashed' : 'solid'
                 })
               }
               title={`点击插入：${shp.name}`}
             >
-              <svg width={38} height={28} viewBox={safeSvgViewBox(shp.viewBox)} preserveAspectRatio="xMidYMid meet" style={{ color: strokeHex }}>
+              <svg
+                width={42}
+                height={30}
+                viewBox={safeSvgViewBox(shp.viewBox)}
+                preserveAspectRatio="xMidYMid meet"
+                style={{ color: strokeHex, overflow: 'visible' }}
+              >
                 {shp.paths.map((p, idx) => (
                   <path
                     key={idx}
                     d={p.d}
-                    fill={filled ? `${strokeHex}18` : 'none'}
+                    fill={p.role !== 'line' && /[Zz]\s*$/.test(p.d) ? resolvedFill : 'none'}
                     stroke="currentColor"
-                    strokeWidth={2.2}
+                    strokeWidth={2}
+                    vectorEffect="non-scaling-stroke"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
                     strokeDasharray={dashed ? '6 4' : undefined}
                   />
                 ))}
@@ -293,7 +413,7 @@ export const ShapeStudioPanel: React.FC<ShapeStudioPanelProps> = ({
 
         {parametricItems.length === 0 && catalogItems.length === 0 && (
           <div style={{ fontSize: 12, color: 'var(--text-tertiary)', textAlign: 'center', padding: 18 }}>
-            未找到匹配图形
+            未找到匹配图元
           </div>
         )}
       </div>
