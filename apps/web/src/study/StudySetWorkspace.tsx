@@ -33,6 +33,7 @@ import { recognizeFormulaCanvas, recognizeFormulaVisionApi } from '../formula/fo
 import { MathView } from '../formula/MathView';
 import { buildSampleLecturePdfBytes } from './samplePdf';
 import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
+import type { HtmlCardInsertHandler } from '../components/HtmlCard';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = './pdf.worker.min.mjs';
 
@@ -51,6 +52,8 @@ interface StudySetWorkspaceProps {
   onBack: () => void;
   onToggleAppearance?: () => void;
   onOpenMediaModal?: (opts: { mode: MediaModalMode; title?: string; onApply: (res: MediaInsertResult) => void }) => void;
+  onOpenDemoHub?: () => void;
+  htmlInsertRef?: React.Ref<HtmlCardInsertHandler>;
   onStartReview?: () => void;
 }
 
@@ -77,7 +80,9 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
   aiVision,
   onUpdateNote,
   onBack,
-  onOpenMediaModal
+  onOpenMediaModal,
+  onOpenDemoHub,
+  htmlInsertRef
 }) => {
   const study = note.studyDoc ?? {
     pdfName: '微积分核心定理精讲讲义.pdf',
@@ -732,6 +737,8 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
             onBack={onBack}
             onUpdateNote={onUpdateNote}
             onOpenMediaModal={onOpenMediaModal}
+            onOpenDemoHub={onOpenDemoHub}
+            htmlInsertRef={htmlInsertRef}
           />
         </section>
       </div>

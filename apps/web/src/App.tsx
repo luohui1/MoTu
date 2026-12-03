@@ -46,6 +46,8 @@ import { Sidebar } from './components/Sidebar';
 import { HomeView } from './components/HomeView';
 import { WorkspaceTabBar } from './components/WorkspaceTabBar';
 import { NoteFilesDialog } from './components/NoteFilesDialog';
+import { DemoHubModal } from './components/DemoHubModal';
+import { normalizeDemoHubUrl } from './store/demoHub';
 import type { HtmlCardInsertHandler } from './components/HtmlCard';
 import { MindMapEditor } from './mindmap/MindMapEditor';
 import { InkNoteEditor } from './ink/InkNoteEditor';
@@ -136,6 +138,7 @@ const AuthenticatedWorkspace: React.FC<{
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
   const [fileSpaceNoteId, setFileSpaceNoteId] = useState<string | null>(null);
+  const [demoHubNoteId, setDemoHubNoteId] = useState<string | null>(null);
   const htmlInsertHandlers = useRef(new Map<string, HtmlCardInsertHandler>());
   const [fileRelinkVersions, setFileRelinkVersions] = useState<Record<string, number>>({});
   const [mediaModal, setMediaModal] = useState<{
@@ -263,6 +266,7 @@ const AuthenticatedWorkspace: React.FC<{
   const isDualSplit = Boolean(activeNote && splitNote);
   const focusedNote = isDualSplit ? (focusedSplitSide === 'right' ? splitNote : activeNote) : activeNote;
   const fileSpaceNote = ws.notes.find((note) => note.id === fileSpaceNoteId);
+  const demoHubNote = ws.notes.find((note) => note.id === demoHubNoteId);
 
   useEffect(() => {
     if (focusedNote?.kind === 'ink') {
@@ -585,6 +589,7 @@ const AuthenticatedWorkspace: React.FC<{
           onToggleAppearance={() => setAppearance(dark ? 'light' : 'dark')}
 
           onOpenMediaModal={openMediaModal}
+          onOpenDemoHub={() => setDemoHubNoteId(targetNote.id)}
           onOpenOrCreateWikiNote={openOrCreateWikiNote}
           onExportMarkdown={(fn, txt) => {
             downloadText(fn, txt, 'text/markdown;charset=utf-8');
@@ -607,7 +612,7 @@ const AuthenticatedWorkspace: React.FC<{
             onChangeBrush={setBrushSettings}
             hidePenDock={opts?.hidePenDock}
             compact={opts?.compact}
-            suspendShortcuts={!!fileSpaceNote || targetNote.id !== focusedNote?.id}
+            suspendShortcuts={!!fileSpaceNote || !!demoHubNote || targetNote.id !== focusedNote?.id}
             aiVision={aiVision}
             onUpdateNote={(patch) =>
               commitWs((prev) => ({
@@ -618,6 +623,8 @@ const AuthenticatedWorkspace: React.FC<{
             onBack={goBackToDesk}
             onToggleAppearance={() => setAppearance(dark ? 'light' : 'dark')}
             onOpenMediaModal={openMediaModal}
+            onOpenDemoHub={() => setDemoHubNoteId(targetNote.id)}
+            htmlInsertRef={htmlInsertRef}
           />
         </Suspense>
       );
@@ -640,6 +647,7 @@ const AuthenticatedWorkspace: React.FC<{
           initialPenPopoverOpen={initialPenOpen}
 
           onOpenMediaModal={openMediaModal}
+          onOpenDemoHub={() => setDemoHubNoteId(targetNote.id)}
           onBack={goBackToDesk}
           onUpdateNote={(patch) =>
             commitWs((prev) => ({
@@ -655,7 +663,7 @@ const AuthenticatedWorkspace: React.FC<{
       <MindMapEditor
         key={editorKey}
         htmlInsertRef={htmlInsertRef}
-        suspendShortcuts={!!fileSpaceNote || targetNote.id !== focusedNote?.id}
+        suspendShortcuts={!!fileSpaceNote || !!demoHubNote || targetNote.id !== focusedNote?.id}
         note={targetNote}
         themes={themes}
         shapesCatalog={shapesCatalog}
@@ -669,6 +677,7 @@ const AuthenticatedWorkspace: React.FC<{
         onBack={goBackToDesk}
 
         onOpenMediaModal={openMediaModal}
+        onOpenDemoHub={() => setDemoHubNoteId(targetNote.id)}
         onUpdateNote={(patch) =>
           commitWs((prev) => ({
             ...prev,
@@ -1179,6 +1188,7 @@ const AuthenticatedWorkspace: React.FC<{
         {settingsOpen && (
           <SettingsModal
             aiVision={aiVision}
+            demoHubUrl={ws.prefs.demoHubUrl}
             backupBusy={backupBusy}
             currentUser={currentUser}
             onChangeAiVision={({ apiKey, ...aiVision }) => {
@@ -1187,6 +1197,15 @@ const AuthenticatedWorkspace: React.FC<{
                 setVisionKey(apiKey);
               }
               commitWs((prev) => ({ ...prev, prefs: { ...prev.prefs, aiVision } }));
+            }}
+            onChangeDemoHubUrl={(raw) => {
+              try {
+                const normalized = normalizeDemoHubUrl(raw);
+                commitWs((prev) => ({ ...prev, prefs: { ...prev.prefs, demoHubUrl: normalized } }));
+                showToast('已更新演示动画库地址');
+              } catch (err) {
+                showToast(err instanceof Error ? err.message : '演示库地址无效');
+              }
             }}
             onChangePassword={async (curPwd, nextPwd) => {
               await changeAccountPassword(currentUser.email, curPwd, nextPwd);
@@ -1233,7 +1252,12 @@ const AuthenticatedWorkspace: React.FC<{
           key={fileSpaceNote.id}
           note={fileSpaceNote}
           onClose={() => setFileSpaceNoteId(null)}
-          onInsert={fileSpaceNote.kind !== 'study' ? (file) => {
+          onOpenDemoHub={() => {
+            const id = fileSpaceNote.id;
+            setFileSpaceNoteId(null);
+            setDemoHubNoteId(id);
+          }}
+          onInsert={htmlInsertHandlers.current.has(fileSpaceNote.id) ? (file) => {
             const insert = htmlInsertHandlers.current.get(fileSpaceNote.id);
             if (!insert) return;
             insert(file);
@@ -1244,6 +1268,28 @@ const AuthenticatedWorkspace: React.FC<{
             commitWs((current) => ({ ...current, notes: current.notes.map((note) => note.id === id ? update(note) : note) }), obsoleteMedia);
             if (relink) setFileRelinkVersions((current) => ({ ...current, [id]: (current[id] ?? 0) + 1 }));
           }}
+        />
+      )}
+
+      {demoHubNote && (
+        <DemoHubModal
+          key={demoHubNote.id}
+          note={demoHubNote}
+          hubUrl={ws.prefs.demoHubUrl}
+          onChangeHubUrl={(normalized) => {
+            commitWs((prev) => ({ ...prev, prefs: { ...prev.prefs, demoHubUrl: normalized } }));
+          }}
+          onUpdateNote={(update) => {
+            const id = demoHubNote.id;
+            commitWs((current) => ({ ...current, notes: current.notes.map((note) => note.id === id ? update(note) : note) }));
+          }}
+          onInsert={htmlInsertHandlers.current.has(demoHubNote.id) ? (file) => {
+            const insert = htmlInsertHandlers.current.get(demoHubNote.id);
+            if (!insert) return;
+            insert(file);
+          } : undefined}
+          onToast={showToast}
+          onClose={() => setDemoHubNoteId(null)}
         />
       )}
 

@@ -12,6 +12,7 @@ import {
   Note as NoteIcon,
   Plus,
   SidebarSimple,
+  Sparkle,
   Trash,
   X
 } from '@phosphor-icons/react';
@@ -67,6 +68,7 @@ interface InkNoteEditorProps {
     title?: string;
     onApply: (res: MediaInsertResult) => void;
   }) => void;
+  onOpenDemoHub?: () => void;
   onBack: () => void;
   onUpdateNote: (patch: Partial<NoteItem>) => void;
 }
@@ -86,6 +88,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   aiVision,
   initialPenPopoverOpen,
   onOpenMediaModal,
+  onOpenDemoHub,
   htmlInsertRef,
   onBack,
   onUpdateNote
@@ -1036,6 +1039,11 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
 
       {insertOpen && (
         <div ref={insertMenuRef} className="popover-menu" style={{ position: 'absolute', top: 62, left: '50%', transform: 'translateX(-50%)', zIndex: 180 }}>
+          {onOpenDemoHub && (
+            <button type="button" title="输入短口令导入演示动画库里的互动 HTML" onClick={() => { setInsertOpen(false); onOpenDemoHub(); }}>
+              <Sparkle size={14} weight="duotone" style={{ color: 'var(--accent)' }} />口令导入演示
+            </button>
+          )}
           <HtmlFileChoices files={note.files} onInsert={insertHtmlFile} />
           <button type="button" title="原地插入可编辑公式组件" onClick={() => { setInsertOpen(false); openInlineMathOnInkPage(); }}>
             <FunctionIcon size={14} />公式

@@ -24,6 +24,7 @@ import {
   Plus,
   Shapes,
   SlidersHorizontal,
+  Sparkle,
   Trash,
   TreeStructure,
   VideoCamera,
@@ -105,6 +106,7 @@ interface MindMapEditorProps {
     title?: string;
     onApply: (res: MediaInsertResult) => void;
   }) => void;
+  onOpenDemoHub?: () => void;
   onStartReview?: () => void;
   onBack: () => void;
   onUpdateNote: (patch: Partial<NoteItem>) => void;
@@ -128,6 +130,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   onSelectNodeId,
   onJumpToPdfPage,
   onOpenMediaModal,
+  onOpenDemoHub,
   htmlInsertRef,
   onBack,
   onUpdateNote
@@ -2357,6 +2360,19 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-tertiary)', padding: '2px 8px 6px' }}>
               插入画布素材
             </div>
+            {onOpenDemoHub && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCompMenuOpen(false);
+                  onOpenDemoHub();
+                }}
+                title="输入短口令导入演示动画库里的互动 HTML"
+              >
+                <Sparkle size={14} weight="duotone" style={{ color: 'var(--accent)' }} />
+                <span>口令导入演示</span>
+              </button>
+            )}
             <HtmlFileChoices files={note.files} onInsert={insertHtmlFile} />
             <button
               type="button"

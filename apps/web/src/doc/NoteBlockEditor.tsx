@@ -27,6 +27,7 @@ import {
   Quotes,
   Shapes,
   SidebarSimple,
+  Sparkle,
   Table,
   TextHOne,
   Trash,
@@ -87,6 +88,7 @@ interface NoteBlockEditorProps {
   onBack: () => void;
   onToggleAppearance?: () => void;
   onOpenMediaModal?: (opts: { mode: MediaModalMode; title?: string; onApply: (res: MediaInsertResult) => void }) => void;
+  onOpenDemoHub?: () => void;
   onOpenOrCreateWikiNote: (title: string) => void;
   onExportMarkdown: (filename: string, text: string) => void;
 }
@@ -458,6 +460,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
   onUpdateNote,
   onBack,
   onOpenMediaModal,
+  onOpenDemoHub,
   htmlInsertRef,
   onOpenOrCreateWikiNote,
   onExportMarkdown
@@ -1351,6 +1354,27 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
       {insertMenuOpen && (
         <div ref={insertMenuRef} className="doc-insert-popover">
             <HtmlFileChoices files={note.files} onInsert={insertHtmlFile} />
+            {onOpenDemoHub && (
+              <button
+                type="button"
+                className="doc-insert-item"
+                onClick={() => {
+                  setInsertMenuOpen(false);
+                  onOpenDemoHub();
+                }}
+                title="输入演示口令（如 101）一键导入互动 HTML 动画"
+              >
+                <span style={{ color: 'var(--accent)', display: 'inline-flex', flexShrink: 0 }}>
+                  <Sparkle size={15} weight="duotone" />
+                </span>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)' }}>口令导入演示</div>
+                  <div style={{ fontSize: 10.5, color: 'var(--text-tertiary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    输口令秒插互动 HTML 动画
+                  </div>
+                </div>
+              </button>
+            )}
             <button
               type="button"
               className="doc-insert-item"

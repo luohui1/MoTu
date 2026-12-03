@@ -11,8 +11,7 @@ export function isEmbeddableFile(file: NoteFile): boolean {
 }
 
 export function createHtmlCard(file: NoteFile, x: number, y: number): CanvasMediaItem {
-  const web = isWebLinkFile(file);
-  return { id: uid('html'), kind: 'html', src: file.id, x, y, w: web ? 440 : 320, h: web ? 320 : 230 };
+  return { id: uid('html'), kind: 'html', src: file.id, x, y, w: 440, h: 320 };
 }
 
 export type HtmlCardInsertHandler = (file: NoteFile) => void;

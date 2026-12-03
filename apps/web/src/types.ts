@@ -437,6 +437,8 @@ export interface AppPrefs {
   activeTabId?: string | null;
   splitTabId?: string | null;
   aiVision?: Omit<AiVisionPrefs, 'apiKey'>;
+  /** 专用的 HTML 演示动画静态库地址（默认指向 MoTu-Demos GitHub Pages） */
+  demoHubUrl?: string;
 }
 
 export interface WorkspaceData {

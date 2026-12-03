@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowSquareOut, CaretRight, Code, File as FileIcon, Folder, FolderSimplePlus, Function as FunctionIcon,
-  Globe, Image, PencilSimple, Plus, Stack, Swap, Trash, UploadSimple, Video, WaveSine, X
+  Globe, Image, PencilSimple, Plus, Sparkle, Stack, Swap, Trash, UploadSimple, Video, WaveSine, X
 } from '@phosphor-icons/react';
 import type { NoteFile, NoteItem } from '../types';
 import { isHtmlFile, noteFileFolders, noteFilePath, noteFiles, noteUsesHtmlFile, uniqueNoteFilePath, updateNoteMedia } from '../store/noteFiles';
@@ -15,6 +15,7 @@ interface NoteFilesDialogProps {
   note: NoteItem;
   onUpdate: (update: (current: NoteItem) => NoteItem, relink?: boolean, obsolete?: string[]) => void;
   onInsert?: (file: NoteFile) => void;
+  onOpenDemoHub?: () => void;
   onClose: () => void;
 }
 
@@ -42,7 +43,7 @@ function fileIcon(file: NoteFile) {
   return FileIcon;
 }
 
-export function NoteFilesDialog({ note, onUpdate, onInsert, onClose }: NoteFilesDialogProps) {
+export function NoteFilesDialog({ note, onUpdate, onInsert, onOpenDemoHub, onClose }: NoteFilesDialogProps) {
   const uploadInput = useRef<HTMLInputElement>(null);
   const mediaInputs = useRef<Partial<Record<'image' | 'video', HTMLInputElement | null>>>({});
   const [directory, setDirectory] = useState('');
@@ -412,6 +413,13 @@ export function NoteFilesDialog({ note, onUpdate, onInsert, onClose }: NoteFiles
                 onClick={() => void startLink()}>
                 <Globe size={16} />添加网页链接
               </button>
+              {onOpenDemoHub && (
+                <button type="button" className="btn-secondary" disabled={busy}
+                  title="输入短口令一键导入演示动画库里的互动 HTML"
+                  onClick={onOpenDemoHub}>
+                  <Sparkle size={16} weight="duotone" />口令导入演示
+                </button>
+              )}
               <button type="button" className="btn-secondary" disabled={busy}
                 onClick={() => showPathAction({ kind: 'folder' })}><FolderSimplePlus size={16} />新建文件夹</button>
             </div>

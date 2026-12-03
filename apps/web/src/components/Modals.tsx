@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Check, Download, KeyRound, LogOut, RotateCcw, Upload, UserCheck, X } from 'lucide-react';
+import { Check, Download, ExternalLink, KeyRound, LogOut, RotateCcw, Sparkles, Upload, UserCheck, X } from 'lucide-react';
 import { AuthUser } from '../auth/authStore';
+import { DEFAULT_DEMO_HUB_URL } from '../store/demoHub';
 import {
   AiVisionPrefs,
   Folder,
@@ -289,9 +290,11 @@ export const MoveNotesModal: React.FC<{
 
 export const SettingsModal: React.FC<{
   aiVision?: AiVisionPrefs;
+  demoHubUrl?: string;
   backupBusy: boolean;
   currentUser?: AuthUser;
   onChangeAiVision: (next: AiVisionPrefs) => void;
+  onChangeDemoHubUrl?: (nextUrl: string) => void;
   onChangePassword?: (currentPassword: string, newPassword: string) => Promise<void>;
   onLogout?: () => void;
   onExportBackup: () => void;
@@ -300,9 +303,11 @@ export const SettingsModal: React.FC<{
   onClose: () => void;
 }> = ({
   aiVision = { enabled: false, baseUrl: 'https://api.openai.com/v1', apiKey: '', model: 'gpt-4o-mini' },
+  demoHubUrl = DEFAULT_DEMO_HUB_URL,
   backupBusy,
   currentUser,
   onChangeAiVision,
+  onChangeDemoHubUrl,
   onChangePassword,
   onLogout,
   onExportBackup,
@@ -310,6 +315,7 @@ export const SettingsModal: React.FC<{
   onResetDemo,
   onClose
 }) => {
+  const [hubDraft, setHubDraft] = useState(demoHubUrl || DEFAULT_DEMO_HUB_URL);
   const [pwdOpen, setPwdOpen] = useState(false);
   const [curPwd, setCurPwd] = useState('');
   const [nextPwd, setNextPwd] = useState('');
@@ -548,6 +554,77 @@ export const SettingsModal: React.FC<{
               </div>
             )}
           </div>
+
+          {onChangeDemoHubUrl && (
+            <div
+              style={{
+                padding: 12,
+                borderRadius: 14,
+                border: '1px solid var(--line-subtle)',
+                background: 'var(--bg-paper)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700 }}>
+                  <Sparkles size={14} style={{ color: 'var(--accent)' }} />
+                  HTML 演示动画库（平板输口令导入）
+                </span>
+                <button
+                  type="button"
+                  className="chip-action"
+                  style={{ height: 24, padding: '0 8px', fontSize: 11 }}
+                  onClick={() => window.open(hubDraft.trim() || DEFAULT_DEMO_HUB_URL, '_blank', 'noopener,noreferrer')}
+                >
+                  <ExternalLink size={11} />
+                  <span>打开大厅</span>
+                </button>
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input
+                  value={hubDraft}
+                  onChange={(e) => setHubDraft(e.target.value)}
+                  placeholder={DEFAULT_DEMO_HUB_URL}
+                  style={{
+                    flex: 1,
+                    height: 32,
+                    borderRadius: 8,
+                    border: '1px solid var(--line-strong)',
+                    background: 'var(--bg-content)',
+                    color: 'var(--text-primary)',
+                    padding: '0 10px',
+                    fontSize: 12
+                  }}
+                />
+                <button
+                  type="button"
+                  className="pill-tab active"
+                  style={{ height: 32, padding: '0 10px', fontSize: 12 }}
+                  onClick={() => onChangeDemoHubUrl(hubDraft)}
+                >
+                  保存
+                </button>
+                {hubDraft.trim() !== DEFAULT_DEMO_HUB_URL && (
+                  <button
+                    type="button"
+                    className="chip-action"
+                    style={{ height: 32, padding: '0 8px', fontSize: 11.5 }}
+                    onClick={() => {
+                      setHubDraft(DEFAULT_DEMO_HUB_URL);
+                      onChangeDemoHubUrl(DEFAULT_DEMO_HUB_URL);
+                    }}
+                  >
+                    默认
+                  </button>
+                )}
+              </div>
+              <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>
+                支持独立 GitHub Pages 静态库网址或简写 <code>github:用户名/仓库名</code>，在任意笔记「插入 → 口令导入演示」里使用。
+              </div>
+            </div>
+          )}
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-tertiary)' }}>本地工作空间数据（IndexedDB v2 + 二进制 PDF）</div>
