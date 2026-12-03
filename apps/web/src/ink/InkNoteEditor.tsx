@@ -826,6 +826,11 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
 
         {/* 全幅手写纸张视口 */}
         <div
+          onPointerDown={() => {
+            setSelectedWidget(null);
+            setSelectedFormulaId(null);
+            setInlineMath(null);
+          }}
           style={{
             flex: 1,
             overflowY: 'auto',
@@ -843,7 +848,11 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
             onPointerDownCapture={handlePointerDown}
-            onPointerDown={() => setSelectedWidget(null)}
+            onPointerDown={() => {
+              setSelectedWidget(null);
+              setSelectedFormulaId(null);
+              setInlineMath(null);
+            }}
             style={{
               width: PAGE_W,
               maxWidth: '100%',

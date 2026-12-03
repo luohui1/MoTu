@@ -64,18 +64,23 @@ function WebLinkCard({ file, interactive }: { file: NoteFile; interactive: boole
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
       {interactive && (
-        <div onPointerDown={(event) => event.stopPropagation()} style={{ display: 'flex', gap: 6, alignItems: 'center', minWidth: 0 }}>
+        <div
+          style={{ display: 'flex', gap: 6, alignItems: 'center', minWidth: 0, cursor: 'move', touchAction: 'none', paddingBottom: 2 }}
+          title="按住此顶栏空白处可移动卡片"
+        >
           <button className="pencase-action-btn" type="button" disabled={!url}
+            onPointerDown={(event) => event.stopPropagation()}
             aria-pressed={inFrame} onClick={() => setInteracting((value) => !value)}>
             {inFrame ? '返回书写' : '交互'}
           </button>
           {url && (
             <button className="pencase-action-btn" type="button" title="部分网站禁止被嵌入，可在新窗口打开"
+              onPointerDown={(event) => event.stopPropagation()}
               onClick={() => window.open(url, '_blank', 'noopener,noreferrer')}>
               新窗口
             </button>
           )}
-          <small style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-tertiary)' }}>
+          <small style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-tertiary)', userSelect: 'none' }}>
             {url ? describeWebUrl(url) : ''}
           </small>
         </div>
@@ -178,12 +183,16 @@ function HtmlContainerCard({ entryFileId, files = [], interactive, onRelink }: H
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
       {interactive && (
-        <div onPointerDown={(event) => event.stopPropagation()} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+        <div
+          style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: 'move', touchAction: 'none', paddingBottom: 2 }}
+          title="按住此顶栏空白处可移动卡片"
+        >
           <button className="pencase-action-btn" type="button" disabled={!preview}
+            onPointerDown={(event) => event.stopPropagation()}
             aria-pressed={inFrame} onClick={() => setInteracting((value) => !value)}>
             {inFrame ? '返回书写' : '交互'}
           </button>
-          {inFrame && <small>Esc 返回书写</small>}
+          {inFrame && <small style={{ userSelect: 'none' }}>拖动顶栏可移位 · Esc 返回书写</small>}
         </div>
       )}
       {preview?.missing.length ? <small role="status" title={preview.missing.join('、')}>缺少资源：{preview.missing.join('、')}</small> : null}

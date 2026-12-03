@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowsClockwise, Trash, X } from '@phosphor-icons/react';
+import { ArrowsClockwise, DotsSixVertical, Trash, X } from '@phosphor-icons/react';
 import {
   CanvasMediaItem,
   InkShapeItem,
@@ -147,7 +147,16 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
 }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
+  const editInputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const dragRef = useRef<DragSession | null>(null);
+
+  useEffect(() => {
+    if (!editingId) return;
+    const raf = requestAnimationFrame(() => {
+      editInputRef.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [editingId]);
   const [facePaintAnchor, setFacePaintAnchor] = useState<{
     shapeId: string;
     faceId: keyof ParametricFaceColors;
@@ -239,7 +248,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
               ? s
               : drag.mode === 'move'
                 ? { ...s, x: Math.round(drag.origX + dx), y: Math.round(drag.origY + dy) }
-                : { ...s, w: Math.max(56, Math.round(drag.origW + dx)), h: Math.max(44, Math.round(drag.origH + dy)) }
+                : { ...s, ...resize(56, 44) }
           )
         );
       } else if (drag.kind === 'media') {
@@ -294,8 +303,14 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
     item: { id: string; x: number; y: number; w: number; h: number },
     corner?: ResizeCorner
   ) => {
-    if (e.pointerType === 'pen' || (!interactive && !(touchDrag && e.pointerType === 'touch'))) return;
+    const canDrag = interactive || (touchDrag && e.pointerType === 'touch');
+    if (!canDrag) return;
     e.stopPropagation();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // 忽略不支持捕获的虚拟事件
+    }
     if (beginDrag(e.pointerId, {
       kind,
       mode,
@@ -334,7 +349,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
     <div style={{ position: 'absolute', left: 0, top: 0, pointerEvents: 'none' }}>
       {/* 1. 参数化三维/平面几何与标准矢量图形 */}
       {shapes.map((shp) => {
-        const isSel = interactive && selected?.kind === 'shape' && selected.id === shp.id;
+        const isSel = (interactive || touchDrag) && selected?.kind === 'shape' && selected.id === shp.id;
         const fill = shp.fillColor ?? shp.fill ?? 'rgba(37, 99, 235, 0.08)';
         const paramRender = shp.parametric ? buildParametricSvg(shp.parametric, shp.color) : null;
         const canViews = shp.parametric ? supportsProjectionViews(shp.parametric.kind) : false;
@@ -570,7 +585,9 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
 
             {editingId === shp.id ? (
               <input
-                autoFocus
+                ref={(el) => {
+                  editInputRef.current = el;
+                }}
                 value={editingText}
                 onChange={(e) => setEditingText(e.target.value)}
                 onBlur={() => {
@@ -628,6 +645,15 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
             {isSel && (
               <>
                 <div className="canvas-widget-toolbar" onPointerDown={(e) => e.stopPropagation()}>
+                  <button
+                    type="button"
+                    className="pencase-action-btn"
+                    style={{ height: 22, padding: '0 4px', cursor: 'grab', touchAction: 'none' }}
+                    onPointerDown={(e) => startDrag(e, 'shape', 'move', shp)}
+                    title="按住拖动图形位置"
+                  >
+                    <DotsSixVertical size={13} weight="bold" />
+                  </button>
                   {shp.parametric ? (
                     <>
                       {canViews &&
@@ -789,14 +815,19 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                   >
                     <Trash size={13} />
                   </button>
+                  <button
+                    type="button"
+                    className="pencase-action-btn"
+                    style={{ height: 22, padding: '0 4px' }}
+                    onClick={() => onSelect(null)}
+                    title="收起选中工具条"
+                  >
+                    <X size={13} />
+                  </button>
                 </div>
 
                 {!shp.parametric && (
-                  <div
-                    className="canvas-resize-handle"
-                    onPointerDown={(e) => startDrag(e, 'shape', 'resize', shp)}
-                    title="拖拽缩放图形外框"
-                  />
+                  <CardResizeHandles onResize={(e, corner) => startDrag(e, 'shape', 'resize', shp, corner)} />
                 )}
               </>
             )}
@@ -806,7 +837,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
 
       {/* 2. 多媒体图片与视频卡 */}
       {mediaItems.map((m) => {
-        const isSel = interactive && selected?.kind === 'media' && selected.id === m.id;
+        const isSel = (interactive || touchDrag) && selected?.kind === 'media' && selected.id === m.id;
         return (
           <div
             key={m.id}
@@ -870,6 +901,16 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                   <button
                     type="button"
                     className="pencase-action-btn"
+                    style={{ height: 22, padding: '0 6px', cursor: 'grab', touchAction: 'none' }}
+                    onPointerDown={(e) => startDrag(e, 'media', 'move', m)}
+                    title="按住拖动卡片位置"
+                  >
+                    <DotsSixVertical size={13} weight="bold" />
+                    <span>移动</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="pencase-action-btn"
                     style={{ height: 22, color: 'var(--danger)' }}
                     onClick={() => {
                       onChangeMedia(mediaItems.filter((x) => x.id !== m.id));
@@ -879,6 +920,15 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                   >
                     <Trash size={13} />
                     <span>移除</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="pencase-action-btn"
+                    style={{ height: 22, padding: '0 4px' }}
+                    onClick={() => onSelect(null)}
+                    title="收起选中工具条"
+                  >
+                    <X size={13} />
                   </button>
                 </div>
                 <CardResizeHandles onResize={(e, corner) => startDrag(e, 'media', 'resize', m, corner)} />
@@ -890,7 +940,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
 
       {/* 3. 纸质彩色便利贴 */}
       {stickies.map((st) => {
-        const isSel = interactive && selected?.kind === 'sticky' && selected.id === st.id;
+        const isSel = (interactive || touchDrag) && selected?.kind === 'sticky' && selected.id === st.id;
         const spec = STICKY_STYLES[st.color] ?? STICKY_STYLES.butter;
         return (
           <div
@@ -923,7 +973,9 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
           >
             {editingId === st.id ? (
               <textarea
-                autoFocus
+                ref={(el) => {
+                  editInputRef.current = el;
+                }}
                 value={editingText}
                 onChange={(e) => setEditingText(e.target.value)}
                 onBlur={() => {
@@ -965,6 +1017,15 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
             {isSel && (
               <>
                 <div className="canvas-widget-toolbar" onPointerDown={(e) => e.stopPropagation()}>
+                  <button
+                    type="button"
+                    className="pencase-action-btn"
+                    style={{ height: 22, padding: '0 5px', cursor: 'grab', touchAction: 'none' }}
+                    onPointerDown={(e) => startDrag(e, 'sticky', 'move', st)}
+                    title="按住拖动便签位置"
+                  >
+                    <DotsSixVertical size={13} weight="bold" />
+                  </button>
                   {(Object.keys(STICKY_STYLES) as StickyNoteColor[]).map((ck) => (
                     <button
                       key={ck}
@@ -987,6 +1048,15 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                     title="撕掉便签"
                   >
                     <Trash size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    className="pencase-action-btn"
+                    style={{ height: 22, padding: '0 4px' }}
+                    onClick={() => onSelect(null)}
+                    title="收起选中工具条"
+                  >
+                    <X size={13} />
                   </button>
                 </div>
                 <CardResizeHandles onResize={(e, corner) => startDrag(e, 'sticky', 'resize', st, corner)} />

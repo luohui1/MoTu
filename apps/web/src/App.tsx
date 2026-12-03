@@ -49,6 +49,7 @@ import { NoteFilesDialog } from './components/NoteFilesDialog';
 import { DemoHubModal } from './components/DemoHubModal';
 import { normalizeDemoHubUrl } from './store/demoHub';
 import type { HtmlCardInsertHandler } from './components/HtmlCard';
+import { useViewportScrollLock } from './hooks/useViewportScrollLock';
 import { MindMapEditor } from './mindmap/MindMapEditor';
 import { InkNoteEditor } from './ink/InkNoteEditor';
 import { NoteBlockEditor } from './doc/NoteBlockEditor';
@@ -109,6 +110,13 @@ const AuthenticatedWorkspace: React.FC<{
     const qNote = params.get('note');
     const qPenOpen = params.get('penopen') === '1';
     const targetKind = qNote ? ws.notes.find((n) => n.id === qNote)?.kind : undefined;
+    let savedDock: Partial<Pick<BrushSettings, 'dockPlacement' | 'dockCollapsed' | 'dockFreePos' | 'dockScale'>> = {};
+    try {
+      const raw = localStorage.getItem('motu_pencase_prefs_v1');
+      if (raw) savedDock = JSON.parse(raw);
+    } catch {
+      // 忽略损坏的本地笔盒布局缓存
+    }
     return {
       tool: targetKind === 'ink' || qPenOpen ? 'fountain' : 'hand',
       lastPen: 'fountain',
@@ -117,10 +125,28 @@ const AuthenticatedWorkspace: React.FC<{
       thinning: 0.62,
       streamline: 0.52,
       opacity: 1,
-      dockPlacement: 'bottom',
-      dockCollapsed: false
+      dockPlacement: savedDock.dockPlacement ?? 'bottom',
+      dockCollapsed: qPenOpen ? false : Boolean(savedDock.dockCollapsed),
+      dockFreePos: savedDock.dockFreePos ?? null,
+      dockScale: typeof savedDock.dockScale === 'number' ? Math.max(0.62, Math.min(1.35, savedDock.dockScale)) : 1
     };
   });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        'motu_pencase_prefs_v1',
+        JSON.stringify({
+          dockPlacement: brushSettings.dockPlacement ?? 'bottom',
+          dockCollapsed: Boolean(brushSettings.dockCollapsed),
+          dockFreePos: brushSettings.dockFreePos ?? null,
+          dockScale: brushSettings.dockScale ?? 1
+        })
+      );
+    } catch {
+      // 忽略无痕模式写入异常
+    }
+  }, [brushSettings.dockPlacement, brushSettings.dockCollapsed, brushSettings.dockFreePos, brushSettings.dockScale]);
 
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [toast, setToast] = useState('');
@@ -1329,6 +1355,7 @@ const AuthenticatedWorkspace: React.FC<{
 };
 
 export const App: React.FC = () => {
+  useViewportScrollLock();
   const [authUser, setAuthUser] = useState<AuthUser | null>(() => loadCurrentSession());
   const [landingPreviewOpen, setLandingPreviewOpen] = useState<boolean>(
     () => new URLSearchParams(window.location.search).get('view') === 'landing'

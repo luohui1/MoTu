@@ -1451,7 +1451,16 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
         )}
 
         {/* 中央类纸排版编辑区：底纹铺在纸面上（按素材真实毫米尺寸平铺） */}
-        <div className="doc-scroll-area">
+        <div
+          className="doc-scroll-area"
+          onPointerDown={(e) => {
+            if (e.target === e.currentTarget) {
+              setSelectedWidget(null);
+              setSelectedFormulaId(null);
+              setInlineMath(null);
+            }
+          }}
+        >
           <div
             ref={paperRef}
             className="doc-paper"
@@ -1469,7 +1478,17 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
             onPointerMove={handlePaperPointerMove}
             onPointerUp={handlePaperPointerUp}
             onPointerCancel={handlePaperPointerUp}
-            onClick={() => isHandMode && setSelectedFormulaId(null)}
+            onPointerDown={(e) => {
+              if (e.target === e.currentTarget) {
+                setSelectedWidget(null);
+                setSelectedFormulaId(null);
+              }
+            }}
+            onClick={() => {
+              if (isHandMode) {
+                setSelectedFormulaId(null);
+              }
+            }}
           >
             {htmlCards.length > 0 && (
               <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 17 }}>

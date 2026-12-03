@@ -214,6 +214,9 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [layoutOpen, setLayoutOpen] = useState(false);
   const [titleDraft, setTitleDraft] = useState(note.title);
+  // 控制近场浮动条可手动关闭、打字完不自动挡路、且支持自由拖拽偏移
+  const [ctxBarHiddenForId, setCtxBarHiddenForId] = useState<string | null>(null);
+  const [ctxBarOffset, setCtxBarOffset] = useState<{ x: number; y: number } | null>(null);
 
   // 顶栏三个下拉菜单 + 卡片浮条「更多」：点外部或 Esc 一律收起
   const topbarRef = useRef<HTMLElement>(null);
@@ -274,8 +277,17 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const inkPointer = useRef<number | null>(null);
   const dragPointer = useRef<number | null>(null);
   const touchPan = useRef(new Map<number, { x: number; y: number }>());
+  const touchTapRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    multiTouch: boolean;
+    maxDist: number;
+  } | null>(null);
+  const lastNodeTapRef = useRef<{ id: string; time: number; x: number; y: number } | null>(null);
   const touchCardDrag = useRef<{ x: number; y: number; restore: () => MapDocument } | null>(null);
   const editingInputRef = useRef<HTMLInputElement | null>(null);
+  const editingEdgeInputRef = useRef<HTMLInputElement | null>(null);
   const editingCursorRef = useRef<{ nodeId: string; start: number; end: number } | null>(null);
 
   const [vpSize, setVpSize] = useState({ w: 1000, h: 660 });
@@ -314,8 +326,40 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
 
   const selectNode = (id: string | null) => {
     setSelectedId(id);
+    if (id !== selectedId) {
+      setCtxBarOffset(null);
+    }
     onSelectNodeId?.(id);
   };
+
+  // 使用 preventScroll 聚焦画布内输入框，防止平板软键盘把 .map-viewport 滚偏导致工具栏卡在屏幕正中间
+  useEffect(() => {
+    if (!editingId) return;
+    const focusSafely = () => {
+      editingInputRef.current?.focus({ preventScroll: true });
+      if (viewportRef.current) {
+        viewportRef.current.scrollTop = 0;
+        viewportRef.current.scrollLeft = 0;
+      }
+    };
+    focusSafely();
+    const raf = requestAnimationFrame(focusSafely);
+    return () => cancelAnimationFrame(raf);
+  }, [editingId]);
+
+  useEffect(() => {
+    if (!editingEdge) return;
+    const focusSafely = () => {
+      editingEdgeInputRef.current?.focus({ preventScroll: true });
+      if (viewportRef.current) {
+        viewportRef.current.scrollTop = 0;
+        viewportRef.current.scrollLeft = 0;
+      }
+    };
+    focusSafely();
+    const raf = requestAnimationFrame(focusSafely);
+    return () => cancelAnimationFrame(raf);
+  }, [editingEdge?.id, editingEdge?.kind]);
 
   useEffect(() => {
     const el = viewportRef.current;
@@ -709,6 +753,12 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     const targetId = editingId;
     const clean = editingText.trim();
     setEditingId(null);
+    // 打字结束收起软键盘后，不自动在屏幕中央弹出浮动工具栏挡住相邻分支；用户再次轻点卡片时再唤出
+    setCtxBarHiddenForId(targetId);
+    if (viewportRef.current) {
+      viewportRef.current.scrollTop = 0;
+      viewportRef.current.scrollLeft = 0;
+    }
     const target = doc.nodes.find((n) => n.id === targetId);
     if (!target) return;
 
@@ -943,10 +993,44 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     redrawOverlayStrokes();
   });
 
+  const clearCanvasSelection = () => {
+    if (editingId) {
+      commitInlineEdit();
+    }
+    if (editingEdgeRef.current) {
+      commitEditingEdge(false);
+    }
+    selectNode(null);
+    setSelectedRelId(null);
+    setSelectedFrameId(null);
+    setSelectedWidget(null);
+    setSelectedFormulaId(null);
+    setCtxBarHiddenForId(null);
+    setCtxBarOffset(null);
+    setCtxMoreOpen(false);
+    setTopMoreOpen(false);
+    setLayoutOpen(false);
+    setCompMenuOpen(false);
+    setLinkFromId(null);
+    setLassoIds([]);
+    if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
+      document.activeElement.blur();
+    }
+  };
+
   const startCardDrag = (e: React.PointerEvent, drag: Extract<NonNullable<typeof dragState>, { kind: 'node' | 'frame' }>) => {
     dragPointer.current = e.pointerId;
-    e.currentTarget.setPointerCapture(e.pointerId);
     setDragState(drag);
+    const captureHost = viewportRef.current ?? e.currentTarget;
+    try {
+      captureHost.setPointerCapture(e.pointerId);
+    } catch {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // 兼容合成指针或已释放指针，依赖视口冒泡继续追踪
+      }
+    }
     if (e.pointerType !== 'touch') return;
     const original = docRef.current;
     touchCardDrag.current = {
@@ -978,6 +1062,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     docRef.current = drag.restore();
     setDoc(docRef.current);
     setDragState(null);
+    if (touchTapRef.current) touchTapRef.current.multiTouch = true;
     touchPan.current.set(first, { x: drag.x, y: drag.y });
     touchPan.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     e.currentTarget.setPointerCapture(first);
@@ -988,10 +1073,22 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     setCtxMoreOpen(false);
     setTopMoreOpen(false);
     setLayoutOpen(false);
+    setCompMenuOpen(false);
     setInlineMath(null);
 
     if (e.pointerType === 'touch') {
       if (dragPointer.current !== null) return;
+      if (touchPan.current.size === 0) {
+        touchTapRef.current = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          multiTouch: false,
+          maxDist: 0
+        };
+      } else if (touchTapRef.current) {
+        touchTapRef.current.multiTouch = true;
+      }
       touchPan.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       e.currentTarget.setPointerCapture(e.pointerId);
       return;
@@ -1015,6 +1112,11 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       if (inkPointer.current !== null) return;
       inkPointer.current = e.pointerId;
       e.currentTarget.setPointerCapture(e.pointerId);
+      // 在空白区用笔书写或擦除时一并收起残留的卡片选中框
+      selectNode(null);
+      setSelectedRelId(null);
+      setSelectedWidget(null);
+      setSelectedFormulaId(null);
     }
 
     // 橡皮擦
@@ -1034,7 +1136,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       return;
     }
 
-    // 手写笔或触控笔在空白区自动落笔（无需任何模式切换！）
+    // 手写笔或触控笔在空白区自动落笔
     if (tool !== 'hand') {
       setLassoIds([]);
       const toolToUse = tool as StrokeTool;
@@ -1057,15 +1159,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     if (dragPointer.current !== null) return;
     dragPointer.current = e.pointerId;
     e.currentTarget.setPointerCapture(e.pointerId);
-    selectNode(null);
-    setSelectedRelId(null);
-    setSelectedFrameId(null);
-    setSelectedWidget(null);
-    setSelectedFormulaId(null);
-    setEditingEdge(null);
-    setCompMenuOpen(false);
-    setLinkFromId(null);
-    setLassoIds([]);
+    clearCanvasSelection();
     setDragState({ kind: 'pan', startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y });
   };
 
@@ -1101,8 +1195,16 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       const point = { x: e.clientX, y: e.clientY };
       const other = [...touchPan.current].find(([id]) => id !== e.pointerId)?.[1];
       touchPan.current.set(e.pointerId, point);
+      if (touchTapRef.current && touchTapRef.current.pointerId === e.pointerId) {
+        const d = Math.hypot(point.x - touchTapRef.current.startX, point.y - touchTapRef.current.startY);
+        touchTapRef.current.maxDist = Math.max(touchTapRef.current.maxDist, d);
+      }
       if (touchPan.current.size === 1) {
-        setPan({ x: pan.x + point.x - previous.x, y: pan.y + point.y - previous.y });
+        const tap = touchTapRef.current;
+        // 5px 防抖死区：平板手指轻点空白处时避免画面微颤并准确识别为「点击取消选中」
+        if (!tap || tap.multiTouch || tap.maxDist >= 5) {
+          setPan({ x: pan.x + point.x - previous.x, y: pan.y + point.y - previous.y });
+        }
       } else if (touchPan.current.size === 2 && other) {
         const distance = Math.hypot(previous.x - other.x, previous.y - other.y);
         const nextZoom = Math.min(2.2, Math.max(0.35, zoom * Math.hypot(point.x - other.x, point.y - other.y) / Math.max(1, distance)));
@@ -1168,7 +1270,23 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   };
 
   const handleViewportPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (touchPan.current.delete(e.pointerId)) return;
+    const tap = touchTapRef.current;
+    if (tap && tap.pointerId === e.pointerId) {
+      touchTapRef.current = null;
+    }
+    if (touchPan.current.delete(e.pointerId)) {
+      if (
+        e.type === 'pointerup' &&
+        tap &&
+        tap.pointerId === e.pointerId &&
+        !tap.multiTouch &&
+        tap.maxDist < 12 &&
+        touchPan.current.size === 0
+      ) {
+        clearCanvasSelection();
+      }
+      return;
+    }
     const ownsInk = inkPointer.current === e.pointerId;
     if (ownsInk) inkPointer.current = null;
     if (ownsInk && isLasso && lassoPoly.length > 0) {
@@ -1204,6 +1322,26 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         const next = released ? moveNode(dragState, e.clientX, e.clientY) : docRef.current;
         setDoc(next);
         onUpdateNote({ mapDoc: next, updatedAt: Date.now() });
+        lastNodeTapRef.current = null;
+      } else if (released && !dragState.corner && e.pointerType !== 'mouse') {
+        // 平板手指 / 触控笔双击卡片直接进入文字编辑（避免 preventDefault 抑制原生 dblclick）
+        const now = Date.now();
+        const prevTap = lastNodeTapRef.current;
+        if (
+          prevTap &&
+          prevTap.id === dragState.nodeId &&
+          now - prevTap.time < 340 &&
+          Math.hypot(e.clientX - prevTap.x, e.clientY - prevTap.y) < 24
+        ) {
+          lastNodeTapRef.current = null;
+          const targetNode = docRef.current.nodes.find((nd) => nd.id === dragState.nodeId);
+          if (targetNode) {
+            setEditingId(targetNode.id);
+            setEditingText(targetNode.title);
+          }
+        } else {
+          lastNodeTapRef.current = { id: dragState.nodeId, time: now, x: e.clientX, y: e.clientY };
+        }
       }
     } else if (dragState?.kind === 'frame') {
       onUpdateNote({ mapDoc: docRef.current, updatedAt: Date.now() });
@@ -1452,16 +1590,50 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   };
 
   const contextBarPos = useMemo(() => {
-    if (!selectedNode || editingId || !isHand || linkFromId) return null;
+    if (!selectedNode || editingId || !isHand || linkFromId || ctxBarHiddenForId === selectedNode.id) return null;
     const b = boxMap.get(selectedNode.id);
     if (!b) return null;
     const sx = b.x * zoom + pan.x + (b.w * zoom) / 2;
     const sy = b.y * zoom + pan.y;
-    const barW = 340;
-    const left = Math.max(14, Math.min(vpSize.w - barW - 14, sx - barW / 2));
-    const top = sy < 118 ? sy + b.h * zoom + 14 : sy - 52;
-    return { left: Math.round(left), top: Math.max(66, Math.min(vpSize.h - 112, Math.round(top))) };
-  }, [selectedNode, editingId, isHand, linkFromId, boxMap, zoom, pan, vpSize]);
+    const barW = 368;
+    const baseLeft = Math.max(12, Math.min(Math.max(12, vpSize.w - barW - 12), sx - barW / 2));
+    const baseTop = Math.max(66, Math.min(Math.max(66, vpSize.h - 112), sy < 118 ? sy + b.h * zoom + 14 : sy - 54));
+    const left = Math.round(Math.max(8, Math.min(Math.max(8, vpSize.w - 220), baseLeft + (ctxBarOffset?.x ?? 0))));
+    const top = Math.round(Math.max(8, Math.min(Math.max(8, vpSize.h - 54), baseTop + (ctxBarOffset?.y ?? 0))));
+    return { left, top };
+  }, [selectedNode, editingId, isHand, linkFromId, ctxBarHiddenForId, ctxBarOffset, boxMap, zoom, pan, vpSize]);
+
+  const startCtxBarDrag = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const grip = e.currentTarget;
+    const pointerId = e.pointerId;
+    grip.setPointerCapture(pointerId);
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origOffset = ctxBarOffset ?? { x: 0, y: 0 };
+
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      setCtxBarOffset({
+        x: Math.round(origOffset.x + (ev.clientX - startX)),
+        y: Math.round(origOffset.y + (ev.clientY - startY))
+      });
+    };
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      if (grip.hasPointerCapture(pointerId)) grip.releasePointerCapture(pointerId);
+    };
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId === pointerId) cleanup();
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
 
   const canvasBg = themeVariant?.canvas.background ?? (dark ? '#16181D' : '#F6F3EB');
   const canvasDot = themeVariant?.canvas.patternColor ?? (dark ? '#292D38' : '#D6D0C2');
@@ -1728,7 +1900,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
               onKeyDown={(e) => e.stopPropagation()}
             >
               <input
-                autoFocus
+                ref={editingEdgeInputRef}
                 value={editingEdge.draft}
                 placeholder="输入连线内容或 $公式$..."
                 onChange={(e) => {
@@ -1865,6 +2037,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                     return;
                   }
                   selectNode(n.id);
+                  setCtxBarHiddenForId(null);
                   setSelectedRelId(null);
                   setSelectedFrameId(null);
                   if (!isEdit) {
@@ -1934,7 +2107,6 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 {isEdit ? (
                   <input
                     ref={editingInputRef}
-                    autoFocus
                     value={editingText}
                     onFocus={(e) => {
                       editingCursorRef.current = {
@@ -2601,10 +2773,18 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
               <Trash size={14} />
               <span>删除连线</span>
             </button>
+            <button
+              type="button"
+              className="ctx-bar-close"
+              onClick={() => setSelectedRelId(null)}
+              title="关闭工具栏"
+            >
+              <X size={14} weight="bold" />
+            </button>
           </div>
         )}
 
-        {/* 精简近场浮条（当原地公式工具条开启时自动让位，确保画布只浮出一组焦点交互） */}
+        {/* 精简近场浮条（支持左端拖拽移开、右端 × 一键关闭、点任意空白处自动消失） */}
         {contextBarPos && selectedNode && !inlineMath && (
           <div
             ref={ctxBarRef}
@@ -2612,6 +2792,15 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             style={{ left: contextBarPos.left, top: contextBarPos.top }}
             onPointerDown={(e) => e.stopPropagation()}
           >
+            <button
+              type="button"
+              className="ctx-bar-grip"
+              data-ctx-grip
+              onPointerDown={startCtxBarDrag}
+              title="按住可拖动此浮动工具栏"
+            >
+              <DotsSixVertical size={14} weight="bold" />
+            </button>
             <button onClick={() => setStyleOpen(true)} style={{ fontWeight: 600 }}>
               <span
                 style={{
@@ -2726,6 +2915,16 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 </div>
               )}
             </div>
+            <button
+              type="button"
+              className="ctx-bar-close"
+              data-ctx-close
+              onClick={() => setCtxBarHiddenForId(selectedNode.id)}
+              title="关闭浮动工具栏（点击空白处同样可取消）"
+              aria-label="关闭浮动工具栏"
+            >
+              <X size={14} weight="bold" />
+            </button>
           </div>
         )}
 

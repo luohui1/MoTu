@@ -84,7 +84,7 @@ export const EditableMathBox: React.FC<EditableMathBoxProps> = ({
     setDraft(slotKind === 'empty' || value === '\\square' ? '' : value);
     onActiveSlotChange?.(id);
     requestAnimationFrame(() => {
-      inputRef.current?.focus();
+      inputRef.current?.focus({ preventScroll: true });
       inputRef.current?.select();
     });
   };

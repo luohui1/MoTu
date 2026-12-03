@@ -23,6 +23,10 @@ export interface BrushSettings {
   opacity: number;
   dockPlacement?: PenDockPlacement;
   dockCollapsed?: boolean;
+  /** 自由拖拽位置（相对于宿主容器宽高的归一化坐标 0..1，跨屏幕旋转自动夹紧不越界） */
+  dockFreePos?: { xRatio: number; yRatio: number } | null;
+  /** 画笔工具栏整体缩放倍率（0.62 ~ 1.35），支持右下斜角拖拽无级调节大小 */
+  dockScale?: number;
 }
 
 export interface SemanticColorSpec {
