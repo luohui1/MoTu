@@ -1,8 +1,9 @@
 /**
  * 思维导图测量、贝塞尔连线计算、折叠隐藏、自动排版与 2x PNG 导出。
  */
-import { MapDocument, MapLayout, MindNode, semanticSpec, ThemeCatalogItem, ThemeVariant } from '../types';
+import { LineRouteStyle, MapDocument, MapLayout, MindNode, RelationLink, semanticSpec, ThemeCatalogItem, ThemeVariant } from '../types';
 import { downloadText } from '../store/storage';
+import { buildArrowheadPath, buildCleanTreePath, buildSmartConnection, resolveDashArray } from './connectionRouting';
 
 export interface NodeBox {
   id: string;
@@ -370,57 +371,21 @@ export function nodeSoftHex(node: MindNode, variant: ThemeVariant | undefined, d
   return dark ? sp.darkSoft : sp.soft;
 }
 
-/** 根据两个矩形相对位置智能生成水平、垂直或时间轴/鱼骨曲线 */
-export function buildTreeBezierPath(a: NodeBox, b: NodeBox, layoutMode?: MapLayout): { d: string; mx: number; my: number } {
-  const acx = a.x + a.w / 2;
-  const acy = a.y + a.h / 2;
-  const bcx = b.x + b.w / 2;
-  const bcy = b.y + b.h / 2;
-
-  if (layoutMode === 'fishbone') {
-    const x1 = bcx < acx ? a.x : a.x + a.w;
-    const y1 = acy;
-    const x2 = bcx + b.w * 0.12;
-    const y2 = bcy >= acy ? b.y : b.y + b.h;
-    const d = `M ${x1} ${y1} Q ${(x1 + x2) / 2} ${y1}, ${x2} ${y2}`;
-    return { d, mx: (x1 + x2) / 2, my: (y1 + y2) / 2 };
-  }
-
-  const verticalMode =
-    layoutMode === 'org-down' ||
-    ((layoutMode === 'timeline' || Math.abs(bcy - acy) > 40) &&
-      Math.abs(bcx - acx) < Math.max(a.w, b.w) * 0.72 &&
-      (b.y >= a.y + a.h + 8 || a.y >= b.y + b.h + 8));
-
-  if (verticalMode) {
-    const down = bcy >= acy;
-    const x1 = acx;
-    const y1 = down ? a.y + a.h : a.y;
-    const x2 = bcx;
-    const y2 = down ? b.y : b.y + b.h;
-    const dy = Math.max(24, Math.abs(y2 - y1) * 0.48) * (down ? 1 : -1);
-    const d = `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`;
-    return { d, mx: (x1 + x2) / 2, my: (y1 + y2) / 2 };
-  }
-
-  let x1 = a.x + a.w;
-  const y1 = a.y + a.h / 2;
-  let x2 = b.x;
-  const y2 = b.y + b.h / 2;
-  let dir = 1;
-  if (bcx < acx - 16) {
-    x1 = a.x;
-    x2 = b.x + b.w;
-    dir = -1;
-  }
-  const dx = Math.max(36, Math.abs(x2 - x1) * 0.48);
-  const cx1 = x1 + dir * dx;
-  const cx2 = x2 - dir * dx;
-  const d = `M ${x1} ${y1} C ${cx1} ${y1}, ${cx2} ${y2}, ${x2} ${y2}`;
-  return { d, mx: (x1 + x2) / 2, my: (y1 + y2) / 2 };
+/** 根据两个矩形相对位置与分支样式生成整洁主干曲线 / 圆角正交折线 / 直线 */
+export function buildTreeBezierPath(
+  a: NodeBox,
+  b: NodeBox,
+  layoutMode?: MapLayout,
+  lineStyle: LineRouteStyle = 'curve'
+): { d: string; mx: number; my: number } {
+  return buildCleanTreePath(a, b, layoutMode, lineStyle);
 }
 
-export function buildRelationPath(a: NodeBox, b: NodeBox): {
+export function buildRelationPath(
+  a: NodeBox,
+  b: NodeBox,
+  rel?: Partial<Pick<RelationLink, 'fromPort' | 'toPort' | 'style' | 'bendOffset'>>
+): {
   d: string;
   lx: number;
   ly: number;
@@ -428,55 +393,21 @@ export function buildRelationPath(a: NodeBox, b: NodeBox): {
   y1: number;
   x2: number;
   y2: number;
+  startAngleDeg: number;
+  endAngleDeg: number;
 } {
-  const acx = a.x + a.w / 2;
-  const acy = a.y + a.h / 2;
-  const bcx = b.x + b.w / 2;
-  const bcy = b.y + b.h / 2;
-  const verticalDom = Math.abs(bcy - acy) > Math.abs(bcx - acx);
-
-  let x1 = acx;
-  let y1 = acy;
-  let x2 = bcx;
-  let y2 = bcy;
-  let c1x = acx;
-  let c1y = acy;
-  let c2x = bcx;
-  let c2y = bcy;
-
-  if (verticalDom) {
-    if (bcy >= acy) {
-      y1 = a.y + a.h;
-      y2 = b.y;
-    } else {
-      y1 = a.y;
-      y2 = b.y + b.h;
-    }
-    const bend = Math.max(36, Math.abs(y2 - y1) * 0.45);
-    c1y = y1 + (bcy >= acy ? bend : -bend);
-    c2y = y2 + (bcy >= acy ? -bend : bend);
-    if (Math.abs(bcx - acx) < 60) {
-      x1 = a.x + a.w * 0.78;
-      x2 = b.x + b.w * 0.78;
-      c1x = x1 + 92;
-      c2x = x2 + 92;
-    }
-  } else {
-    if (bcx >= acx) {
-      x1 = a.x + a.w;
-      x2 = b.x;
-    } else {
-      x1 = a.x;
-      x2 = b.x + b.w;
-    }
-    const bend = Math.max(36, Math.abs(x2 - x1) * 0.45);
-    c1x = x1 + (bcx >= acx ? bend : -bend);
-    c2x = x2 + (bcx >= acx ? -bend : bend);
-  }
-  const d = `M ${x1} ${y1} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${x2} ${y2}`;
-  const lx = (x1 + 3 * c1x + 3 * c2x + x2) / 8;
-  const ly = (y1 + 3 * c1y + 3 * c2y + y2) / 8;
-  return { d, lx, ly, x1, y1, x2, y2 };
+  const routed = buildSmartConnection(a, b, rel);
+  return {
+    d: routed.d,
+    lx: routed.mx,
+    ly: routed.my,
+    x1: routed.x1,
+    y1: routed.y1,
+    x2: routed.x2,
+    y2: routed.y2,
+    startAngleDeg: routed.startAngleDeg,
+    endAngleDeg: routed.endAngleDeg
+  };
 }
 
 /** 导出高清 2x PNG 图片（带画布底色、贝塞尔曲线、卡片和批注墨迹） */
@@ -527,6 +458,10 @@ export function exportMindMapPng(
 
   const boxLookup = new Map<string, NodeBox>();
   boxes.forEach(({ box }) => boxLookup.set(box.id, box));
+  for (const f of doc.frames ?? []) boxLookup.set(f.id, { id: f.id, x: f.x, y: f.y, w: f.w, h: f.h });
+  for (const s of doc.shapes ?? []) boxLookup.set(s.id, { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h });
+  for (const st of doc.stickies ?? []) boxLookup.set(st.id, { id: st.id, x: st.x, y: st.y, w: st.w, h: st.h });
+  for (const md of doc.mediaItems ?? []) boxLookup.set(md.id, { id: md.id, x: md.x, y: md.y, w: md.w, h: md.h });
 
   // 容器
   for (const f of doc.frames) {
@@ -535,35 +470,72 @@ export function exportMindMapPng(
     ctx.strokeStyle = hex;
     ctx.fillStyle = dark ? 'rgba(96,165,250,0.08)' : 'rgba(36,91,219,0.06)';
     ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 4]);
     roundRectPath(ctx, f.x, f.y, f.w, f.h, 14);
     ctx.fill();
     ctx.stroke();
+    ctx.setLineDash([]);
     ctx.fillStyle = hex;
     ctx.font = '600 13px sans-serif';
     ctx.fillText(f.title || '分组容器', f.x + 14, f.y + 22);
     ctx.restore();
   }
 
-  // 分支曲线
+  // 树分支（支持曲线 / 圆角折线 / 直线）
   for (const n of visNodes) {
     if (!n.parentId) continue;
     const pb = boxLookup.get(n.parentId);
     const cb = boxLookup.get(n.id);
     if (!pb || !cb) continue;
     const color = nodeAccentHex(n, variant, dark);
-    const x1 = pb.x + pb.w;
-    const y1 = pb.y + pb.h / 2;
-    const x2 = cb.x;
-    const y2 = cb.y + cb.h / 2;
-    const dx = Math.max(36, Math.abs(x2 - x1) * 0.48);
+    const { d } = buildTreeBezierPath(pb, cb, doc.layout, n.lineStyle ?? doc.treeLineStyle ?? 'curve');
     ctx.save();
     ctx.strokeStyle = color;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     ctx.lineWidth = n.lineW ?? (n.parentId === 'root' ? 2.6 : 2);
     if (n.lineDash) ctx.setLineDash([7, 5]);
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.bezierCurveTo(x1 + dx, y1, x2 - dx, y2, x2, y2);
-    ctx.stroke();
+    ctx.stroke(new Path2D(d));
+    ctx.restore();
+  }
+
+  // 自由关联连线（含曲线 / 圆角折线 / 直线、实虚点线、单双向箭头与标签）
+  for (const rel of doc.relations ?? []) {
+    const a = boxLookup.get(rel.fromId);
+    const b = boxLookup.get(rel.toId);
+    if (!a || !b) continue;
+    const routed = buildRelationPath(a, b, rel);
+    const col = rel.color ?? (dark ? '#93C5FD' : '#2563EB');
+    const dash = rel.dash ?? 'dashed';
+    const arrow = rel.arrow ?? 'to';
+    ctx.save();
+    ctx.strokeStyle = col;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = rel.width ?? 2.1;
+    if (dash === 'dashed') ctx.setLineDash([7, 5]);
+    else if (dash === 'dotted') ctx.setLineDash([2.2, 4.5]);
+    ctx.stroke(new Path2D(routed.d));
+    ctx.setLineDash([]);
+    if (arrow === 'to' || arrow === 'both') {
+      ctx.stroke(new Path2D(buildArrowheadPath(routed.x2, routed.y2, routed.endAngleDeg, 9.5)));
+    }
+    if (arrow === 'both') {
+      ctx.stroke(new Path2D(buildArrowheadPath(routed.x1, routed.y1, routed.startAngleDeg, 9.5)));
+    }
+    if (rel.label && rel.label.trim()) {
+      ctx.font = '600 12px sans-serif';
+      const tw = ctx.measureText(rel.label).width + 14;
+      ctx.fillStyle = dark ? '#1E2430' : '#FFFFFF';
+      roundRectPath(ctx, routed.lx - tw / 2, routed.ly - 11, tw, 22, 11);
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = col;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(rel.label, routed.lx, routed.ly);
+    }
     ctx.restore();
   }
 
@@ -735,15 +707,43 @@ export function exportMindMapSvg(
   const h = Math.max(240, Math.round(maxY - minY + pad * 2));
   const ox = pad - minX;
   const oy = pad - minY;
-  const boxMap = new Map(boxes.map((b) => [b.box.id, b.box]));
+  const boxMap = new Map<string, NodeBox>(boxes.map((b) => [b.box.id, b.box]));
+  for (const f of doc.frames ?? []) boxMap.set(f.id, { id: f.id, x: f.x, y: f.y, w: f.w, h: f.h });
+  for (const s of doc.shapes ?? []) boxMap.set(s.id, { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h });
+  for (const st of doc.stickies ?? []) boxMap.set(st.id, { id: st.id, x: st.x, y: st.y, w: st.w, h: st.h });
+  for (const md of doc.mediaItems ?? []) boxMap.set(md.id, { id: md.id, x: md.x, y: md.y, w: md.w, h: md.h });
   const bg = variant?.canvas.background ?? (dark ? '#151820' : '#F7F6F2');
 
   const paths = visNodes
     .filter((n) => n.parentId && boxMap.has(n.parentId) && boxMap.has(n.id))
     .map((n) => {
-      const { d } = buildTreeBezierPath(boxMap.get(n.parentId!)!, boxMap.get(n.id)!, doc.layout);
+      const { d } = buildTreeBezierPath(boxMap.get(n.parentId!)!, boxMap.get(n.id)!, doc.layout, n.lineStyle ?? doc.treeLineStyle ?? 'curve');
       const col = nodeAccentHex(n, variant, dark);
-      return `<path d="${d}" stroke="${col}" stroke-width="2.2" fill="none" stroke-linecap="round" />`;
+      const dash = n.lineDash ? ' stroke-dasharray="7 5"' : '';
+      return `<path d="${d}" stroke="${col}" stroke-width="${n.lineW ?? 2.2}" fill="none" stroke-linecap="round" stroke-linejoin="round"${dash} />`;
+    });
+
+  const relPaths = (doc.relations ?? [])
+    .filter((rel) => boxMap.has(rel.fromId) && boxMap.has(rel.toId))
+    .map((rel) => {
+      const routed = buildRelationPath(boxMap.get(rel.fromId)!, boxMap.get(rel.toId)!, rel);
+      const col = rel.color ?? (dark ? '#93C5FD' : '#2563EB');
+      const dashArr = resolveDashArray(rel.dash ?? 'dashed');
+      const dashAttr = dashArr ? ` stroke-dasharray="${dashArr}"` : '';
+      const arrow = rel.arrow ?? 'to';
+      const headEnd =
+        arrow === 'to' || arrow === 'both'
+          ? `<path d="${buildArrowheadPath(routed.x2, routed.y2, routed.endAngleDeg, 9.5)}" stroke="${col}" stroke-width="2.1" fill="none" stroke-linecap="round" stroke-linejoin="round" />`
+          : '';
+      const headStart =
+        arrow === 'both'
+          ? `<path d="${buildArrowheadPath(routed.x1, routed.y1, routed.startAngleDeg, 9.5)}" stroke="${col}" stroke-width="2.1" fill="none" stroke-linecap="round" stroke-linejoin="round" />`
+          : '';
+      const lbl =
+        rel.label && rel.label.trim()
+          ? `<text x="${routed.lx}" y="${routed.ly - 6}" text-anchor="middle" font-size="12" font-family="sans-serif" font-weight="600" fill="${col}">${escapeXml(rel.label)}</text>`
+          : '';
+      return `<g><path d="${routed.d}" stroke="${col}" stroke-width="${rel.width ?? 2.1}" fill="none" stroke-linecap="round" stroke-linejoin="round"${dashAttr} />${headEnd}${headStart}${lbl}</g>`;
     });
 
   const rects = boxes.map(({ node, box }) => {
@@ -761,6 +761,7 @@ export function exportMindMapSvg(
     `<rect width="${w}" height="${h}" fill="${bg}" />`,
     `<g transform="translate(${ox}, ${oy})">`,
     ...paths,
+    ...relPaths,
     ...rects,
     '</g>',
     '</svg>'

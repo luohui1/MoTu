@@ -2412,6 +2412,10 @@ textarea,
   align-items: center;
   gap: 8px;
   overflow: visible;
+  touch-action: none;
+}
+.pencase-dock button {
+  touch-action: none;
 }
 
 /* 画笔坞右下斜角无级缩放控制柄（支持手指 / 触控笔 / 鼠标斜拉调节大小，双击复原 100%） */
@@ -2488,8 +2492,8 @@ textarea,
 
 .pencase-grip,
 .pencase-grip-mini {
-  width: 24px;
-  height: 30px;
+  width: 28px;
+  height: 34px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
@@ -2596,7 +2600,8 @@ textarea,
   gap: 5px;
 }
 @media (max-height: 700px) {
-  .pencase-anchor.is-vertical .pencase-quick-inks {
+  .pencase-anchor.is-vertical .pencase-quick-inks,
+  .pencase-anchor.is-vertical .pencase-quick-inks + .pencase-divider {
     display: none;
   }
 }
@@ -2951,6 +2956,21 @@ textarea,
 .canvas-resize-handle.corner-ne, .canvas-resize-handle.corner-nw { top: -7px; bottom: auto; }
 .canvas-resize-handle.corner-sw, .canvas-resize-handle.corner-nw { left: -7px; right: auto; }
 .canvas-resize-handle.corner-ne, .canvas-resize-handle.corner-sw { cursor: nesw-resize; }
+/* 其余三个辅角保留完整 32×32px 拖拽热区，默认隐去圆点以避免与四向连线锚点形成视觉杂乱，悬停或按住时浮现 */
+.canvas-resize-handle.corner-nw,
+.canvas-resize-handle.corner-ne,
+.canvas-resize-handle.corner-sw {
+  opacity: 0;
+  transition: opacity 0.14s ease, transform 0.12s ease;
+}
+.canvas-resize-handle.corner-nw:hover,
+.canvas-resize-handle.corner-ne:hover,
+.canvas-resize-handle.corner-sw:hover,
+.canvas-resize-handle.corner-nw:active,
+.canvas-resize-handle.corner-ne:active,
+.canvas-resize-handle.corner-sw:active {
+  opacity: 1;
+}
 
 /* 四边缩放热区：18px 触控宽条，避开四角；悬停时露出一小段强调色短条 */
 .canvas-resize-edge {
@@ -2975,6 +2995,64 @@ textarea,
 .canvas-resize-edge.edge-n::after, .canvas-resize-edge.edge-s::after { left: 50%; top: 4px; width: 22px; height: 4px; transform: translateX(-50%); }
 .canvas-resize-edge.edge-e::after, .canvas-resize-edge.edge-w::after { top: 50%; left: 4px; width: 4px; height: 22px; transform: translateY(-50%); }
 .canvas-resize-edge:hover::after { opacity: 0.85; }
+
+/* 全类型线框四向磁吸连线锚点（外置悬浮卫星点，避免侵入卡片中部文字双击与拖拽热区） */
+.box-connect-port {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  border: 2.2px solid var(--accent);
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.28);
+  transform: translate(-50%, -50%);
+  cursor: crosshair;
+  touch-action: none;
+  pointer-events: auto;
+  z-index: 31;
+  transition: transform 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
+}
+/* 外扩触控热区且不挤占卡片中心文字区 */
+.box-connect-port::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+.box-connect-port:hover,
+.box-connect-port.active {
+  background: var(--accent);
+  transform: translate(-50%, -50%) scale(1.32);
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.22);
+}
+
+.box-snap-target-ring {
+  position: absolute;
+  border-radius: 14px;
+  border: 2.2px solid var(--accent);
+  background: rgba(37, 99, 235, 0.06);
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.16);
+  pointer-events: none;
+  z-index: 29;
+}
+
+.line-ctrl-btn {
+  height: 30px;
+  padding: 0 7px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.line-ctrl-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+}
 
 /* 移动端侧栏遮罩 */
 .sidebar-backdrop {

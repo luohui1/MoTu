@@ -5,7 +5,6 @@ import { useDismiss } from '../hooks/useDismiss';
 import {
   ArrowBendUpRight,
   ArrowLeft,
-  ArrowRight,
   CheckSquare,
   Copy,
   CornersOut,
@@ -34,15 +33,20 @@ import {
   AiVisionPrefs,
   BrushSettings,
   CanvasMediaItem,
+  CardShape,
   FormulaWidgetItem,
   InkShapeItem,
   InkStroke,
+  LineDashStyle,
+  LineRouteStyle,
   MapDocument,
   MapLayout,
   MindFrame,
   MindNode,
   MindSummaryItem,
   NoteItem,
+  PortSide,
+  RelationLink,
   SEMANTIC_COLORS,
   SemanticColor,
   ShapeCatalogItem,
@@ -50,6 +54,13 @@ import {
   StrokeTool,
   ThemeCatalogItem
 } from '../types';
+import {
+  buildArrowheadPath,
+  buildSmartConnection,
+  getBoxPortPoint,
+  resolveDashArray,
+  resolveNearestBoxPort
+} from './connectionRouting';
 import {
   autoLayoutNodes,
   buildRelationPath,
@@ -165,10 +176,26 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     embedded ? null : initialDoc.nodes[0]?.id ?? null
   );
   const [selectedRelId, setSelectedRelId] = useState<string | null>(null);
+  const [selectedTreeEdgeId, setSelectedTreeEdgeId] = useState<string | null>(null);
   const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null);
+  const [editingFrameId, setEditingFrameId] = useState<string | null>(null);
+  const [editingFrameTitle, setEditingFrameTitle] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
   const [linkFromId, setLinkFromId] = useState<string | null>(null);
+  const [connectMode, setConnectMode] = useState(false);
+  const [wireframeMenuOpen, setWireframeMenuOpen] = useState(false);
+  const [defaultRelStyle, setDefaultRelStyle] = useState<LineRouteStyle>('elbow');
+  const [activeLinkDrag, setActiveLinkDrag] = useState<{
+    mode: 'create' | 'reconnect-from' | 'reconnect-to';
+    relId?: string;
+    fixedId: string;
+    fixedPort: PortSide;
+    curX: number;
+    curY: number;
+    hoverBoxId: string | null;
+    hoverPort: Exclude<PortSide, 'auto'> | null;
+  } | null>(null);
 
   const [pan, setPan] = useState<{ x: number; y: number }>(
     initialDoc.view ? { x: initialDoc.view.panX, y: initialDoc.view.panY } : { x: 40, y: 24 }
@@ -222,8 +249,9 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const topbarRef = useRef<HTMLElement>(null);
   const topMenusRef = useRef<HTMLDivElement>(null);
   const ctxBarRef = useRef<HTMLDivElement>(null);
-  useDismiss(compMenuOpen || layoutOpen || topMoreOpen, () => {
+  useDismiss(compMenuOpen || wireframeMenuOpen || layoutOpen || topMoreOpen, () => {
     setCompMenuOpen(false);
+    setWireframeMenuOpen(false);
     setLayoutOpen(false);
     setTopMoreOpen(false);
   }, [topbarRef, topMenusRef]);
@@ -285,6 +313,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     maxDist: number;
   } | null>(null);
   const lastNodeTapRef = useRef<{ id: string; time: number; x: number; y: number } | null>(null);
+  const portDragMovedRef = useRef(false);
   const touchCardDrag = useRef<{ x: number; y: number; restore: () => MapDocument } | null>(null);
   const editingInputRef = useRef<HTMLInputElement | null>(null);
   const editingEdgeInputRef = useRef<HTMLInputElement | null>(null);
@@ -295,7 +324,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     | null
     | { kind: 'pan'; startX: number; startY: number; origX: number; origY: number }
     | { kind: 'node'; nodeId: string; startX: number; startY: number; box: CardBox; corner?: ResizeCorner; moved: boolean }
-    | { kind: 'frame'; frameId: string; startX: number; startY: number; origX: number; origY: number }
+    | { kind: 'frame'; frameId: string; startX: number; startY: number; box: CardBox; corner?: ResizeCorner }
   >(null);
 
   const isHand = activeBrush.tool === 'hand';
@@ -423,6 +452,17 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     return m;
   }, [visibleNodes]);
 
+  /** 全类型可连线线框字典（导图卡 + 自由线框卡 + 概念分组框 + 几何图形 + 便利贴 + 媒体/HTML卡） */
+  const allBoxesMap = useMemo(() => {
+    const m = new Map<string, NodeBox>();
+    doc.frames.forEach((f) => m.set(f.id, { id: f.id, x: f.x, y: f.y, w: f.w, h: f.h }));
+    (doc.shapes ?? []).forEach((s) => m.set(s.id, { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h }));
+    (doc.mediaItems ?? []).forEach((med) => m.set(med.id, { id: med.id, x: med.x, y: med.y, w: med.w, h: med.h }));
+    (doc.stickies ?? []).forEach((st) => m.set(st.id, { id: st.id, x: st.x, y: st.y, w: st.w, h: st.h }));
+    boxMap.forEach((b, id) => m.set(id, b));
+    return m;
+  }, [boxMap, doc.frames, doc.shapes, doc.mediaItems, doc.stickies]);
+
   const nodeDepthMap = useMemo(() => {
     const depth = new Map<string, number>();
     const byId = new Map(doc.nodes.map((n) => [n.id, n]));
@@ -518,6 +558,67 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       setEditingId(free.id);
       setEditingText('');
     }
+  };
+
+  /** 一键新建清爽流程图/笔记线框（白底实线边框，可直接打字/写公式且四边支持拖拽直连） */
+  const addWireframeCard = (shape: CardShape = 'rect', customX?: number, customY?: number) => {
+    const offset = (doc.nodes.length % 5) * 18;
+    const cx = customX ?? (vpSize.w / 2 - pan.x) / zoom - 72 + offset;
+    const cy = customY ?? (vpSize.h / 2 - pan.y) / zoom - 26 + offset;
+    const wire: MindNode = {
+      id: uid('node'),
+      parentId: null,
+      title: '',
+      x: Math.round(cx),
+      y: Math.round(cy),
+      w: 148,
+      h: 52,
+      shape,
+      fill: 'none',
+      borderW: 2,
+      color: SEMANTIC_COLORS[doc.nodes.length % SEMANTIC_COLORS.length].key
+    };
+    commitDoc({ ...doc, nodes: [...doc.nodes, wire] });
+    setBrush({ ...activeBrush, tool: 'hand' });
+    selectNode(wire.id);
+    setSelectedFrameId(null);
+    setSelectedWidget(null);
+    setSelectedRelId(null);
+    setWireframeMenuOpen(false);
+    setCtxBarHiddenForId(wire.id);
+    return wire.id;
+  };
+
+  /** 快捷插入菱形判断框或椭圆流程图框 */
+  const addFlowShapeWireframe = (kind: 'diamond' | 'ellipse') => {
+    const offset = ((doc.shapes?.length ?? 0) % 5) * 20;
+    const cx = Math.round((vpSize.w / 2 - pan.x) / zoom - 72 + offset);
+    const cy = Math.round((vpSize.h / 2 - pan.y) / zoom - 44 + offset);
+    const item: InkShapeItem = {
+      id: uid('mshp'),
+      shapeId: kind === 'diamond' ? 'flow_diamond' : 'flow_ellipse',
+      name: kind === 'diamond' ? '判断框' : '起止椭圆框',
+      viewBox: '0 0 140 88',
+      paths:
+        kind === 'diamond'
+          ? [{ d: 'M 70 4 L 136 44 L 70 84 L 4 44 Z' }]
+          : [{ d: 'M 70 6 A 64 38 0 1 1 69.9 6 Z' }],
+      x: cx,
+      y: cy,
+      w: 144,
+      h: 88,
+      color: '#2563EB',
+      fillColor: 'rgba(37, 99, 235, 0.06)',
+      strokeStyle: 'solid',
+      label: ''
+    };
+    commitDoc({ ...doc, shapes: [...(doc.shapes ?? []), item] });
+    setBrush({ ...activeBrush, tool: 'hand' });
+    selectNode(null);
+    setSelectedFrameId(null);
+    setSelectedRelId(null);
+    setSelectedWidget({ kind: 'shape', id: item.id });
+    setWireframeMenuOpen(false);
   };
 
   const addFrame = () => {
@@ -785,7 +886,11 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       return;
     }
     if (selectedFrameId) {
-      commitDoc({ ...doc, frames: doc.frames.filter((f) => f.id !== selectedFrameId) });
+      commitDoc({
+        ...doc,
+        frames: doc.frames.filter((f) => f.id !== selectedFrameId),
+        relations: doc.relations.filter((r) => r.fromId !== selectedFrameId && r.toId !== selectedFrameId)
+      });
       setSelectedFrameId(null);
       return;
     }
@@ -893,11 +998,15 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         setTopMoreOpen(false);
         setLayoutOpen(false);
         setCompMenuOpen(false);
+        setWireframeMenuOpen(false);
+        setConnectMode(false);
         setLinkFromId(null);
         setEditingEdge(null);
+        setEditingFrameId(null);
         setLassoIds([]);
         selectNode(null);
         setSelectedRelId(null);
+        setSelectedTreeEdgeId(null);
         setSelectedFrameId(null);
         setSelectedWidget(null);
         setSelectedFormulaId(null);
@@ -997,11 +1106,19 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     if (editingId) {
       commitInlineEdit();
     }
+    if (editingFrameId) {
+      commitDoc({
+        ...docRef.current,
+        frames: docRef.current.frames.map((f) => (f.id === editingFrameId ? { ...f, title: editingFrameTitle.trim() || '概念分组' } : f))
+      });
+      setEditingFrameId(null);
+    }
     if (editingEdgeRef.current) {
       commitEditingEdge(false);
     }
     selectNode(null);
     setSelectedRelId(null);
+    setSelectedTreeEdgeId(null);
     setSelectedFrameId(null);
     setSelectedWidget(null);
     setSelectedFormulaId(null);
@@ -1011,6 +1128,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     setTopMoreOpen(false);
     setLayoutOpen(false);
     setCompMenuOpen(false);
+    setWireframeMenuOpen(false);
     setLinkFromId(null);
     setLassoIds([]);
     if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
@@ -1040,7 +1158,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         const current = docRef.current;
         if (drag.kind === 'frame') {
           return { ...current, frames: current.frames.map((frame) =>
-            frame.id === drag.frameId ? { ...frame, x: drag.origX, y: drag.origY } : frame) };
+            frame.id === drag.frameId ? { ...frame, x: drag.box.x, y: drag.box.y, w: drag.box.w, h: drag.box.h } : frame) };
         }
         const node = original.nodes.find((item) => item.id === drag.nodeId);
         if (!node) return current;
@@ -1258,14 +1376,15 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     } else if (dragState.kind === 'frame') {
       const dx = (e.clientX - dragState.startX) / zoom;
       const dy = (e.clientY - dragState.startY) / zoom;
-      setDoc((prev) => ({
-        ...prev,
-        frames: prev.frames.map((f) =>
-          f.id === dragState.frameId
-            ? { ...f, x: Math.round(dragState.origX + dx), y: Math.round(dragState.origY + dy) }
-            : f
-        )
-      }));
+      const nextFrames = docRef.current.frames.map((f) =>
+        f.id === dragState.frameId
+          ? dragState.corner
+            ? { ...f, ...resizeCardBox(dragState.box, dragState.corner, dx, dy, 140, 96) }
+            : { ...f, x: Math.round(dragState.box.x + dx), y: Math.round(dragState.box.y + dy) }
+          : f
+      );
+      docRef.current = { ...docRef.current, frames: nextFrames };
+      setDoc(docRef.current);
     }
   };
 
@@ -1324,14 +1443,14 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         onUpdateNote({ mapDoc: next, updatedAt: Date.now() });
         lastNodeTapRef.current = null;
       } else if (released && !dragState.corner && e.pointerType !== 'mouse') {
-        // 平板手指 / 触控笔双击卡片直接进入文字编辑（避免 preventDefault 抑制原生 dblclick）
+        // 平板手指 / 触控笔双击卡片直接进入文字编辑（480ms 符合 iPadOS / 鸿蒙自然双指轻触节奏）
         const now = Date.now();
         const prevTap = lastNodeTapRef.current;
         if (
           prevTap &&
           prevTap.id === dragState.nodeId &&
-          now - prevTap.time < 340 &&
-          Math.hypot(e.clientX - prevTap.x, e.clientY - prevTap.y) < 24
+          now - prevTap.time < 480 &&
+          Math.hypot(e.clientX - prevTap.x, e.clientY - prevTap.y) < 28
         ) {
           lastNodeTapRef.current = null;
           const targetNode = docRef.current.nodes.find((nd) => nd.id === dragState.nodeId);
@@ -1344,7 +1463,30 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         }
       }
     } else if (dragState?.kind === 'frame') {
-      onUpdateNote({ mapDoc: docRef.current, updatedAt: Date.now() });
+      const released = e.type === 'pointerup';
+      const moved = Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY) >= 4;
+      if (moved) {
+        onUpdateNote({ mapDoc: docRef.current, updatedAt: Date.now() });
+        lastNodeTapRef.current = null;
+      } else if (released && !dragState.corner && e.pointerType !== 'mouse') {
+        const now = Date.now();
+        const prevTap = lastNodeTapRef.current;
+        if (
+          prevTap &&
+          prevTap.id === dragState.frameId &&
+          now - prevTap.time < 480 &&
+          Math.hypot(e.clientX - prevTap.x, e.clientY - prevTap.y) < 28
+        ) {
+          lastNodeTapRef.current = null;
+          const targetFrame = docRef.current.frames.find((fr) => fr.id === dragState.frameId);
+          if (targetFrame) {
+            setEditingFrameId(targetFrame.id);
+            setEditingFrameTitle(targetFrame.title);
+          }
+        } else {
+          lastNodeTapRef.current = { id: dragState.frameId, time: now, x: e.clientX, y: e.clientY };
+        }
+      }
     }
     setDragState(null);
   };
@@ -1589,6 +1731,265 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     setCompMenuOpen(false);
   };
 
+  /** 在世界坐标 (wx, wy) 查找可磁吸的目标线框及最近连接边（面积小的内层卡片优先于外层分组框） */
+  const findSnapTargetBox = (
+    wx: number,
+    wy: number,
+    excludeId: string
+  ): { boxId: string; port: Exclude<PortSide, 'auto'> } | null => {
+    const candidates = [...allBoxesMap.values()]
+      .filter((b) => b.id !== excludeId)
+      .sort((a, b) => a.w * a.h - b.w * b.h);
+
+    const portSnapDist = 24 / Math.max(0.5, zoom);
+    for (const box of candidates) {
+      for (const side of ['n', 's', 'w', 'e'] as const) {
+        const pt = getBoxPortPoint(box, side);
+        if (Math.hypot(wx - pt.x, wy - pt.y) <= portSnapDist) {
+          return { boxId: box.id, port: side };
+        }
+      }
+    }
+    const pad = 14 / Math.max(0.5, zoom);
+    for (const box of candidates) {
+      if (wx >= box.x - pad && wx <= box.x + box.w + pad && wy >= box.y - pad && wy <= box.y + box.h + pad) {
+        return { boxId: box.id, port: resolveNearestBoxPort(box, wx, wy) };
+      }
+    }
+    return null;
+  };
+
+  /** 两步点选连线：在开启「连线模式」或已选起点 linkFromId 时，轻点任意类型线框即可建立连接 */
+  const handleBoxConnectTap = (targetId: string): boolean => {
+    if (linkFromId && linkFromId !== targetId) {
+      const rel: RelationLink = {
+        id: uid('rel'),
+        fromId: linkFromId,
+        toId: targetId,
+        fromPort: 'auto',
+        toPort: 'auto',
+        style: defaultRelStyle,
+        dash: 'solid',
+        arrow: 'to',
+        width: 2
+      };
+      commitDoc({ ...docRef.current, relations: [...docRef.current.relations, rel] });
+      setLinkFromId(null);
+      selectNode(null);
+      setSelectedFrameId(null);
+      setSelectedWidget(null);
+      setSelectedTreeEdgeId(null);
+      setSelectedRelId(rel.id);
+      return true;
+    }
+    if (connectMode && !linkFromId) {
+      setLinkFromId(targetId);
+      setSelectedRelId(null);
+      setSelectedTreeEdgeId(null);
+      return true;
+    }
+    return false;
+  };
+
+  /** 按住任意线框四边端口（或已有连线首尾端点）拖拽拉线 / 改接目标 */
+  const startConnectDrag = (
+    e: React.PointerEvent,
+    mode: 'create' | 'reconnect-from' | 'reconnect-to',
+    fixedId: string,
+    fixedPort: PortSide,
+    relId?: string
+  ) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const pointerId = e.pointerId;
+    const toWorld = (clientX: number, clientY: number) => {
+      const r = vp.getBoundingClientRect();
+      return {
+        wx: (clientX - r.left - pan.x) / zoom,
+        wy: (clientY - r.top - pan.y) / zoom
+      };
+    };
+
+    const startW = toWorld(e.clientX, e.clientY);
+    let latestState = {
+      mode,
+      relId,
+      fixedId,
+      fixedPort,
+      curX: startW.wx,
+      curY: startW.wy,
+      hoverBoxId: null as string | null,
+      hoverPort: null as Exclude<PortSide, 'auto'> | null
+    };
+    setActiveLinkDrag(latestState);
+
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      const { wx, wy } = toWorld(ev.clientX, ev.clientY);
+      const snap = findSnapTargetBox(wx, wy, fixedId);
+      latestState = {
+        ...latestState,
+        curX: wx,
+        curY: wy,
+        hoverBoxId: snap?.boxId ?? null,
+        hoverPort: snap?.port ?? null
+      };
+      setActiveLinkDrag(latestState);
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+    };
+
+    const onCancel = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      cleanup();
+      setActiveLinkDrag(null);
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      cleanup();
+      setActiveLinkDrag(null);
+      const curDoc = docRef.current;
+
+      if (latestState.hoverBoxId && latestState.hoverBoxId !== fixedId) {
+        if (mode === 'create') {
+          const rel: RelationLink = {
+            id: uid('rel'),
+            fromId: fixedId,
+            toId: latestState.hoverBoxId,
+            fromPort: fixedPort,
+            toPort: latestState.hoverPort ?? 'auto',
+            style: defaultRelStyle,
+            dash: 'solid',
+            arrow: 'to',
+            width: 2
+          };
+          commitDoc({ ...curDoc, relations: [...curDoc.relations, rel] });
+          setLinkFromId(null);
+          selectNode(null);
+          setSelectedFrameId(null);
+          setSelectedWidget(null);
+          setSelectedTreeEdgeId(null);
+          setSelectedRelId(rel.id);
+        } else if (mode === 'reconnect-from' && relId) {
+          commitDoc({
+            ...curDoc,
+            relations: curDoc.relations.map((r) =>
+              r.id === relId
+                ? { ...r, fromId: latestState.hoverBoxId!, fromPort: latestState.hoverPort ?? 'auto' }
+                : r
+            )
+          });
+        } else if (mode === 'reconnect-to' && relId) {
+          commitDoc({
+            ...curDoc,
+            relations: curDoc.relations.map((r) =>
+              r.id === relId
+                ? { ...r, toId: latestState.hoverBoxId!, toPort: latestState.hoverPort ?? 'auto' }
+                : r
+            )
+          });
+        }
+        return;
+      }
+
+      // 拖到空白画布足够远时：直接在松手处自动新建一个线框并连好！
+      if (mode === 'create' && Math.hypot(latestState.curX - startW.wx, latestState.curY - startW.wy) >= 56) {
+        const newNode: MindNode = {
+          id: uid('node'),
+          parentId: null,
+          title: '',
+          x: Math.round(latestState.curX - 72),
+          y: Math.round(latestState.curY - 25),
+          w: 144,
+          h: 50,
+          shape: 'rounded',
+          fill: 'none',
+          borderW: 2,
+          color: SEMANTIC_COLORS[curDoc.nodes.length % SEMANTIC_COLORS.length].key
+        };
+        const rel: RelationLink = {
+          id: uid('rel'),
+          fromId: fixedId,
+          toId: newNode.id,
+          fromPort: fixedPort,
+          toPort: 'auto',
+          style: defaultRelStyle,
+          dash: 'solid',
+          arrow: 'to',
+          width: 2
+        };
+        commitDoc({
+          ...curDoc,
+          nodes: [...curDoc.nodes, newNode],
+          relations: [...curDoc.relations, rel]
+        });
+        selectNode(newNode.id);
+        setCtxBarHiddenForId(newNode.id);
+        setSelectedRelId(null);
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+  };
+
+  /** 按住已选连线中点菱形 ◆：自由推拉曲线弧度或平移正交折线段以避开挡路卡片 */
+  const startRelBendDrag = (e: React.PointerEvent, rel: RelationLink) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const pointerId = e.pointerId;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origBx = rel.bendOffset?.x ?? 0;
+    const origBy = rel.bendOffset?.y ?? 0;
+    const snapshotBefore = docRef.current;
+    let moved = false;
+
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      const dx = (ev.clientX - startX) / zoom;
+      const dy = (ev.clientY - startY) / zoom;
+      if (!moved && Math.hypot(dx, dy) < 2) return;
+      moved = true;
+      const next = {
+        ...docRef.current,
+        relations: docRef.current.relations.map((r) =>
+          r.id === rel.id ? { ...r, bendOffset: { x: Math.round(origBx + dx), y: Math.round(origBy + dy) } } : r
+        )
+      };
+      docRef.current = next;
+      setDoc(next);
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      cleanup();
+      if (moved) {
+        setUndoStack((s) => [...s.slice(-39), snapshotBefore]);
+        setRedoStack([]);
+        onUpdateNote({ mapDoc: docRef.current, updatedAt: Date.now() });
+      }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
   const contextBarPos = useMemo(() => {
     if (!selectedNode || editingId || !isHand || linkFromId || ctxBarHiddenForId === selectedNode.id) return null;
     const b = boxMap.get(selectedNode.id);
@@ -1679,15 +2080,28 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           {doc.frames.map((f) => {
             const c = nodeAccentHex({ id: f.id, parentId: null, title: '', x: 0, y: 0, color: f.color }, themeVariant, dark);
             const isSel = selectedFrameId === f.id;
+            const isEditFrame = editingFrameId === f.id;
+            const frameBox: CardBox = { id: f.id, x: f.x, y: f.y, w: f.w, h: f.h };
             return (
               <div
                 key={f.id}
+                data-frame-id={f.id}
                 onPointerDown={(e) => {
                   if (pointerTool(e.pointerType, activeBrush) !== 'hand' || dragPointer.current !== null || touchPan.current.size) return;
                   e.stopPropagation();
+                  if (handleBoxConnectTap(f.id)) return;
                   setSelectedFrameId(f.id);
                   selectNode(null);
-                  startCardDrag(e, { kind: 'frame', frameId: f.id, startX: e.clientX, startY: e.clientY, origX: f.x, origY: f.y });
+                  setSelectedRelId(null);
+                  setSelectedTreeEdgeId(null);
+                  setSelectedWidget(null);
+                  startCardDrag(e, { kind: 'frame', frameId: f.id, startX: e.clientX, startY: e.clientY, box: frameBox });
+                }}
+                onDoubleClick={(e) => {
+                  if (!isHand) return;
+                  e.stopPropagation();
+                  setEditingFrameId(f.id);
+                  setEditingFrameTitle(f.title);
                 }}
                 style={{
                   position: 'absolute',
@@ -1696,12 +2110,57 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   width: f.w,
                   height: f.h,
                   borderRadius: 16,
-                  border: `${isSel ? 2 : 1.2}px dashed ${c}`,
+                  border: `${isSel ? 2.2 : 1.4}px dashed ${c}`,
                   background: dark ? 'rgba(104,155,255,0.07)' : 'rgba(35,81,198,0.045)',
-                  padding: '8px 12px'
+                  padding: '8px 12px',
+                  touchAction: 'none',
+                  userSelect: 'none'
                 }}
               >
-                <span style={{ fontSize: 12.5, fontWeight: 700, color: c }}>{f.title}</span>
+                {isEditFrame ? (
+                  <input
+                    ref={(el) => el?.focus({ preventScroll: true })}
+                    value={editingFrameTitle}
+                    onChange={(e) => setEditingFrameTitle(e.target.value)}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onBlur={() => {
+                      commitDoc({
+                        ...docRef.current,
+                        frames: docRef.current.frames.map((x) =>
+                          x.id === f.id ? { ...x, title: editingFrameTitle.trim() || '概念分组' } : x
+                        )
+                      });
+                      setEditingFrameId(null);
+                    }}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (e.key === 'Enter') e.currentTarget.blur();
+                      else if (e.key === 'Escape') setEditingFrameId(null);
+                    }}
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      color: c,
+                      background: 'var(--bg-content)',
+                      border: '1px solid var(--accent)',
+                      borderRadius: 6,
+                      padding: '2px 6px',
+                      outline: 'none'
+                    }}
+                  />
+                ) : (
+                  <span style={{ fontSize: 12.5, fontWeight: 700, color: c }}>{f.title}</span>
+                )}
+                {isSel && isHand && !isEditFrame && (
+                  <CardResizeHandles
+                    onResize={(e, corner) => {
+                      if (pointerTool(e.pointerType, activeBrush) !== 'hand' || dragPointer.current !== null || touchPan.current.size) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      startCardDrag(e, { kind: 'frame', frameId: f.id, startX: e.clientX, startY: e.clientY, box: frameBox, corner });
+                    }}
+                  />
+                )}
               </div>
             );
           })}
@@ -1717,33 +2176,57 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 const pb = boxMap.get(n.parentId);
                 const cb = boxMap.get(n.id);
                 if (!pb || !cb) return null;
-                const { d, mx, my } = buildTreeBezierPath(pb, cb, doc.layout);
+                const effStyle = n.lineStyle ?? doc.treeLineStyle ?? 'curve';
+                const { d, mx, my } = buildTreeBezierPath(pb, cb, doc.layout, effStyle);
                 const hex = nodeAccentHex(n, themeVariant, dark);
-                const lw = n.lineW ?? (n.parentId === 'root' ? 2.6 : 2);
+                const isEdgeSel = selectedTreeEdgeId === n.id;
+                const lw = (n.lineW ?? (n.parentId === 'root' ? 2.6 : 2)) + (isEdgeSel ? 0.9 : 0);
                 const canClickEdge = !isPenToolActive && !isEraser && !isLasso;
                 return (
                   <g key={`e_${n.id}`}>
+                    {isEdgeSel && (
+                      <path
+                        d={d}
+                        stroke="var(--accent)"
+                        strokeOpacity={0.22}
+                        strokeWidth={lw + 6}
+                        strokeLinecap="round"
+                        fill="none"
+                      />
+                    )}
                     <path
                       d={d}
                       stroke={hex}
                       strokeWidth={lw}
                       strokeDasharray={n.lineDash ? '7 5' : undefined}
                       strokeLinecap="round"
+                      strokeLinejoin="round"
                       fill="none"
                     />
                     {canClickEdge && (
                       <path
                         d={d}
+                        data-tree-edge={n.id}
                         stroke="transparent"
-                        strokeWidth={18}
+                        strokeWidth={20}
                         fill="none"
                         style={{ pointerEvents: 'auto', cursor: 'pointer' }}
                         onPointerDown={(e) => {
+                          if (pointerTool(e.pointerType, activeBrush) !== 'hand') return;
+                          e.stopPropagation();
+                          setSelectedTreeEdgeId(n.id);
+                          setSelectedRelId(null);
+                          selectNode(null);
+                          setSelectedFrameId(null);
+                          setSelectedWidget(null);
+                        }}
+                        onDoubleClick={(e) => {
+                          if (!isHand) return;
                           e.stopPropagation();
                           setEditingEdge({ kind: 'tree', id: n.id, x: mx, y: my, draft: n.edgeLabel ?? '' });
                         }}
                       >
-                        <title>点击连线添加文字或 $公式$</title>
+                        <title>点击调整分支线样式，双击添加线上文字或 $公式$</title>
                       </path>
                     )}
                   </g>
@@ -1751,31 +2234,76 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
               })}
 
               {doc.relations.map((rel) => {
-                const a = boxMap.get(rel.fromId);
-                const b = boxMap.get(rel.toId);
+                const a = allBoxesMap.get(rel.fromId);
+                const b = allBoxesMap.get(rel.toId);
                 if (!a || !b) return null;
-                const { d, lx, ly, x2, y2 } = buildRelationPath(a, b);
+                const { d, lx, ly, x1, y1, x2, y2, startAngleDeg, endAngleDeg } = buildRelationPath(a, b, rel);
                 const sel = selectedRelId === rel.id;
-                const col = sel ? (dark ? '#689BFF' : '#2351C6') : dark ? '#64748B' : '#94A3B8';
+                const baseCol = rel.color ?? (dark ? '#7C9BFF' : '#3B66D4');
+                const col = sel ? 'var(--accent)' : baseCol;
+                const lw = rel.width ?? 2;
+                const dashArr = resolveDashArray(rel.dash ?? 'solid');
+                const arrowMode = rel.arrow ?? 'to';
                 return (
                   <g
                     key={rel.id}
+                    data-rel-id={rel.id}
                     style={{ pointerEvents: !isPenToolActive && !isEraser && !isLasso ? 'auto' : 'none', cursor: 'pointer' }}
                     onPointerDown={(e) => {
-                      if (isPenToolActive || isEraser || isLasso) return;
+                      if (pointerTool(e.pointerType, activeBrush) !== 'hand') return;
                       e.stopPropagation();
                       setSelectedRelId(rel.id);
+                      setSelectedTreeEdgeId(null);
                       selectNode(null);
+                      setSelectedFrameId(null);
+                      setSelectedWidget(null);
                     }}
                     onDoubleClick={(e) => {
-                      if (isPenToolActive || isEraser || isLasso) return;
+                      if (!isHand) return;
                       e.stopPropagation();
                       setEditingEdge({ kind: 'rel', id: rel.id, x: lx, y: ly, draft: rel.label ?? '' });
                     }}
                   >
-                    <path d={d} stroke="transparent" strokeWidth={16} fill="none" />
-                    <path d={d} stroke={col} strokeWidth={sel ? 2.4 : 1.7} strokeDasharray="6 5" fill="none" />
-                    {(rel.arrow === 'to' || rel.arrow === 'both') && <circle cx={x2} cy={y2} r={3.5} fill={col} />}
+                    <path d={d} stroke="transparent" strokeWidth={20} fill="none" />
+                    {sel && (
+                      <path
+                        d={d}
+                        stroke="var(--accent)"
+                        strokeOpacity={0.2}
+                        strokeWidth={lw + 6}
+                        strokeLinecap="round"
+                        fill="none"
+                      />
+                    )}
+                    <path
+                      d={d}
+                      stroke={col}
+                      strokeWidth={sel ? lw + 0.5 : lw}
+                      strokeDasharray={dashArr}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      fill="none"
+                    />
+                    {(arrowMode === 'to' || arrowMode === 'both') && (
+                      <path
+                        d={buildArrowheadPath(x2, y2, endAngleDeg, 8 + lw * 0.9)}
+                        stroke={col}
+                        strokeWidth={sel ? lw + 0.5 : lw}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        fill="none"
+                      />
+                    )}
+                    {arrowMode === 'both' && (
+                      <path
+                        d={buildArrowheadPath(x1, y1, startAngleDeg, 8 + lw * 0.9)}
+                        stroke={col}
+                        strokeWidth={sel ? lw + 0.5 : lw}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        fill="none"
+                      />
+                    )}
                   </g>
                 );
               })}
@@ -1831,7 +2359,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             const pb = boxMap.get(n.parentId);
             const cb = boxMap.get(n.id);
             if (!pb || !cb) return null;
-            const { mx, my } = buildTreeBezierPath(pb, cb, doc.layout);
+            const { mx, my } = buildTreeBezierPath(pb, cb, doc.layout, n.lineStyle ?? doc.treeLineStyle ?? 'curve');
             return (
               <div
                 key={`el_${n.id}`}
@@ -1855,10 +2383,10 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
 
           {doc.relations.map((rel) => {
             if (!rel.label?.trim()) return null;
-            const a = boxMap.get(rel.fromId);
-            const b = boxMap.get(rel.toId);
+            const a = allBoxesMap.get(rel.fromId);
+            const b = allBoxesMap.get(rel.toId);
             if (!a || !b) return null;
-            const { lx, ly } = buildRelationPath(a, b);
+            const { lx, ly } = buildRelationPath(a, b, rel);
             return (
               <div
                 key={`rl_${rel.id}`}
@@ -1954,29 +2482,48 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             scale={zoom}
             selected={selectedWidget}
             onSelect={(w) => {
+              if (w && handleBoxConnectTap(w.id)) return;
               setSelectedWidget(w);
               if (w) {
                 selectNode(null);
+                setSelectedFrameId(null);
+                setSelectedRelId(null);
+                setSelectedTreeEdgeId(null);
                 setSelectedFormulaId(null);
               }
             }}
             onChangeShapes={(shapes) => {
               setDoc((d) => {
-                const next = { ...d, shapes };
+                const validIds = new Set(shapes.map((s) => s.id));
+                const removedShapeIds = (d.shapes ?? []).filter((s) => !validIds.has(s.id)).map((s) => s.id);
+                const relations = removedShapeIds.length
+                  ? d.relations.filter((r) => !removedShapeIds.includes(r.fromId) && !removedShapeIds.includes(r.toId))
+                  : d.relations;
+                const next = { ...d, shapes, relations };
                 onUpdateNote({ mapDoc: next, updatedAt: Date.now() });
                 return next;
               });
             }}
             onChangeMedia={(mediaItems) => {
               setDoc((d) => {
-                const next = { ...d, mediaItems, strokes: moveCardInk(d.strokes, d.mediaItems ?? [], mediaItems) };
+                const validIds = new Set(mediaItems.map((m) => m.id));
+                const removedIds = (d.mediaItems ?? []).filter((m) => !validIds.has(m.id)).map((m) => m.id);
+                const relations = removedIds.length
+                  ? d.relations.filter((r) => !removedIds.includes(r.fromId) && !removedIds.includes(r.toId))
+                  : d.relations;
+                const next = { ...d, mediaItems, relations, strokes: moveCardInk(d.strokes, d.mediaItems ?? [], mediaItems) };
                 onUpdateNote({ mapDoc: next, updatedAt: Date.now() });
                 return next;
               });
             }}
             onChangeStickies={(stickies) => {
               setDoc((d) => {
-                const next = { ...d, stickies, strokes: moveCardInk(d.strokes, d.stickies ?? [], stickies) };
+                const validIds = new Set(stickies.map((s) => s.id));
+                const removedIds = (d.stickies ?? []).filter((s) => !validIds.has(s.id)).map((s) => s.id);
+                const relations = removedIds.length
+                  ? d.relations.filter((r) => !removedIds.includes(r.fromId) && !removedIds.includes(r.toId))
+                  : d.relations;
+                const next = { ...d, stickies, relations, strokes: moveCardInk(d.strokes, d.stickies ?? [], stickies) };
                 onUpdateNote({ mapDoc: next, updatedAt: Date.now() });
                 return next;
               });
@@ -2029,16 +2576,11 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   setCtxMoreOpen(false);
                   setSelectedWidget(null);
                   setSelectedFormulaId(null);
-                  if (linkFromId && linkFromId !== n.id) {
-                    const rel = { id: uid('rel'), fromId: linkFromId, toId: n.id, label: '关联', arrow: 'to' as const };
-                    commitDoc({ ...doc, relations: [...doc.relations, rel] });
-                    setLinkFromId(null);
-                    selectNode(n.id);
-                    return;
-                  }
+                  if (handleBoxConnectTap(n.id)) return;
                   selectNode(n.id);
                   setCtxBarHiddenForId(null);
                   setSelectedRelId(null);
+                  setSelectedTreeEdgeId(null);
                   setSelectedFrameId(null);
                   if (!isEdit) {
                     e.preventDefault();
@@ -2349,19 +2891,43 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   </button>
                 )}
 
-                {isSel && !isEdit && isHand && (
+                {isSel && !isEdit && isHand && !connectMode && (
                   <>
-                    {/* + 号：按下只拦截事件，松手点击才新建，避免拖边缩放时误按出新卡片 */}
+                    {/* + 号：轻点新建子卡片；按住往外拖动则直接拉出连线连接目标框！ */}
                     <button
                       className="map-port-btn right"
-                      title="新增空白子卡片 (Tab)"
+                      title="点击新增子卡片 (Tab)；按住拖向任意线框直接连线"
                       onPointerDown={(e) => {
-                        if (e.pointerType === 'pen') return;
+                        if (pointerTool(e.pointerType, activeBrush) !== 'hand') return;
                         e.stopPropagation();
+                        portDragMovedRef.current = false;
+                        const sx = e.clientX;
+                        const sy = e.clientY;
+                        const pid = e.pointerId;
+                        const onMove = (ev: PointerEvent) => {
+                          if (ev.pointerId !== pid) return;
+                          if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 9) {
+                            portDragMovedRef.current = true;
+                            cleanup();
+                            startConnectDrag(e, 'create', n.id, 'e');
+                          }
+                        };
+                        const cleanup = () => {
+                          window.removeEventListener('pointermove', onMove);
+                          window.removeEventListener('pointerup', cleanup);
+                          window.removeEventListener('pointercancel', cleanup);
+                        };
+                        window.addEventListener('pointermove', onMove);
+                        window.addEventListener('pointerup', cleanup);
+                        window.addEventListener('pointercancel', cleanup);
                       }}
                       onClick={(e) => {
                         e.stopPropagation();
-                        if ((e.nativeEvent as PointerEvent).pointerType === 'pen') return;
+                        if (portDragMovedRef.current) {
+                          portDragMovedRef.current = false;
+                          return;
+                        }
+                        if (pointerTool((e.nativeEvent as PointerEvent).pointerType || 'mouse', activeBrush) !== 'hand') return;
                         addChildCard(n.id);
                       }}
                     >
@@ -2370,14 +2936,32 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                     {n.parentId && (
                       <button
                         className="map-port-btn bottom"
-                        title="新增空白同级卡片 (Enter)"
+                        title="点击新增同级卡片 (Enter)；按住拖向任意线框直接连线"
                         onPointerDown={(e) => {
-                          if (e.pointerType === 'pen') return;
+                          if (pointerTool(e.pointerType, activeBrush) !== 'hand') return;
                           e.stopPropagation();
+                          const sx = e.clientX;
+                          const sy = e.clientY;
+                          const pid = e.pointerId;
+                          const onMove = (ev: PointerEvent) => {
+                            if (ev.pointerId !== pid) return;
+                            if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 9) {
+                              cleanup();
+                              startConnectDrag(e, 'create', n.id, 's');
+                            }
+                          };
+                          const cleanup = () => {
+                            window.removeEventListener('pointermove', onMove);
+                            window.removeEventListener('pointerup', cleanup);
+                            window.removeEventListener('pointercancel', cleanup);
+                          };
+                          window.addEventListener('pointermove', onMove);
+                          window.addEventListener('pointerup', cleanup);
+                          window.addEventListener('pointercancel', cleanup);
                         }}
                         onClick={(e) => {
                           e.stopPropagation();
-                          if ((e.nativeEvent as PointerEvent).pointerType === 'pen') return;
+                          if (pointerTool((e.nativeEvent as PointerEvent).pointerType || 'mouse', activeBrush) !== 'hand') return;
                           addSiblingCard(n.id);
                         }}
                       >
@@ -2413,6 +2997,190 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             }}
             onEditWithModal={(fw) => openInlineMathForWidget(fw.id, fw.latex)}
           />
+
+          {/* 全类型线框四边磁吸连接锚点 + 实时拉线预览 + 已选连线中点调弯度 ◆ 与首尾改接点 ● */}
+          {isHand && (
+            <>
+              {/* 目标框磁吸高亮环 / 起点框虚线环 */}
+              {activeLinkDrag?.hoverBoxId && allBoxesMap.get(activeLinkDrag.hoverBoxId) && (() => {
+                const hb = allBoxesMap.get(activeLinkDrag.hoverBoxId)!;
+                return (
+                  <div
+                    className="box-snap-target-ring"
+                    style={{ left: hb.x - 4, top: hb.y - 4, width: hb.w + 8, height: hb.h + 8 }}
+                  />
+                );
+              })()}
+              {linkFromId && allBoxesMap.get(linkFromId) && (() => {
+                const sb = allBoxesMap.get(linkFromId)!;
+                return (
+                  <div
+                    className="box-snap-target-ring"
+                    style={{
+                      left: sb.x - 4,
+                      top: sb.y - 4,
+                      width: sb.w + 8,
+                      height: sb.h + 8,
+                      borderStyle: 'dashed'
+                    }}
+                  />
+                );
+              })()}
+
+              {/* 四边连线圆点锚点：连线模式/拖拽中展示全部线框端口，平常仅在当前选中框四边浮现 */}
+              {(() => {
+                const showAllPorts = connectMode || Boolean(linkFromId) || Boolean(activeLinkDrag);
+                const activeBoxId = selectedId ?? selectedFrameId ?? selectedWidget?.id ?? null;
+                const boxesToRenderPorts = showAllPorts
+                  ? [...allBoxesMap.values()]
+                  : activeBoxId && !editingId && allBoxesMap.has(activeBoxId)
+                    ? [allBoxesMap.get(activeBoxId)!]
+                    : [];
+                return boxesToRenderPorts.map((box) =>
+                  (['n', 's', 'w', 'e'] as const).map((side) => {
+                    const pt = getBoxPortPoint(box, side);
+                    const isHovered = activeLinkDrag?.hoverBoxId === box.id && activeLinkDrag?.hoverPort === side;
+                    return (
+                      <div
+                        key={`port_${box.id}_${side}`}
+                        className={`box-connect-port ${isHovered ? 'active' : ''}`}
+                        data-connect-box={box.id}
+                        data-connect-port={side}
+                        style={{ left: pt.x + pt.nx * 7, top: pt.y + pt.ny * 7 }}
+                        title="按住拖向任意其他线框即可连接（拖到空白处可自动新建并连线）"
+                        onPointerDown={(e) => startConnectDrag(e, 'create', box.id, side)}
+                      />
+                    );
+                  })
+                );
+              })()}
+
+              {/* 实时拉线预览与已选连线操控手柄顶层 SVG */}
+              {(activeLinkDrag || selectedRelId) && (
+                <svg
+                  width={6000}
+                  height={4000}
+                  style={{ position: 'absolute', left: -2000, top: -2000, overflow: 'visible', pointerEvents: 'none', zIndex: 32 }}
+                >
+                  <g transform="translate(2000, 2000)">
+                    {activeLinkDrag && (() => {
+                      const fixedBox = allBoxesMap.get(activeLinkDrag.fixedId);
+                      if (!fixedBox) return null;
+                      const hoverBox = activeLinkDrag.hoverBoxId ? allBoxesMap.get(activeLinkDrag.hoverBoxId) : null;
+                      const cursorBox: NodeBox = hoverBox ?? {
+                        id: '__cursor__',
+                        x: activeLinkDrag.curX - 2,
+                        y: activeLinkDrag.curY - 2,
+                        w: 4,
+                        h: 4
+                      };
+                      const isReversed = activeLinkDrag.mode === 'reconnect-from';
+                      const fromBox = isReversed ? cursorBox : fixedBox;
+                      const toBox = isReversed ? fixedBox : cursorBox;
+                      const fromPort = isReversed ? (activeLinkDrag.hoverPort ?? 'auto') : activeLinkDrag.fixedPort;
+                      const toPort = isReversed ? activeLinkDrag.fixedPort : (activeLinkDrag.hoverPort ?? 'auto');
+                      const preview = buildSmartConnection(fromBox, toBox, {
+                        fromPort,
+                        toPort,
+                        style: defaultRelStyle
+                      });
+                      return (
+                        <g>
+                          <path
+                            d={preview.d}
+                            stroke="var(--accent)"
+                            strokeWidth={2.4}
+                            strokeDasharray="6 4"
+                            strokeLinecap="round"
+                            fill="none"
+                          />
+                          <path
+                            d={buildArrowheadPath(preview.x2, preview.y2, preview.endAngleDeg, 10)}
+                            stroke="var(--accent)"
+                            strokeWidth={2.4}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            fill="none"
+                          />
+                        </g>
+                      );
+                    })()}
+
+                    {selectedRelId && !activeLinkDrag && (() => {
+                      const rel = doc.relations.find((r) => r.id === selectedRelId);
+                      if (!rel) return null;
+                      const a = allBoxesMap.get(rel.fromId);
+                      const b = allBoxesMap.get(rel.toId);
+                      if (!a || !b) return null;
+                      const { lx, ly, x1, y1, x2, y2 } = buildRelationPath(a, b, rel);
+                      return (
+                        <g>
+                          {/* 起点改接手柄 ● */}
+                          <circle
+                            cx={x1}
+                            cy={y1}
+                            r={6.5}
+                            fill="#FFFFFF"
+                            stroke="var(--accent)"
+                            strokeWidth={2.2}
+                            data-rel-endpoint="from"
+                            style={{ pointerEvents: 'auto', cursor: 'grab', touchAction: 'none' }}
+                            onPointerDown={(e) => startConnectDrag(e, 'reconnect-from', rel.toId, rel.toPort ?? 'auto', rel.id)}
+                          >
+                            <title>按住拖到其他线框可更换连线起点</title>
+                          </circle>
+                          {/* 终点改接手柄 ● */}
+                          <circle
+                            cx={x2}
+                            cy={y2}
+                            r={6.5}
+                            fill="#FFFFFF"
+                            stroke="var(--accent)"
+                            strokeWidth={2.2}
+                            data-rel-endpoint="to"
+                            style={{ pointerEvents: 'auto', cursor: 'grab', touchAction: 'none' }}
+                            onPointerDown={(e) => startConnectDrag(e, 'reconnect-to', rel.fromId, rel.fromPort ?? 'auto', rel.id)}
+                          >
+                            <title>按住拖到其他线框可更换连线终点</title>
+                          </circle>
+                          {/* 中点弧度 / 折线段平移控制菱形 ◆ */}
+                          <g
+                            transform={`translate(${lx}, ${ly})`}
+                            data-rel-bend-handle={rel.id}
+                            style={{ pointerEvents: 'auto', cursor: 'move', touchAction: 'none' }}
+                            onPointerDown={(e) => startRelBendDrag(e, rel)}
+                            onDoubleClick={(e) => {
+                              e.stopPropagation();
+                              commitDoc({
+                                ...docRef.current,
+                                relations: docRef.current.relations.map((r) =>
+                                  r.id === rel.id ? { ...r, bendOffset: undefined } : r
+                                )
+                              });
+                            }}
+                          >
+                            <circle cx={0} cy={0} r={15} fill="transparent" />
+                            <rect
+                              x={-5.5}
+                              y={-5.5}
+                              width={11}
+                              height={11}
+                              rx={2.5}
+                              transform="rotate(45)"
+                              fill="var(--accent)"
+                              stroke="#FFFFFF"
+                              strokeWidth={2}
+                            />
+                            <title>按住拖动可自由弯曲弧度或平移折线避让；双击复位自动路径</title>
+                          </g>
+                        </g>
+                      );
+                    })()}
+                  </g>
+                </svg>
+              )}
+            </>
+          )}
         </div>
 
         {/* 统一同画布 perfect-freehand 手写墨迹叠层 */}
@@ -2465,16 +3233,54 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             </button>
             <button
               type="button"
+              data-tool-wireframe
+              className={`unified-tool-btn ${wireframeMenuOpen ? 'active' : ''}`}
+              onClick={() => {
+                setWireframeMenuOpen((v) => !v);
+                setCompMenuOpen(false);
+                setLayoutOpen(false);
+                setTopMoreOpen(false);
+              }}
+              title="新建流程图线框、菱形框或虚线分组容器"
+              aria-expanded={wireframeMenuOpen}
+            >
+              <Shapes size={14} weight="bold" />
+              <span>线框</span>
+            </button>
+            <button
+              type="button"
+              data-tool-connect
+              className={`unified-tool-btn ${connectMode || Boolean(linkFromId) ? 'active' : ''}`}
+              onClick={() => {
+                const next = !connectMode;
+                setConnectMode(next);
+                setLinkFromId(null);
+                if (next) {
+                  setBrush({ ...activeBrush, tool: 'hand' });
+                }
+                setWireframeMenuOpen(false);
+                setCompMenuOpen(false);
+                setLayoutOpen(false);
+                setTopMoreOpen(false);
+              }}
+              title="开启/退出连线模式：直接拖拽任意线框圆点或依次点选两个线框完成连接"
+            >
+              <ArrowBendUpRight size={14} weight="bold" />
+              <span>连线</span>
+            </button>
+            <button
+              type="button"
               className={`unified-tool-btn ${compMenuOpen ? 'active' : ''}`}
               onMouseDown={(e) => {
                 if (editingId) e.preventDefault();
               }}
               onClick={() => {
                 setCompMenuOpen((v) => !v);
+                setWireframeMenuOpen(false);
                 setLayoutOpen(false);
                 setTopMoreOpen(false);
               }}
-              title="插入图片、视频、便签或总结框"
+              title="插入公式、演示动画、图片、视频或便利贴"
               aria-expanded={compMenuOpen}
             >
               <Plus size={14} weight="bold" />
@@ -2522,6 +3328,64 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         </header>
 
         <div ref={topMenusRef} style={{ display: 'contents' }}>
+        {/* "线框" 快捷面板：一键放置流程图矩形/圆角/胶囊/菱形线框或虚线分组框 */}
+        {wireframeMenuOpen && (
+          <div
+            className="popover-menu"
+            style={{ top: 62, left: '50%', transform: 'translateX(-50%)', position: 'absolute', width: 236, padding: 8 }}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-tertiary)', padding: '2px 8px 6px' }}>
+              新建可互连线框（四边圆点一拉即连）
+            </div>
+            <button type="button" onClick={() => addWireframeCard('rounded')}>
+              <span style={{ width: 15, height: 11, border: '1.8px solid currentColor', borderRadius: 4, display: 'inline-block' }} />
+              <span>圆角线框（可写字/公式）</span>
+            </button>
+            <button type="button" onClick={() => addWireframeCard('rect')}>
+              <span style={{ width: 15, height: 11, border: '1.8px solid currentColor', borderRadius: 1, display: 'inline-block' }} />
+              <span>直角矩形线框</span>
+            </button>
+            <button type="button" onClick={() => addWireframeCard('pill')}>
+              <span style={{ width: 16, height: 11, border: '1.8px solid currentColor', borderRadius: 99, display: 'inline-block' }} />
+              <span>起止胶囊线框</span>
+            </button>
+            <button type="button" onClick={() => addFlowShapeWireframe('diamond')}>
+              <span style={{ width: 11, height: 11, border: '1.8px solid currentColor', transform: 'rotate(45deg)', display: 'inline-block', margin: '0 2px' }} />
+              <span>菱形判断框</span>
+            </button>
+            <button type="button" onClick={() => addFlowShapeWireframe('ellipse')}>
+              <span style={{ width: 15, height: 11, border: '1.8px solid currentColor', borderRadius: '50%', display: 'inline-block' }} />
+              <span>椭圆流程框</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                addFrame();
+                setWireframeMenuOpen(false);
+              }}
+            >
+              <span style={{ width: 15, height: 11, border: '1.6px dashed currentColor', borderRadius: 3, display: 'inline-block' }} />
+              <span>虚线概念分组框</span>
+            </button>
+            {shapesCatalog.length > 0 && (
+              <>
+                <div style={{ height: 1, background: 'var(--line-subtle)', margin: '4px 6px' }} />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWireframeMenuOpen(false);
+                    setShapesOpen(true);
+                    setDetailOpen(false);
+                  }}
+                >
+                  <Shapes size={14} />
+                  <span>更多平面与立体几何库…</span>
+                </button>
+              </>
+            )}
+          </div>
+        )}
         {/* "+ 插入" 轻量素材与标注面板 */}
         {compMenuOpen && (
           <div
@@ -2640,6 +3504,31 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
               <span>{showStrokes ? '✓ 显示手写笔迹' : '显示手写笔迹'}</span>
             </button>
             <div style={{ height: 1, background: 'var(--line-subtle)', margin: '4px 6px' }} />
+            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-tertiary)', padding: '2px 10px' }}>
+              全图导图分支线样式
+            </div>
+            {(
+              [
+                ['curve', '平滑主干曲线'],
+                ['elbow', '圆角正交折线（清爽推荐）'],
+                ['straight', '折角直线']
+              ] as Array<[LineRouteStyle, string]>
+            ).map(([st, label]) => (
+              <button
+                key={st}
+                onClick={() => {
+                  commitDoc({
+                    ...doc,
+                    treeLineStyle: st,
+                    nodes: doc.nodes.map((nd) => ({ ...nd, lineStyle: st }))
+                  });
+                  setLayoutOpen(false);
+                }}
+              >
+                <span>{(doc.treeLineStyle ?? 'curve') === st ? `✓ ${label}` : label}</span>
+              </button>
+            ))}
+            <div style={{ height: 1, background: 'var(--line-subtle)', margin: '4px 6px' }} />
             {(
               [
                 ['logic-right', '右向逻辑图'],
@@ -2711,78 +3600,337 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         )}
         </div>
 
-        {/* 连线引导胶囊 */}
-        {linkFromId && (
+        {/* 连线引导胶囊（支持连续连线模式与单次连线提示） */}
+        {(connectMode || linkFromId) && (
           <div
             style={{
               position: 'absolute',
               left: '50%',
-              top: 66,
+              top: 64,
               transform: 'translateX(-50%)',
-              padding: '7px 14px',
+              padding: '6px 12px',
               borderRadius: 999,
               background: 'var(--accent)',
               color: 'var(--on-accent)',
-              fontSize: 13,
+              fontSize: 12.5,
               fontWeight: 600,
               boxShadow: 'var(--shadow-float)',
               display: 'flex',
               alignItems: 'center',
-              gap: 10,
-              zIndex: 28
+              gap: 8,
+              zIndex: 28,
+              whiteSpace: 'nowrap'
             }}
             onPointerDown={(e) => e.stopPropagation()}
           >
-            <ArrowRight size={15} />
-            <span>请点选目标卡片完成关联</span>
-            <button onClick={() => setLinkFromId(null)} style={{ padding: '2px 8px', borderRadius: 999, background: 'rgba(255,255,255,0.22)', fontSize: 12 }}>
-              取消
+            <ArrowBendUpRight size={14} weight="bold" />
+            <span>
+              {linkFromId
+                ? '已选起点，请轻点目标线框完成连接（或直接拖拽边上圆点）'
+                : '连线模式：按住任一线框四边圆点拖向目标框，或依次轻点两个线框'}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setLinkFromId(null);
+                setConnectMode(false);
+              }}
+              style={{ padding: '2px 9px', borderRadius: 999, background: 'rgba(255,255,255,0.22)', fontSize: 12, color: '#fff' }}
+            >
+              完成
             </button>
           </div>
         )}
 
-        {/* 关系线编辑 bar */}
-        {selectedRelId && isHand && (
-          <div className="ctx-float-bar" style={{ left: '50%', top: 68, transform: 'translateX(-50%)' }} onPointerDown={(e) => e.stopPropagation()}>
-            <button
-              onClick={() => {
-                const cur = doc.relations.find((r) => r.id === selectedRelId);
-                if (!cur) return;
-                const a = boxMap.get(cur.fromId);
-                const b = boxMap.get(cur.toId);
-                if (!a || !b) return;
-                const { lx, ly } = buildRelationPath(a, b);
-                setEditingEdge({ kind: 'rel', id: cur.id, x: lx, y: ly, draft: cur.label ?? '' });
-              }}
+        {/* 概念分组框（MindFrame）近场浮动工具栏 */}
+        {selectedFrameId && isHand && !editingFrameId && (() => {
+          const curFrame = doc.frames.find((f) => f.id === selectedFrameId);
+          if (!curFrame) return null;
+          const sx = (curFrame.x + curFrame.w / 2) * zoom + pan.x;
+          const sy = curFrame.y * zoom + pan.y;
+          const left = Math.round(Math.max(12, Math.min(Math.max(12, vpSize.w - 300), sx - 140)));
+          const top = Math.round(Math.max(64, Math.min(Math.max(64, vpSize.h - 108), sy - 50)));
+          return (
+            <div className="ctx-float-bar" style={{ left, top }} onPointerDown={(e) => e.stopPropagation()}>
+              {SEMANTIC_COLORS.slice(0, 5).map((sc) => (
+                <button
+                  key={sc.key}
+                  type="button"
+                  style={{ width: 24, height: 24, padding: 0, justifyContent: 'center' }}
+                  onClick={() =>
+                    commitDoc({
+                      ...doc,
+                      frames: doc.frames.map((f) => (f.id === curFrame.id ? { ...f, color: sc.key } : f))
+                    })
+                  }
+                  title={sc.label}
+                >
+                  <span
+                    style={{
+                      width: 13,
+                      height: 13,
+                      borderRadius: '50%',
+                      background: dark ? sc.darkHex : sc.hex,
+                      boxShadow: curFrame.color === sc.key ? '0 0 0 2px var(--accent)' : undefined
+                    }}
+                  />
+                </button>
+              ))}
+              <span style={{ width: 1, height: 16, background: 'var(--line-subtle)', margin: '0 2px' }} />
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingFrameId(curFrame.id);
+                  setEditingFrameTitle(curFrame.title);
+                }}
+              >
+                <PencilSimple size={14} />
+                <span>标题</span>
+              </button>
+              <button type="button" onClick={() => setLinkFromId(curFrame.id)}>
+                <ArrowBendUpRight size={14} />
+                <span>连线</span>
+              </button>
+              <button type="button" style={{ color: 'var(--danger)' }} onClick={deleteSelection}>
+                <Trash size={14} />
+              </button>
+              <button type="button" className="ctx-bar-close" onClick={() => setSelectedFrameId(null)}>
+                <X size={14} weight="bold" />
+              </button>
+            </div>
+          );
+        })()}
+
+        {/* 统一可视化连线操控条：同时支持「自由连线 (selectedRelId)」与「导图树分支线 (selectedTreeEdgeId)」 */}
+        {isHand && !editingEdge && (selectedRelId || selectedTreeEdgeId) && (() => {
+          if (selectedRelId) {
+            const cur = doc.relations.find((r) => r.id === selectedRelId);
+            if (!cur) return null;
+            const a = allBoxesMap.get(cur.fromId);
+            const b = allBoxesMap.get(cur.toId);
+            if (!a || !b) return null;
+            const { lx, ly } = buildRelationPath(a, b, cur);
+            const screenX = lx * zoom + pan.x;
+            const screenY = ly * zoom + pan.y;
+            const barW = 470;
+            const left = Math.round(Math.max(10, Math.min(Math.max(10, vpSize.w - barW - 10), screenX - barW / 2)));
+            const top = Math.round(Math.max(64, Math.min(Math.max(64, vpSize.h - 116), screenY - 56)));
+            const curStyle = cur.style ?? 'curve';
+            const curDash = cur.dash ?? 'solid';
+            const curArrow = cur.arrow ?? 'to';
+            const patchRel = (patch: Partial<RelationLink>) => {
+              if (patch.style) setDefaultRelStyle(patch.style);
+              commitDoc({
+                ...doc,
+                relations: doc.relations.map((r) => (r.id === cur.id ? { ...r, ...patch } : r))
+              });
+            };
+            return (
+              <div
+                className="ctx-float-bar"
+                data-line-inspector="rel"
+                style={{ left, top }}
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                {/* 线型：曲线 / 圆角折线 / 直线 */}
+                {(
+                  [
+                    ['curve', '曲线'],
+                    ['elbow', '折线'],
+                    ['straight', '直线']
+                  ] as Array<[LineRouteStyle, string]>
+                ).map(([st, label]) => (
+                  <button
+                    key={st}
+                    type="button"
+                    data-rel-style={st}
+                    className={`line-ctrl-btn ${curStyle === st ? 'active' : ''}`}
+                    onClick={() => patchRel({ style: st })}
+                    title={`切换为${label}`}
+                  >
+                    <svg width="15" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      {st === 'curve' && <path d="M1.5 9.5 C 6 9.5, 10 2.5, 14.5 2.5" />}
+                      {st === 'elbow' && <path d="M1.5 9.5 H 8 V 2.5 H 14.5" />}
+                      {st === 'straight' && <path d="M1.5 9.5 L 14.5 2.5" />}
+                    </svg>
+                    <span>{label}</span>
+                  </button>
+                ))}
+                <span style={{ width: 1, height: 16, background: 'var(--line-subtle)', margin: '0 2px' }} />
+
+                {/* 虚实：实线 / 虚线 / 点线 */}
+                {(
+                  [
+                    ['solid', '实线'],
+                    ['dashed', '虚线'],
+                    ['dotted', '点线']
+                  ] as Array<[LineDashStyle, string]>
+                ).map(([ds, label]) => (
+                  <button
+                    key={ds}
+                    type="button"
+                    className={`line-ctrl-btn ${curDash === ds ? 'active' : ''}`}
+                    onClick={() => patchRel({ dash: ds })}
+                    title={label}
+                  >
+                    {ds === 'solid' ? '—' : ds === 'dashed' ? '┄' : '┈'}
+                  </button>
+                ))}
+                <span style={{ width: 1, height: 16, background: 'var(--line-subtle)', margin: '0 2px' }} />
+
+                {/* 箭头：无 / 单向 / 双向 */}
+                {(
+                  [
+                    ['none', '—', '无箭头'],
+                    ['to', '→', '单向箭头'],
+                    ['both', '↔', '双向箭头']
+                  ] as Array<['none' | 'to' | 'both', string, string]>
+                ).map(([ar, sym, tip]) => (
+                  <button
+                    key={ar}
+                    type="button"
+                    data-rel-arrow={ar}
+                    className={`line-ctrl-btn ${curArrow === ar ? 'active' : ''}`}
+                    onClick={() => patchRel({ arrow: ar })}
+                    title={tip}
+                  >
+                    {sym}
+                  </button>
+                ))}
+                <span style={{ width: 1, height: 16, background: 'var(--line-subtle)', margin: '0 2px' }} />
+
+                {/* 5 色快选 */}
+                {['#475569', '#2563EB', '#1CA872', '#D97706', '#DC2626'].map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    style={{ width: 22, height: 24, padding: 0, justifyContent: 'center' }}
+                    onClick={() => patchRel({ color: hex })}
+                    title="连线颜色"
+                  >
+                    <span
+                      style={{
+                        width: 12,
+                        height: 12,
+                        borderRadius: '50%',
+                        background: hex,
+                        boxShadow: (cur.color ?? '#3B66D4').toLowerCase() === hex.toLowerCase() ? '0 0 0 2px var(--accent)' : undefined
+                      }}
+                    />
+                  </button>
+                ))}
+                <span style={{ width: 1, height: 16, background: 'var(--line-subtle)', margin: '0 2px' }} />
+
+                <button
+                  type="button"
+                  onClick={() => setEditingEdge({ kind: 'rel', id: cur.id, x: lx, y: ly, draft: cur.label ?? '' })}
+                  title="在线上添加文字或 $公式$"
+                >
+                  <PencilSimple size={13} />
+                  <span>加字</span>
+                </button>
+                {cur.bendOffset && (
+                  <button
+                    type="button"
+                    onClick={() => patchRel({ bendOffset: undefined })}
+                    title="复位自动连线路径"
+                  >
+                    复位
+                  </button>
+                )}
+                <button type="button" style={{ color: 'var(--danger)', padding: '0 6px' }} onClick={deleteSelection} title="删除此连线">
+                  <Trash size={14} />
+                </button>
+                <button type="button" className="ctx-bar-close" onClick={() => setSelectedRelId(null)} title="关闭">
+                  <X size={14} weight="bold" />
+                </button>
+              </div>
+            );
+          }
+
+          // 导图树分支线操控条
+          const treeNode = doc.nodes.find((n) => n.id === selectedTreeEdgeId);
+          if (!treeNode || !treeNode.parentId) return null;
+          const pb = boxMap.get(treeNode.parentId);
+          const cb = boxMap.get(treeNode.id);
+          if (!pb || !cb) return null;
+          const curTreeStyle = treeNode.lineStyle ?? doc.treeLineStyle ?? 'curve';
+          const { mx, my } = buildTreeBezierPath(pb, cb, doc.layout, curTreeStyle);
+          const screenX = mx * zoom + pan.x;
+          const screenY = my * zoom + pan.y;
+          const barW = 420;
+          const left = Math.round(Math.max(10, Math.min(Math.max(10, vpSize.w - barW - 10), screenX - barW / 2)));
+          const top = Math.round(Math.max(64, Math.min(Math.max(64, vpSize.h - 116), screenY - 54)));
+          return (
+            <div
+              className="ctx-float-bar"
+              data-line-inspector="tree"
+              style={{ left, top }}
+              onPointerDown={(e) => e.stopPropagation()}
             >
-              编辑连线内容
-            </button>
-            <button
-              onClick={() => {
-                commitDoc({
-                  ...doc,
-                  relations: doc.relations.map((r) =>
-                    r.id === selectedRelId ? { ...r, arrow: r.arrow === 'to' ? 'both' : r.arrow === 'both' ? 'none' : 'to' } : r
-                  )
-                });
-              }}
-            >
-              切换箭头
-            </button>
-            <button style={{ color: 'var(--danger)' }} onClick={deleteSelection}>
-              <Trash size={14} />
-              <span>删除连线</span>
-            </button>
-            <button
-              type="button"
-              className="ctx-bar-close"
-              onClick={() => setSelectedRelId(null)}
-              title="关闭工具栏"
-            >
-              <X size={14} weight="bold" />
-            </button>
-          </div>
-        )}
+              {(
+                [
+                  ['curve', '曲线'],
+                  ['elbow', '折线'],
+                  ['straight', '直线']
+                ] as Array<[LineRouteStyle, string]>
+              ).map(([st, label]) => (
+                <button
+                  key={st}
+                  type="button"
+                  className={`line-ctrl-btn ${curTreeStyle === st ? 'active' : ''}`}
+                  onClick={() => patchNode(treeNode.id, { lineStyle: st })}
+                >
+                  <span>{label}</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                className="line-ctrl-btn"
+                style={{ color: 'var(--accent)', fontWeight: 600 }}
+                onClick={() =>
+                  commitDoc({
+                    ...doc,
+                    treeLineStyle: curTreeStyle,
+                    nodes: doc.nodes.map((nd) => ({ ...nd, lineStyle: curTreeStyle }))
+                  })
+                }
+                title="将整张导图所有分支线统一为当前线型"
+              >
+                全图统一
+              </button>
+              <span style={{ width: 1, height: 16, background: 'var(--line-subtle)', margin: '0 2px' }} />
+              <button
+                type="button"
+                className={`line-ctrl-btn ${treeNode.lineDash ? 'active' : ''}`}
+                onClick={() => patchNode(treeNode.id, { lineDash: !treeNode.lineDash })}
+              >
+                {treeNode.lineDash ? '虚线' : '实线'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingEdge({ kind: 'tree', id: treeNode.id, x: mx, y: my, draft: treeNode.edgeLabel ?? '' })}
+              >
+                <PencilSimple size={13} />
+                <span>加字</span>
+              </button>
+              <button
+                type="button"
+                style={{ color: 'var(--danger)' }}
+                onClick={() => {
+                  patchNode(treeNode.id, { parentId: null });
+                  setSelectedTreeEdgeId(null);
+                }}
+                title="断开与父节点的分支关系，变为独立自由线框"
+              >
+                断开分支
+              </button>
+              <button type="button" className="ctx-bar-close" onClick={() => setSelectedTreeEdgeId(null)}>
+                <X size={14} weight="bold" />
+              </button>
+            </div>
+          );
+        })()}
 
         {/* 精简近场浮条（支持左端拖拽移开、右端 × 一键关闭、点任意空白处自动消失） */}
         {contextBarPos && selectedNode && !inlineMath && (

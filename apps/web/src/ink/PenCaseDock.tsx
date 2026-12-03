@@ -48,6 +48,13 @@ const PLACEMENT_OPTIONS: Array<{ key: PenDockPlacement; label: string }> = [
   { key: 'top', label: '停靠上侧' }
 ];
 
+const SNAP_PREVIEW_LABELS: Record<PenDockPlacement, string> = {
+  left: '松手自动竖向停靠左侧',
+  right: '松手自动竖向停靠右侧',
+  top: '松手自动停靠顶部',
+  bottom: '松手自动停靠底部'
+};
+
 interface PenCaseDockProps {
   settings: BrushSettings;
   onChange: (next: BrushSettings) => void;
@@ -80,11 +87,45 @@ function isTextEntryElement(el: Element | null): boolean {
 }
 
 /**
- * 可自由拖动移位、右下斜角无级缩放、四边快捷停靠且一键收起的立体笔盒：
- *   - 按住左侧 ⠿ 手柄可任意拖拽移动到屏幕任意位置（松手即驻留，不再强行弹回）
- *   - 单击 ⠿ 手柄弹出四向停靠、缩放重置与收起菜单
- *   - 按住右下角斜向手柄 ⤡ 可无级放大/缩小整个工具栏（62% ~ 135%），双击复原 100%
- *   - 平板软键盘弹出打字时自动避让隐藏，结束输入后原位恢复，绝不卡在屏幕中间
+ * 判断拖拽中的笔站是否进入四边磁吸自动停靠热区：
+ * - 指针进入左/右 76px 或上 82px / 下 74px 边缘磁吸带：自动触发变形停靠
+ * - 或在横排拖移时笔站自身外边缘直接贴靠/推抵屏幕四边（无论手指按在笔站左侧 ⠿、中部还是右侧都能顺滑吸附！）
+ * - 处于画布中央腹地：返回 null，松手自由悬浮在当前位置
+ */
+function detectMagneticEdge(
+  pointerLocalX: number,
+  pointerLocalY: number,
+  hostW: number,
+  hostH: number,
+  unclampedBox?: { x: number; y: number; w: number; h: number } | null
+): PenDockPlacement | null {
+  const hits: Array<[PenDockPlacement, number]> = [];
+  if (pointerLocalX <= 76) hits.push(['left', Math.max(0, pointerLocalX)]);
+  if (hostW - pointerLocalX <= 76) hits.push(['right', Math.max(0, hostW - pointerLocalX)]);
+  if (pointerLocalY <= 82) hits.push(['top', Math.max(0, pointerLocalY)]);
+  if (hostH - pointerLocalY <= 74) hits.push(['bottom', Math.max(0, hostH - pointerLocalY)]);
+
+  if (unclampedBox) {
+    if (unclampedBox.x <= 22) hits.push(['left', Math.max(0, unclampedBox.x)]);
+    if (unclampedBox.x + unclampedBox.w >= hostW - 22) {
+      hits.push(['right', Math.max(0, hostW - (unclampedBox.x + unclampedBox.w))]);
+    }
+    if (unclampedBox.y <= 56) hits.push(['top', Math.max(0, unclampedBox.y)]);
+    if (unclampedBox.y + unclampedBox.h >= hostH - 18) {
+      hits.push(['bottom', Math.max(0, hostH - (unclampedBox.y + unclampedBox.h))]);
+    }
+  }
+
+  if (hits.length === 0) return null;
+  hits.sort((a, b) => a[1] - b[1]);
+  return hits[0][0];
+}
+
+/**
+ * 四边磁吸自动变形停靠 + 画布腹地自由悬浮 + 斜角无级缩放的 Apple PencilKit 立体笔站：
+ *   - 拖到左/右屏幕边缘自动竖排停靠（笔尖朝内），拖到上/下边缘自动居中横排停靠；拖在中间区域则自由驻留
+ *   - 支持按住 ⠿ 手柄或笔盒磨砂空白处直接拖动；单击 ⠿ 展开位置与缩放倍率菜单
+ *   - 右下（靠右停靠时为左下）斜角手柄 ⤡ 支持 62%~135% 无级缩放，双击复原 100%
  */
 export const PenCaseDock: React.FC<PenCaseDockProps> = ({
   settings,
@@ -102,6 +143,7 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
   const [popoverOpen, setPopoverOpen] = useState(initialPopoverOpen);
   const [placeMenuOpen, setPlaceMenuOpen] = useState(false);
   const [livePos, setLivePos] = useState<{ x: number; y: number } | null>(null);
+  const [dragPreviewEdge, setDragPreviewEdge] = useState<PenDockPlacement | null>(null);
   const [liveScale, setLiveScale] = useState<number | null>(null);
   const [hostSize, setHostSize] = useState<{ w: number; h: number }>({ w: 1024, h: 720 });
   const [dockUnscaledSize, setDockUnscaledSize] = useState<{ w: number; h: number }>({ w: 480, h: 58 });
@@ -113,10 +155,10 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
   const pillRef = useRef<HTMLDivElement>(null);
   const cancelGripRef = useRef<(() => void) | null>(null);
   const cancelScaleRef = useRef<(() => void) | null>(null);
+  const suppressClickRef = useRef(false);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
 
-  // 笔锋面板 / 停靠菜单：点笔坞以外任意处或按 Esc 即收起
   useDismiss(popoverOpen || placeMenuOpen, () => {
     setPopoverOpen(false);
     setPlaceMenuOpen(false);
@@ -129,7 +171,6 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
   const isFree = Boolean(livePos || freePos);
   const isVertical = !isFree && (placement === 'left' || placement === 'right');
 
-  // 观测宿主画布尺寸，确保自由拖拽位置在窗口缩放或平板横竖屏切换时永不跑出屏幕
   useEffect(() => {
     const el = hostRef.current;
     if (!el) return;
@@ -152,7 +193,6 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
     }
   }, [collapsed, isVertical, compact, settings.tool, dockUnscaledSize.w, dockUnscaledSize.h]);
 
-  // 软键盘输入避让：在触屏设备聚焦文本输入框或 visualViewport 被软键盘明显压缩时自动隐藏笔盒
   useEffect(() => {
     const evaluateKeyboard = () => {
       const active = document.activeElement;
@@ -205,7 +245,6 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
     return { x, y };
   }, [livePos, freePos, collapsed, activeScale, dockUnscaledSize.w, dockUnscaledSize.h, hostSize.w, hostSize.h]);
 
-  // 自由位置若靠近画布上半区，弹出层自动向下展开避免被顶栏裁切
   const popoverPlacement: PenDockPlacement = useMemo(() => {
     if (!computedFreeXY) return placement;
     return computedFreeXY.y < 250 ? 'top' : 'bottom';
@@ -232,6 +271,7 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
     setPlaceMenuOpen(false);
     setPopoverOpen(false);
     setLivePos(null);
+    setDragPreviewEdge(null);
     onChange({ ...settings, dockPlacement: edge, dockFreePos: null });
   };
 
@@ -239,6 +279,7 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
     setPlaceMenuOpen(false);
     setPopoverOpen(false);
     setLivePos(null);
+    setDragPreviewEdge(null);
     setLiveScale(null);
     onChange({ ...settings, dockPlacement: 'bottom', dockFreePos: null, dockScale: 1, dockCollapsed: false });
   };
@@ -273,17 +314,18 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
     }
   };
 
-  // 按住左端 ⠿ 手柄：实时 1:1 自由拖拽移动至画布任意位置；轻点弹出四边停靠与重置菜单
-  const startGripPointer = (e: React.PointerEvent<HTMLButtonElement>) => {
+  const beginDockDrag = (e: React.PointerEvent<HTMLElement>, openMenuOnTap: boolean, deferCapture = false) => {
     if ((e.pointerType === 'mouse' && e.button !== 0) || cancelGripRef.current) return;
     e.stopPropagation();
-    e.preventDefault();
-    const grip = e.currentTarget;
+    const captureEl = e.currentTarget;
     const pointerId = e.pointerId;
-    try {
-      grip.setPointerCapture(pointerId);
-    } catch {
-      // 兼容非原生捕获指针
+    if (!deferCapture) {
+      e.preventDefault();
+      try {
+        captureEl.setPointerCapture(pointerId);
+      } catch {
+        // 兼容合成指针
+      }
     }
 
     const hostEl = hostRef.current;
@@ -294,30 +336,57 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
 
     const origLeft = boxRect.left - hostRect.left;
     const origTop = boxRect.top - hostRect.top;
-    const boxW = boxRect.width;
-    const boxH = boxRect.height;
+    const wasVertical =
+      !settingsRef.current.dockFreePos &&
+      (settingsRef.current.dockPlacement === 'left' || settingsRef.current.dockPlacement === 'right');
+    const effScale = collapsed ? 1 : settingsRef.current.dockScale ?? 1;
+    const targetHorizW = wasVertical ? (collapsed ? 132 : Math.round(540 * effScale)) : boxRect.width;
+    const targetHorizH = wasVertical ? (collapsed ? 38 : Math.round(58 * effScale)) : boxRect.height;
     const startX = e.clientX;
     const startY = e.clientY;
+    const dragThreshold = deferCapture ? 9 : 5;
     let dragged = false;
     let latestPos = { x: origLeft, y: origTop };
+    let latestSnap: PenDockPlacement | null = null;
 
-    const clampPos = (rawX: number, rawY: number) => ({
-      x: Math.round(Math.max(8, Math.min(Math.max(8, hostRect.width - boxW - 8), rawX))),
-      y: Math.round(Math.max(8, Math.min(Math.max(8, hostRect.height - boxH - 8), rawY)))
+    const clampPos = (rawX: number, rawY: number, w: number, h: number) => ({
+      x: Math.round(Math.max(6, Math.min(Math.max(6, hostRect.width - w - 6), rawX))),
+      y: Math.round(Math.max(6, Math.min(Math.max(6, hostRect.height - h - 6), rawY)))
     });
 
     const onMove = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
       const dx = ev.clientX - startX;
       const dy = ev.clientY - startY;
-      if (!dragged && Math.hypot(dx, dy) > 5) {
+      if (!dragged && Math.hypot(dx, dy) > dragThreshold) {
         dragged = true;
+        if (deferCapture) {
+          suppressClickRef.current = true;
+          try {
+            captureEl.setPointerCapture(pointerId);
+          } catch {
+            // 兼容合成指针
+          }
+        }
         setPlaceMenuOpen(false);
         setPopoverOpen(false);
       }
       if (dragged) {
-        latestPos = clampPos(origLeft + dx, origTop + dy);
+        const localX = ev.clientX - hostRect.left;
+        const localY = ev.clientY - hostRect.top;
+        // 若原先为左/右竖排，一旦拖离边缘进入画布即按横排尺寸跟随手指
+        const rawX = wasVertical ? localX - 24 : origLeft + dx;
+        const rawY = wasVertical ? localY - targetHorizH / 2 : origTop + dy;
+        latestPos = clampPos(rawX, rawY, targetHorizW, targetHorizH);
+        latestSnap = detectMagneticEdge(
+          localX,
+          localY,
+          hostRect.width,
+          hostRect.height,
+          wasVertical ? null : { x: rawX, y: rawY, w: targetHorizW, h: targetHorizH }
+        );
         setLivePos(latestPos);
+        setDragPreviewEdge(latestSnap);
       }
     };
 
@@ -327,37 +396,53 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
       window.removeEventListener('pointercancel', onCancel);
       window.removeEventListener('blur', cleanup);
       window.removeEventListener('keydown', onKey);
-      grip.removeEventListener('lostpointercapture', onCancel);
       cancelGripRef.current = null;
-      if (grip.hasPointerCapture(pointerId)) grip.releasePointerCapture(pointerId);
+      try {
+        if (captureEl.hasPointerCapture(pointerId)) captureEl.releasePointerCapture(pointerId);
+      } catch {
+        // ignore
+      }
     };
     const onCancel = (event: PointerEvent) => {
       if (event.pointerId === pointerId) {
         cleanup();
         setLivePos(null);
+        setDragPreviewEdge(null);
       }
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         cleanup();
         setLivePos(null);
+        setDragPreviewEdge(null);
       }
     };
     const onUp = (event: PointerEvent) => {
       if (event.pointerId !== pointerId) return;
       cleanup();
+      setLivePos(null);
+      setDragPreviewEdge(null);
       if (dragged) {
-        const availW = Math.max(1, hostRect.width - boxW);
-        const availH = Math.max(1, hostRect.height - boxH);
-        const xRatio = Math.max(0, Math.min(1, latestPos.x / availW));
-        const yRatio = Math.max(0, Math.min(1, latestPos.y / availH));
-        setLivePos(null);
-        onChange({
-          ...settingsRef.current,
-          dockPlacement: 'bottom',
-          dockFreePos: { xRatio, yRatio }
-        });
-      } else {
+        if (latestSnap) {
+          // 进入四边磁吸区：自动变形并吸附停靠至对应边缘（左/右自动竖向排布）
+          onChange({
+            ...settingsRef.current,
+            dockPlacement: latestSnap,
+            dockFreePos: null
+          });
+        } else {
+          // 位于画布中间区域：自由驻留
+          const availW = Math.max(1, hostRect.width - targetHorizW);
+          const availH = Math.max(1, hostRect.height - targetHorizH);
+          const xRatio = Math.max(0, Math.min(1, latestPos.x / availW));
+          const yRatio = Math.max(0, Math.min(1, latestPos.y / availH));
+          onChange({
+            ...settingsRef.current,
+            dockPlacement: 'bottom',
+            dockFreePos: { xRatio, yRatio }
+          });
+        }
+      } else if (openMenuOnTap) {
         setPopoverOpen(false);
         setPlaceMenuOpen((prev) => !prev);
       }
@@ -369,10 +454,9 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
     window.addEventListener('pointercancel', onCancel);
     window.addEventListener('blur', cleanup);
     window.addEventListener('keydown', onKey);
-    grip.addEventListener('lostpointercapture', onCancel);
   };
 
-  // 按住右下斜角手柄 ⤡：斜向无级缩放笔盒大小（0.62x ~ 1.35x）
+  // 右下（靠右停靠时为左下）斜角无级控制大小手柄 ⤡
   const startScalePointer = (e: React.PointerEvent<HTMLButtonElement>) => {
     if ((e.pointerType === 'mouse' && e.button !== 0) || cancelScaleRef.current) return;
     e.stopPropagation();
@@ -382,12 +466,14 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
     try {
       handle.setPointerCapture(pointerId);
     } catch {
-      // 兼容非原生捕获指针
+      // 兼容合成指针
     }
 
     const startX = e.clientX;
     const startY = e.clientY;
     const origScale = settingsRef.current.dockScale ?? 1;
+    const isRightDock = !settingsRef.current.dockFreePos && settingsRef.current.dockPlacement === 'right';
+    const signX = isRightDock ? -1 : 1;
     let latestScale = origScale;
     let moved = false;
 
@@ -401,7 +487,7 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
         setPlaceMenuOpen(false);
       }
       if (moved) {
-        const diagDelta = dx * 0.65 + dy * 0.65;
+        const diagDelta = dx * signX * 0.65 + dy * 0.65;
         latestScale = Math.round(Math.max(0.62, Math.min(1.35, origScale + diagDelta / 220)) * 100) / 100;
         setLiveScale(latestScale);
       }
@@ -412,9 +498,12 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
       window.removeEventListener('blur', cleanup);
-      handle.removeEventListener('lostpointercapture', onCancel);
       cancelScaleRef.current = null;
-      if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+      try {
+        if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+      } catch {
+        // ignore
+      }
     };
     const onCancel = (ev: PointerEvent) => {
       if (ev.pointerId === pointerId) {
@@ -436,7 +525,6 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onCancel);
     window.addEventListener('blur', cleanup);
-    handle.addEventListener('lostpointercapture', onCancel);
   };
 
   const effectiveEdgeForIcons: PenDockPlacement = isFree ? 'bottom' : placement;
@@ -482,6 +570,8 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
   const svgRotateDeg =
     isFree ? 0 : placement === 'left' ? 90 : placement === 'right' ? -90 : placement === 'top' ? 180 : 0;
 
+  const scaleOnLeftCorner = !isFree && placement === 'right';
+
   return (
     <div
       ref={hostRef}
@@ -494,13 +584,20 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
         transition: 'opacity 0.14s ease'
       }}
     >
+      {/* 拖近左/右/上/下边缘时的磁吸停靠高亮槽 */}
+      {dragPreviewEdge && (
+        <div className={`pencase-snap-preview snap-${dragPreviewEdge}`}>
+          <span>{SNAP_PREVIEW_LABELS[dragPreviewEdge]}</span>
+        </div>
+      )}
+
       {collapsed ? (
         <motion.div
           ref={pillRef}
           className={`pencase-collapsed-pill place-${placement} ${isVertical ? 'is-vertical' : ''} ${computedFreeXY ? 'is-free-pos' : ''}`}
           style={
             computedFreeXY
-              ? { left: computedFreeXY.x, top: computedFreeXY.y, bottom: 'auto', right: 'auto' }
+              ? { left: computedFreeXY.x, top: computedFreeXY.y, bottom: 'auto', right: 'auto', opacity: dragPreviewEdge ? 0.72 : 1 }
               : undefined
           }
           initial={{ opacity: 0, scale: 0.92 }}
@@ -512,8 +609,8 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
             type="button"
             className="pencase-grip-mini"
             data-dock-grip
-            onPointerDown={startGripPointer}
-            title="按住可自由拖动位置，点击切换停靠边"
+            onPointerDown={(e) => beginDockDrag(e, false)}
+            title="拖动贴近左/右/上/下边缘可自动吸附停靠，拖到中间自由驻留"
           >
             <DotsSixVertical size={13} weight="bold" />
           </button>
@@ -522,7 +619,7 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
             className="pencase-action-btn"
             data-dock-expand
             onClick={() => setCollapsed(false)}
-            title="展开画笔坞"
+            title="展开笔站"
           >
             <span
               className="inkwell-dot small"
@@ -540,6 +637,7 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
           style={
             {
               '--dock-scale': String(activeScale),
+              opacity: dragPreviewEdge ? 0.72 : 1,
               ...(computedFreeXY
                 ? { left: computedFreeXY.x, top: computedFreeXY.y, bottom: 'auto', right: 'auto' }
                 : {})
@@ -547,12 +645,11 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
           }
           onPointerDown={(e) => e.stopPropagation()}
         >
-          {/* 位置切换、缩放倍率与收起轻弹窗 */}
           {placeMenuOpen && (
             <div className={`pencase-place-popover-wrap place-${popoverPlacement}`}>
               <div className="pencase-place-popover" style={{ width: 214 }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span className="pencase-place-title">笔坞位置与大小 ({Math.round(activeScale * 100)}%)</span>
+                  <span className="pencase-place-title">笔站停靠与缩放 ({Math.round(activeScale * 100)}%)</span>
                   <button
                     type="button"
                     className="icon-round-btn"
@@ -589,14 +686,14 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
                     </button>
                   ))}
                 </div>
-                {(isFree || Math.abs(activeScale - 1) > 0.02) && (
+                {(isFree || Math.abs(activeScale - 1) > 0.02 || placement !== 'bottom') && (
                   <button
                     type="button"
                     className="pencase-place-collapse-btn"
                     onClick={resetDockLayout}
                   >
                     <ArrowCounterClockwise size={13} />
-                    <span>恢复默认位置与大小</span>
+                    <span>恢复底部默认与 100%</span>
                   </button>
                 )}
                 <button
@@ -606,13 +703,12 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
                   onClick={() => setCollapsed(true)}
                 >
                   {collapseIcon}
-                  <span>收起画笔坞</span>
+                  <span>收起笔站</span>
                 </button>
               </div>
             </div>
           )}
 
-          {/* 源头锚定 S 形笔锋曲线调节弹出框 */}
           <AnimatePresence>
             {popoverOpen && (
               <div className={`brush-popover-wrap place-${popoverPlacement}`}>
@@ -724,8 +820,25 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
             )}
           </AnimatePresence>
 
-          {/* 立体沉浸笔坞本体 */}
-          <div ref={dockCardRef} className="pencase-dock">
+          {/* 立体沉浸笔站本体：整条笔站任意位置按住滑动 >9px 即可整条拖移与贴边磁吸（轻点仍正常切笔换色，完全对齐 iPad PencilKit 丝滑手感） */}
+          <div
+            ref={dockCardRef}
+            className="pencase-dock"
+            style={{ touchAction: 'none' }}
+            onClickCapture={(e) => {
+              if (suppressClickRef.current) {
+                suppressClickRef.current = false;
+                e.stopPropagation();
+                e.preventDefault();
+              }
+            }}
+            onPointerDown={(e) => {
+              const tgt = e.target as HTMLElement;
+              if (tgt.closest('[data-dock-grip], [data-dock-scale-handle], input, label')) return;
+              const onInteractiveBtn = Boolean(tgt.closest('button, a'));
+              beginDockDrag(e, false, onInteractiveBtn);
+            }}
+          >
             {liveScale !== null && (
               <div className="pencase-scale-badge">缩放 {Math.round(activeScale * 100)}%</div>
             )}
@@ -734,10 +847,10 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
               type="button"
               className={`pencase-grip ${placeMenuOpen || livePos !== null ? 'active' : ''}`}
               data-dock-grip
-              onPointerDown={startGripPointer}
-              title="按住任意拖动工具栏位置；单击展开位置与大小菜单"
+              onPointerDown={(e) => beginDockDrag(e, true)}
+              title="按住拖到左/右/上/下边缘自动磁吸停靠，拖到中间自由驻留；单击打开菜单"
             >
-              <DotsSixVertical size={15} weight="bold" />
+              <DotsSixVertical size={16} weight="bold" />
             </button>
 
             <div className="pencase-tools-tray">
@@ -818,7 +931,7 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
                 className="pencase-action-btn"
                 data-dock-collapse
                 onClick={() => setCollapsed(true)}
-                title="收起工具栏"
+                title="收起笔站"
               >
                 {collapseIcon}
               </button>
@@ -847,20 +960,34 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
               )}
             </div>
 
-            {/* 右下斜角无级控制大小手柄 ⤡ */}
             <button
               type="button"
               className={`pencase-scale-handle ${liveScale !== null ? 'dragging' : ''}`}
+              style={
+                scaleOnLeftCorner
+                  ? { left: -6, right: 'auto', cursor: 'nesw-resize' }
+                  : undefined
+              }
               data-dock-scale-handle
               onPointerDown={startScalePointer}
               onDoubleClick={(e) => {
                 e.stopPropagation();
                 onChange({ ...settings, dockScale: 1 });
               }}
-              title="按住斜拉放大/缩小工具栏（双击复原 100%）"
-              aria-label="斜拉缩放工具栏大小"
+              title="按住斜拉放大/缩小笔站（双击复原 100%）"
+              aria-label="斜拉缩放笔站大小"
             >
-              <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <svg
+                width="11"
+                height="11"
+                viewBox="0 0 12 12"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                style={scaleOnLeftCorner ? { transform: 'scaleX(-1)' } : undefined}
+              >
                 <path d="M2.2 6.2V2.2h4M9.8 5.8v4h-4M2.5 2.5l7 7" />
               </svg>
             </button>

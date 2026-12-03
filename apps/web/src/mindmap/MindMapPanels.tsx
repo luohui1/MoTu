@@ -9,6 +9,7 @@ import { Check, RotateCcw, X } from 'lucide-react';
 import {
   CardFill,
   CardShape,
+  LineRouteStyle,
   MindNode,
   SEMANTIC_COLORS,
   SemanticColor,
@@ -420,9 +421,36 @@ export const CardStyleModal: React.FC<CardStyleModalProps> = ({
             </div>
           </div>
 
-          {/* 连线虚实与粗细 */}
+          {/* 连线形式、虚实与粗细 */}
           <div>
-            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-tertiary)', marginBottom: 8 }}>进线样式</div>
+            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-tertiary)', marginBottom: 8 }}>进线形式与粗细</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginBottom: 8 }}>
+              {(
+                [
+                  ['curve', '平滑曲线'],
+                  ['elbow', '圆角折线'],
+                  ['straight', '利落直线']
+                ] as Array<[LineRouteStyle, string]>
+              ).map(([st, label]) => {
+                const cur = node.lineStyle ?? 'curve';
+                const active = cur === st;
+                return (
+                  <button
+                    key={st}
+                    onClick={() => onPatch({ lineStyle: st })}
+                    className={`chip-action ${active ? 'active' : ''}`}
+                    style={{
+                      justifyContent: 'center',
+                      borderColor: active ? 'var(--accent)' : undefined,
+                      color: active ? 'var(--accent)' : undefined,
+                      fontWeight: active ? 700 : 500
+                    }}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
             <div style={{ display: 'flex', gap: 6 }}>
               <button
                 onClick={() => onPatch({ lineDash: false })}

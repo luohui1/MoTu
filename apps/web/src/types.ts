@@ -9,6 +9,9 @@ export type NoteKind = 'doc' | 'map' | 'ink' | 'study';
 export type CardShape = 'rounded' | 'rect' | 'pill' | 'underline' | 'none';
 export type CardFill = 'soft' | 'solid' | 'none';
 export type MapLayout = 'logic-right' | 'mind-bi' | 'org-down' | 'timeline' | 'fishbone' | 'free';
+export type LineRouteStyle = 'curve' | 'elbow' | 'straight';
+export type LineDashStyle = 'solid' | 'dashed' | 'dotted';
+export type PortSide = 'auto' | 'n' | 's' | 'e' | 'w';
 export type StrokeTool = 'fountain' | 'brush' | 'ballpoint' | 'pencil' | 'highlighter' | 'laser' | 'mask';
 export type ActiveCanvasTool = 'hand' | StrokeTool | 'eraser' | 'lasso';
 export type PenDockPlacement = 'bottom' | 'left' | 'right' | 'top';
@@ -95,6 +98,7 @@ export interface MindNode {
   shape?: CardShape;
   fill?: CardFill;
   borderW?: 0 | 1 | 2;
+  lineStyle?: LineRouteStyle;
   lineDash?: boolean;
   lineW?: 1 | 2 | 3;
   fontSize?: number;
@@ -119,6 +123,13 @@ export interface RelationLink {
   id: string;
   fromId: string;
   toId: string;
+  fromPort?: PortSide;
+  toPort?: PortSide;
+  style?: LineRouteStyle;
+  dash?: LineDashStyle;
+  color?: string;
+  width?: number;
+  bendOffset?: { x: number; y: number };
   label?: string;
   arrow?: 'none' | 'to' | 'both';
 }
@@ -287,6 +298,7 @@ export interface MapDocument {
   summaries?: MindSummaryItem[];
   formulas?: FormulaWidgetItem[];
   layout?: MapLayout;
+  treeLineStyle?: LineRouteStyle;
   view?: {
     panX: number;
     panY: number;
