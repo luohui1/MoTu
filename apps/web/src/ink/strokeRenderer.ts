@@ -90,13 +90,13 @@ function resolveStrokeOptions(
   }
   if (tool === 'laser') {
     return {
-      size: 4.5,
-      thinning: 0.25,
-      smoothing: 0.65,
+      size: Math.max(1.1, w),
+      thinning: 0.16,
+      smoothing: 0.68,
       streamline: 0.65,
       simulatePressure: false,
-      start: { taper: 12 },
-      end: { taper: 12 }
+      start: { taper: Math.max(6, w * 1.8), cap: true },
+      end: { taper: Math.max(6, w * 1.8), cap: true }
     };
   }
   // 默认 fountain 铱金钢笔
@@ -133,7 +133,75 @@ function buildInkPath(stroke: InkStroke, inProgress: boolean): Path2D | null {
   return d ? new Path2D(d) : null;
 }
 
+export interface LaserTrail {
+  id: string;
+  stroke: InkStroke;
+  releasedAt: number;
+}
+
+export const LASER_HOLD_MS = 650;
+export const LASER_FADE_MS = 900;
+export const LASER_TOTAL_MS = LASER_HOLD_MS + LASER_FADE_MS;
+
+function renderLaserLayers(ctx: CanvasRenderingContext2D, stroke: InkStroke, alpha: number, inProgress: boolean): void {
+  if (alpha <= 0.01 || stroke.points.length === 0) return;
+  const beamColor = stroke.color || '#EF4444';
+  const baseW = Math.max(4.2, stroke.width * 1.25);
+
+  const haloPath = buildInkPath({ ...stroke, width: baseW * 2.1 }, inProgress);
+  const bodyPath = buildInkPath({ ...stroke, width: baseW }, inProgress);
+  const corePath = buildInkPath({ ...stroke, width: Math.max(1.2, baseW * 0.28) }, inProgress);
+  if (!bodyPath) return;
+
+  ctx.save();
+  if (haloPath) {
+    ctx.globalAlpha = Math.min(1, alpha * 0.24);
+    ctx.fillStyle = beamColor;
+    ctx.shadowColor = beamColor;
+    ctx.shadowBlur = 16;
+    ctx.fill(haloPath);
+  }
+
+  ctx.globalAlpha = Math.min(1, alpha * 0.94);
+  ctx.fillStyle = beamColor;
+  ctx.shadowColor = beamColor;
+  ctx.shadowBlur = 9;
+  ctx.fill(bodyPath);
+
+  // 纤细高亮内芯（仅占光束 28% 宽度，避免在浅色纸面把光束镂空）
+  if (corePath) {
+    ctx.shadowBlur = 0;
+    ctx.globalAlpha = Math.min(1, alpha * 0.52);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill(corePath);
+  }
+  ctx.restore();
+}
+
+/** 绘制所有尚未消散的激光笔尾迹（停留 650ms 后在 900ms 内边收尾边平滑渐隐至完全消失） */
+export function drawFadingLaserTrails(ctx: CanvasRenderingContext2D, trails: LaserTrail[], now = performance.now()): void {
+  for (const item of trails) {
+    const elapsed = Math.max(0, now - item.releasedAt);
+    if (elapsed >= LASER_TOTAL_MS) continue;
+    if (elapsed <= LASER_HOLD_MS) {
+      renderLaserLayers(ctx, item.stroke, 1, false);
+      continue;
+    }
+    const t = Math.min(1, (elapsed - LASER_HOLD_MS) / LASER_FADE_MS);
+    const alpha = Math.pow(1 - t, 1.55);
+    const pts = item.stroke.points;
+    const trimCount = pts.length > 4 ? Math.min(pts.length - 2, Math.floor(pts.length * t * 0.68)) : 0;
+    const slicedStroke: InkStroke = trimCount > 0 ? { ...item.stroke, points: pts.slice(trimCount) } : item.stroke;
+    renderLaserLayers(ctx, slicedStroke, alpha, false);
+  }
+}
+
 export function drawInkStroke(ctx: CanvasRenderingContext2D, stroke: InkStroke, inProgress = false): void {
+  if (stroke.tool === 'laser') {
+    renderLaserLayers(ctx, stroke, stroke.opacity ?? 1, inProgress);
+    return;
+  }
+
   let path = inProgress ? undefined : finishedPaths.get(stroke);
   if (!path) {
     const next = buildInkPath(stroke, inProgress);
@@ -145,13 +213,7 @@ export function drawInkStroke(ctx: CanvasRenderingContext2D, stroke: InkStroke, 
   ctx.save();
   const baseAlpha = stroke.opacity ?? (stroke.tool === 'highlighter' ? 0.32 : stroke.tool === 'pencil' ? 0.78 : 1);
   ctx.globalAlpha = stroke.tool === 'highlighter' ? Math.min(0.45, baseAlpha) : baseAlpha;
-  ctx.fillStyle = stroke.tool === 'laser' ? '#EF4444' : stroke.color;
-
-  if (stroke.tool === 'laser') {
-    ctx.shadowColor = 'rgba(239, 68, 68, 0.72)';
-    ctx.shadowBlur = 10;
-  }
-
+  ctx.fillStyle = stroke.color;
   ctx.fill(path);
   ctx.restore();
 }

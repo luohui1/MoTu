@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowBendUpRight, ArrowsClockwise, Copy, DotsSixVertical, PencilSimple, Trash, X } from '@phosphor-icons/react';
+import { ArrowBendUpRight, ArrowsClockwise, ArrowsOutCardinal, Copy, DotsSixVertical, PencilSimple, Trash, X } from '@phosphor-icons/react';
 import {
   CanvasMediaItem,
   InkShapeItem,
@@ -84,15 +84,47 @@ const VIEW_PILLS: Array<{ id: ProjectionView; label: string }> = [
   { id: 'top', label: '上面' }
 ];
 
-export function CardResizeHandles({ onResize }: { onResize: (event: React.PointerEvent, corner: ResizeCorner) => void }) {
-  // 四条边（细长透明热区，悬停显示短条）+ 四个角圆点：拖边只改一个方向，拖角同时改宽高
-  return (['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se'] as const).map((corner) => (
-    <div key={corner}
-      className={corner.length === 1 ? `canvas-resize-edge edge-${corner}` : `canvas-resize-handle corner-${corner}`}
-      data-resize-corner={corner}
-      onPointerDown={(event) => onResize(event, corner)}
-      title={corner.length === 1 ? '拖动边缘调整大小' : '拖拽调整卡片大小'} />
-  ));
+export function CardResizeHandles({
+  onResize,
+  onMove
+}: {
+  onResize: (event: React.PointerEvent, corner: ResizeCorner) => void;
+  onMove?: (event: React.PointerEvent) => void;
+}) {
+  return (
+    <>
+      {/* 仅做视觉边框定界提示的三枚微点（pointer-events: none 绝不拦截移动手势） */}
+      {(['nw', 'ne', 'sw'] as const).map((c) => (
+        <span key={c} className={`canvas-frame-dot dot-${c}`} aria-hidden="true" />
+      ))}
+
+      {/* 左下外置专属四向移动手柄：即使图形极小或缩放到很远也能一指稳稳拖动 */}
+      {onMove && (
+        <div
+          className="card-move-pill"
+          data-move-handle
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            onMove(e);
+          }}
+          title="按住拖动位置（点击框内任意处同样可直接拖动）"
+        >
+          <ArrowsOutCardinal size={12} weight="bold" />
+        </div>
+      )}
+
+      {/* 右下外置独立斜向缩放手柄：完全悬置于框体外部右下角，彻底杜绝移动时误触改大小 */}
+      <div
+        className="canvas-resize-handle corner-se"
+        data-resize-corner="se"
+        onPointerDown={(event) => {
+          event.stopPropagation();
+          onResize(event, 'se');
+        }}
+        title="按住外置手柄自由调整宽高大小"
+      />
+    </>
+  );
 }
 
 function CanvasVideo({ src, interactive }: { src: string; interactive: boolean }) {
@@ -969,7 +1001,10 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                   </div>
                 )}
 
-                <CardResizeHandles onResize={(e, corner) => startDrag(e, 'shape', 'resize', shp, corner)} />
+                <CardResizeHandles
+                  onMove={(e) => startDrag(e, 'shape', 'move', shp)}
+                  onResize={(e, corner) => startDrag(e, 'shape', 'resize', shp, corner)}
+                />
               </>
             )}
           </div>
@@ -1072,7 +1107,10 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                     <X size={13} />
                   </button>
                 </div>
-                <CardResizeHandles onResize={(e, corner) => startDrag(e, 'media', 'resize', m, corner)} />
+                <CardResizeHandles
+                  onMove={(e) => startDrag(e, 'media', 'move', m)}
+                  onResize={(e, corner) => startDrag(e, 'media', 'resize', m, corner)}
+                />
               </>
             )}
           </div>
@@ -1200,7 +1238,10 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                     <X size={13} />
                   </button>
                 </div>
-                <CardResizeHandles onResize={(e, corner) => startDrag(e, 'sticky', 'resize', st, corner)} />
+                <CardResizeHandles
+                  onMove={(e) => startDrag(e, 'sticky', 'move', st)}
+                  onResize={(e, corner) => startDrag(e, 'sticky', 'resize', st, corner)}
+                />
               </>
             )}
           </div>

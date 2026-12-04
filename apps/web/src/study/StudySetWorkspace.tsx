@@ -34,7 +34,8 @@ import {
   ThemeCatalogItem
 } from '../types';
 import { loadPdfBlob, savePdfBlob, uid } from '../store/storage';
-import { drawInkStroke, hitTestStroke } from '../ink/strokeRenderer';
+import { drawFadingLaserTrails, drawInkStroke, hitTestStroke } from '../ink/strokeRenderer';
+import { useLaserTrails } from '../ink/useLaserTrails';
 import { pointerTool } from '../ink/pointerTool';
 import { PenCaseDock } from '../ink/PenCaseDock';
 import {
@@ -150,11 +151,11 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
   const [loadingPdfMsg, setLoadingPdfMsg] = useState<string>('');
   const [missingPdf, setMissingPdf] = useState(false);
 
-  // 手写套索 / 遮挡胶带 / 激光笔临时态
+  // 手写套索 / 遮挡胶带 / 激光笔彗星消隐态
   const [lassoIds, setLassoIds] = useState<string[]>([]);
   const [lassoPoly, setLassoPoly] = useState<Array<{ x: number; y: number }>>([]);
   const [maskDraft, setMaskDraft] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
-  const [laserStrokes, setLaserStrokes] = useState<InkStroke[]>([]);
+  const { trailsRef: laserTrailsRef, pushLaserTrail } = useLaserTrails(() => redrawInkLayer());
 
   const pdfCanvasRef = useRef<HTMLCanvasElement>(null);
   const inkCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -173,6 +174,26 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
   const curStrokes = study.pageStrokes?.[activePage] ?? [];
   const curMasks = study.pageMasks?.[activePage] ?? [];
   const highlights = study.highlights ?? [];
+
+  const studyLassoBounds = useMemo(() => {
+    if (lassoIds.length === 0) return null;
+    const picked = curStrokes.filter((s) => lassoIds.includes(s.id) && s.points.length > 0);
+    if (picked.length === 0) return null;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const s of picked) {
+      for (const p of s.points) {
+        if (p.x < minX) minX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y > maxY) maxY = p.y;
+      }
+    }
+    if (!Number.isFinite(minX)) return null;
+    return { x: minX - 10, y: minY - 10, w: maxX - minX + 20, h: maxY - minY + 20 };
+  }, [curStrokes, lassoIds]);
 
   const commitStudy = (next: StudyDocument, recordHistory = true, titleOverride?: string) => {
     if (recordHistory) {
@@ -430,9 +451,7 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
       }
     }
 
-    for (const ls of laserStrokes) {
-      drawInkStroke(ctx, ls);
-    }
+    drawFadingLaserTrails(ctx, laserTrailsRef.current);
 
     if (activeStrokeRef.current) {
       drawInkStroke(ctx, activeStrokeRef.current, true);
@@ -750,7 +769,15 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
     }
 
     if (effective === 'lasso') {
-      if (lassoIds.length > 0 && curStrokes.some((s) => lassoIds.includes(s.id) && hitTestStroke(s, pt.x, pt.y, 20))) {
+      const inBox =
+        studyLassoBounds &&
+        pt.x >= studyLassoBounds.x - 8 &&
+        pt.x <= studyLassoBounds.x + studyLassoBounds.w + 8 &&
+        pt.y >= studyLassoBounds.y - 8 &&
+        pt.y <= studyLassoBounds.y + studyLassoBounds.h + 8;
+      if (lassoIds.length > 0 && (inBox || curStrokes.some((s) => lassoIds.includes(s.id) && hitTestStroke(s, pt.x, pt.y, 20)))) {
+        setUndoStack((u) => [...u.slice(-29), studyRef.current]);
+        setRedoStack([]);
         draggingLassoRef.current = { startX: pt.x, startY: pt.y };
         return;
       }
@@ -898,10 +925,7 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
     if (!finished) return;
 
     if (finished.tool === 'laser') {
-      setLaserStrokes((prev) => [...prev, finished]);
-      window.setTimeout(() => {
-        setLaserStrokes((prev) => prev.filter((x) => x.id !== finished.id));
-      }, 1100);
+      pushLaserTrail(finished);
       return;
     }
 
@@ -1349,6 +1373,66 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
                     }}
                   />
                 )}
+
+                {studyLassoBounds && (() => {
+                  const sx = pageViewportSize.w / Math.max(1, basePageSize.w);
+                  const sy = pageViewportSize.h / Math.max(1, basePageSize.h);
+                  return (
+                    <div
+                      className="lasso-selection-box"
+                      data-lasso-box
+                      style={{
+                        left: studyLassoBounds.x * sx,
+                        top: studyLassoBounds.y * sy,
+                        width: studyLassoBounds.w * sx,
+                        height: studyLassoBounds.h * sy,
+                        zIndex: 25
+                      }}
+                      title="按住拖动可整体平移圈选批注"
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const pid = e.pointerId;
+                        let lastX = e.clientX;
+                        let lastY = e.clientY;
+                        let snapshotted = false;
+                        const onMove = (ev: PointerEvent) => {
+                          if (ev.pointerId !== pid) return;
+                          const dx = (ev.clientX - lastX) / Math.max(0.01, sx);
+                          const dy = (ev.clientY - lastY) / Math.max(0.01, sy);
+                          lastX = ev.clientX;
+                          lastY = ev.clientY;
+                          if (!snapshotted) {
+                            snapshotted = true;
+                            setUndoStack((u) => [...u.slice(-29), studyRef.current]);
+                            setRedoStack([]);
+                          }
+                          patchPageStrokes(
+                            (prev) =>
+                              prev.map((s) =>
+                                lassoIds.includes(s.id)
+                                  ? { ...s, points: s.points.map((q) => ({ ...q, x: q.x + dx, y: q.y + dy })) }
+                                  : s
+                              ),
+                            false
+                          );
+                        };
+                        const onUp = (ev: PointerEvent) => {
+                          if (ev.pointerId !== pid) return;
+                          window.removeEventListener('pointermove', onMove);
+                          window.removeEventListener('pointerup', onUp, true);
+                          window.removeEventListener('pointercancel', onUp, true);
+                          if (snapshotted) commitStudy(studyRef.current, false);
+                        };
+                        window.addEventListener('pointermove', onMove);
+                        window.addEventListener('pointerup', onUp, true);
+                        window.addEventListener('pointercancel', onUp, true);
+                      }}
+                    >
+                      <span className="lasso-selection-badge">按住拖移</span>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* 套索选中手写批注后的快捷操作条 */}

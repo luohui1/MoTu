@@ -75,7 +75,8 @@ import {
   resolveThemeVariant
 } from './layout';
 import { CardStyleModal, OutlineFloatPanel, ThemeSwatchModal } from './MindMapPanels';
-import { drawInkStroke, hitTestStroke } from '../ink/strokeRenderer';
+import { drawFadingLaserTrails, drawInkStroke, hitTestStroke } from '../ink/strokeRenderer';
+import { useLaserTrails } from '../ink/useLaserTrails';
 import { CardBox, cardAt, moveCardInk, resizeCardBox, ResizeCorner } from '../ink/cardInk';
 import { PenCaseDock } from '../ink/PenCaseDock';
 import { downloadText, uid } from '../store/storage';
@@ -256,9 +257,33 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   }, [topbarRef, topMenusRef]);
   useDismiss(ctxMoreOpen, () => setCtxMoreOpen(false), [ctxBarRef]);
 
-  // 同画布套索圈选 & 识别公式转导图卡
-  const [lassoSelection, setLassoIds] = useState<string[]>([]);
+  // 同画布全元素套索圈选、整体移动 & 识别公式转导图卡 + 彗星消隐演示激光笔
+  const [lassoTargets, setLassoTargets] = useState<{
+    strokeIds: string[];
+    nodeIds: string[];
+    shapeIds: string[];
+    frameIds: string[];
+    formulaIds: string[];
+    stickyIds: string[];
+    mediaIds: string[];
+  }>({ strokeIds: [], nodeIds: [], shapeIds: [], frameIds: [], formulaIds: [], stickyIds: [], mediaIds: [] });
+  const clearLassoTargets = () =>
+    setLassoTargets({
+      strokeIds: [],
+      nodeIds: [],
+      shapeIds: [],
+      frameIds: [],
+      formulaIds: [],
+      stickyIds: [],
+      mediaIds: []
+    });
+  const setLassoIds = (nextStrokeIds: string[]) => {
+    if (nextStrokeIds.length === 0) clearLassoTargets();
+    else setLassoTargets((prev) => ({ ...prev, strokeIds: nextStrokeIds }));
+  };
+  const lassoSelection = lassoTargets.strokeIds;
   const [lassoPoly, setLassoPoly] = useState<Array<{ x: number; y: number }>>([]);
+  const { trailsRef: laserTrailsRef, pushLaserTrail } = useLaserTrails(() => redrawOverlayStrokes());
   const [ocrBusy, setOcrBusy] = useState(false);
   const [ocrStatusMsg, setOcrStatusMsg] = useState('');
 
@@ -496,6 +521,54 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   }, [doc.nodes]);
 
   const selectedNode = doc.nodes.find((n) => n.id === selectedId) ?? null;
+
+  const lassoTotalCount =
+    lassoIds.length +
+    lassoTargets.nodeIds.length +
+    lassoTargets.shapeIds.length +
+    lassoTargets.frameIds.length +
+    lassoTargets.formulaIds.length +
+    lassoTargets.stickyIds.length +
+    lassoTargets.mediaIds.length;
+
+  const lassoGroupBounds = useMemo(() => {
+    if (lassoTotalCount === 0) return null;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    const expand = (x0: number, y0: number, x1: number, y1: number) => {
+      if (x0 < minX) minX = x0;
+      if (y0 < minY) minY = y0;
+      if (x1 > maxX) maxX = x1;
+      if (y1 > maxY) maxY = y1;
+    };
+    for (const s of doc.strokes) {
+      if (!lassoIds.includes(s.id)) continue;
+      for (const p of s.points) expand(p.x, p.y, p.x, p.y);
+    }
+    for (const nid of lassoTargets.nodeIds) {
+      const b = boxMap.get(nid);
+      if (b) expand(b.x, b.y, b.x + b.w, b.y + b.h);
+    }
+    for (const shp of doc.shapes ?? []) {
+      if (lassoTargets.shapeIds.includes(shp.id)) expand(shp.x, shp.y, shp.x + shp.w, shp.y + shp.h);
+    }
+    for (const f of doc.frames) {
+      if (lassoTargets.frameIds.includes(f.id)) expand(f.x, f.y, f.x + f.w, f.y + f.h);
+    }
+    for (const fw of doc.formulas ?? []) {
+      if (lassoTargets.formulaIds.includes(fw.id)) expand(fw.x, fw.y, fw.x + 136, fw.y + 48);
+    }
+    for (const st of doc.stickies ?? []) {
+      if (lassoTargets.stickyIds.includes(st.id)) expand(st.x, st.y, st.x + st.w, st.y + st.h);
+    }
+    for (const m of doc.mediaItems ?? []) {
+      if (lassoTargets.mediaIds.includes(m.id)) expand(m.x, m.y, m.x + m.w, m.y + m.h);
+    }
+    if (!Number.isFinite(minX)) return null;
+    return { x: minX - 12, y: minY - 12, w: maxX - minX + 24, h: maxY - minY + 24 };
+  }, [doc, boxMap, lassoIds, lassoTargets, lassoTotalCount]);
 
   // 新建空白子卡片（始终彻底空白，零默认字样）
   const addChildCard = (parentId: string) => {
@@ -862,7 +935,57 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     }
   };
 
+  const deleteLassoTargets = () => {
+    if (lassoTotalCount === 0) return;
+    const nodeRemove = new Set<string>(lassoTargets.nodeIds);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const n of doc.nodes) {
+        if (n.parentId && nodeRemove.has(n.parentId) && !nodeRemove.has(n.id)) {
+          nodeRemove.add(n.id);
+          changed = true;
+        }
+      }
+    }
+    const shapeRemove = new Set(lassoTargets.shapeIds);
+    const frameRemove = new Set(lassoTargets.frameIds);
+    const formulaRemove = new Set(lassoTargets.formulaIds);
+    const stickyRemove = new Set(lassoTargets.stickyIds);
+    const mediaRemove = new Set(lassoTargets.mediaIds);
+    const strokeRemove = new Set(lassoTargets.strokeIds);
+    const allBoxRemoved = new Set<string>([
+      ...nodeRemove,
+      ...shapeRemove,
+      ...frameRemove,
+      ...stickyRemove,
+      ...mediaRemove
+    ]);
+    let remNodes = doc.nodes.filter((n) => !nodeRemove.has(n.id));
+    if (remNodes.length === 0) {
+      remNodes = [{ id: 'root', parentId: null, title: '', x: 180, y: 260, color: 'sky' }];
+    }
+    commitDoc({
+      ...doc,
+      nodes: remNodes,
+      frames: doc.frames.filter((f) => !frameRemove.has(f.id)),
+      shapes: doc.shapes?.filter((s) => !shapeRemove.has(s.id)),
+      formulas: doc.formulas?.filter((fw) => !formulaRemove.has(fw.id)),
+      stickies: doc.stickies?.filter((st) => !stickyRemove.has(st.id)),
+      mediaItems: doc.mediaItems?.filter((m) => !mediaRemove.has(m.id)),
+      relations: doc.relations.filter((r) => !allBoxRemoved.has(r.fromId) && !allBoxRemoved.has(r.toId)),
+      strokes: doc.strokes.filter(
+        (s) => !strokeRemove.has(s.id) && (!s.cardId || !allBoxRemoved.has(s.cardId))
+      )
+    });
+    clearLassoTargets();
+  };
+
   const deleteSelection = () => {
+    if (lassoTotalCount > 0) {
+      deleteLassoTargets();
+      return;
+    }
     if (selectedRelId) {
       commitDoc({ ...doc, relations: doc.relations.filter((r) => r.id !== selectedRelId) });
       setSelectedRelId(null);
@@ -996,6 +1119,11 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         setSelectedFormulaId(null);
         return;
       }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && lassoTotalCount > 0) {
+        e.preventDefault();
+        deleteLassoTargets();
+        return;
+      }
       if (!selectedId) return;
       if (e.key === 'Tab') {
         e.preventDefault();
@@ -1035,30 +1163,35 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    if (!showStrokes) return;
+    const hasActiveLaser = activeStrokeRef.current?.tool === 'laser' || laserTrailsRef.current.length > 0;
+    if (!showStrokes && !hasActiveLaser && lassoPoly.length <= 1) return;
 
     ctx.save();
     ctx.translate(pan.x, pan.y);
     ctx.scale(zoom, zoom);
 
-    doc.strokes.forEach((s) => {
-      if (!isVisibleStroke(s)) return;
-      drawInkStroke(ctx, s, false);
-      if (lassoIds.includes(s.id)) {
-        const xs = s.points.map((p) => p.x);
-        const ys = s.points.map((p) => p.y);
-        const minX = Math.min(...xs) - 8;
-        const maxX = Math.max(...xs) + 8;
-        const minY = Math.min(...ys) - 8;
-        const maxY = Math.max(...ys) + 8;
-        ctx.save();
-        ctx.strokeStyle = dark ? '#689BFF' : '#2351C6';
-        ctx.setLineDash([5 / zoom, 4 / zoom]);
-        ctx.lineWidth = 1.5 / zoom;
-        ctx.strokeRect(minX, minY, maxX - minX, maxY - minY);
-        ctx.restore();
-      }
-    });
+    if (showStrokes) {
+      doc.strokes.forEach((s) => {
+        if (!isVisibleStroke(s)) return;
+        drawInkStroke(ctx, s, false);
+        if (lassoIds.includes(s.id)) {
+          const xs = s.points.map((p) => p.x);
+          const ys = s.points.map((p) => p.y);
+          const minX = Math.min(...xs) - 8;
+          const maxX = Math.max(...xs) + 8;
+          const minY = Math.min(...ys) - 8;
+          const maxY = Math.max(...ys) + 8;
+          ctx.save();
+          ctx.strokeStyle = dark ? '#689BFF' : '#2351C6';
+          ctx.setLineDash([5 / zoom, 4 / zoom]);
+          ctx.lineWidth = 1.5 / zoom;
+          ctx.strokeRect(minX, minY, maxX - minX, maxY - minY);
+          ctx.restore();
+        }
+      });
+    }
+
+    drawFadingLaserTrails(ctx, laserTrailsRef.current);
 
     if (activeStrokeRef.current) {
       drawInkStroke(ctx, activeStrokeRef.current, true);
@@ -1404,16 +1537,44 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       const maxX = Math.max(...xs);
       const minY = Math.min(...ys);
       const maxY = Math.max(...ys);
-      const picked = doc.strokes
+      const boxHit = (bx: number, by: number, bw: number, bh: number) => {
+        const ix = Math.max(0, Math.min(bx + bw, maxX) - Math.max(bx, minX));
+        const iy = Math.max(0, Math.min(by + bh, maxY) - Math.max(by, minY));
+        return ix * iy >= Math.max(1, bw * bh) * 0.38;
+      };
+      const pickedStrokes = doc.strokes
         .filter((s) => isVisibleStroke(s) && s.points.some((p) => p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY))
         .map((s) => s.id);
-      setLassoIds(picked);
+      const pickedNodes = visibleNodes
+        .filter((n) => {
+          const b = boxMap.get(n.id);
+          return b ? boxHit(b.x, b.y, b.w, b.h) : false;
+        })
+        .map((n) => n.id);
+      const pickedShapes = (doc.shapes ?? []).filter((s) => boxHit(s.x, s.y, s.w, s.h)).map((s) => s.id);
+      const pickedFrames = doc.frames.filter((f) => boxHit(f.x, f.y, f.w, f.h)).map((f) => f.id);
+      const pickedFormulas = (doc.formulas ?? []).filter((fw) => boxHit(fw.x, fw.y, 136, 48)).map((fw) => fw.id);
+      const pickedStickies = (doc.stickies ?? []).filter((st) => boxHit(st.x, st.y, st.w, st.h)).map((st) => st.id);
+      const pickedMedia = (doc.mediaItems ?? []).filter((m) => boxHit(m.x, m.y, m.w, m.h)).map((m) => m.id);
+      setLassoTargets({
+        strokeIds: pickedStrokes,
+        nodeIds: pickedNodes,
+        shapeIds: pickedShapes,
+        frameIds: pickedFrames,
+        formulaIds: pickedFormulas,
+        stickyIds: pickedStickies,
+        mediaIds: pickedMedia
+      });
       return;
     }
 
     if (ownsInk && activeStrokeRef.current) {
       const s = activeStrokeRef.current;
       activeStrokeRef.current = null;
+      if (s.tool === 'laser') {
+        pushLaserTrail(s);
+        return;
+      }
       commitDoc({ ...doc, strokes: [...doc.strokes, s] });
       return;
     }
@@ -2126,6 +2287,12 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 )}
                 {isSel && isHand && !isEditFrame && (
                   <CardResizeHandles
+                    onMove={(e) => {
+                      if (pointerTool(e.pointerType, activeBrush) !== 'hand' || dragPointer.current !== null || touchPan.current.size) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      startCardDrag(e, { kind: 'frame', frameId: f.id, startX: e.clientX, startY: e.clientY, box: frameBox });
+                    }}
                     onResize={(e, corner) => {
                       if (pointerTool(e.pointerType, activeBrush) !== 'hand' || dragPointer.current !== null || touchPan.current.size) return;
                       e.preventDefault();
@@ -2599,12 +2766,20 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 }}
               >
                 {isSel && !isEdit && (
-                  <CardResizeHandles onResize={(e, corner) => {
-                    if (pointerTool(e.pointerType, activeBrush) !== 'hand' || dragPointer.current !== null || touchPan.current.size) return;
-                    e.preventDefault();
-                    e.stopPropagation();
-                    startCardDrag(e, { kind: 'node', nodeId: n.id, startX: e.clientX, startY: e.clientY, box, corner, moved: false });
-                  }} />
+                  <CardResizeHandles
+                    onMove={(e) => {
+                      if (pointerTool(e.pointerType, activeBrush) !== 'hand' || dragPointer.current !== null || touchPan.current.size) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      startCardDrag(e, { kind: 'node', nodeId: n.id, startX: e.clientX, startY: e.clientY, box, moved: false });
+                    }}
+                    onResize={(e, corner) => {
+                      if (pointerTool(e.pointerType, activeBrush) !== 'hand' || dragPointer.current !== null || touchPan.current.size) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      startCardDrag(e, { kind: 'node', nodeId: n.id, startX: e.clientX, startY: e.clientY, box, corner, moved: false });
+                    }}
+                  />
                 )}
                 {n.imageUrl && (
                   <SmartImage
@@ -2928,6 +3103,106 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             }}
             onEditWithModal={(fw) => openInlineMathForWidget(fw.id, fw.latex)}
           />
+
+          {/* 全元素套索圈选虚线框：支持手指/触控笔/鼠标在框内任意处按住整体平移所有圈选卡片、图形、分组框、便签、媒体与笔迹 */}
+          {lassoGroupBounds && (
+            <div
+              className="lasso-selection-box"
+              data-lasso-box
+              style={{
+                left: lassoGroupBounds.x,
+                top: lassoGroupBounds.y,
+                width: lassoGroupBounds.w,
+                height: lassoGroupBounds.h,
+                zIndex: 34
+              }}
+              title="按住虚线框内任意位置即可整体平移所圈元素"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const pid = e.pointerId;
+                const startX = e.clientX;
+                const startY = e.clientY;
+                const baseDoc = docRef.current;
+                const strokeSet = new Set(lassoIds);
+                const nodeSet = new Set(lassoTargets.nodeIds);
+                const shapeSet = new Set(lassoTargets.shapeIds);
+                const frameSet = new Set(lassoTargets.frameIds);
+                const formulaSet = new Set(lassoTargets.formulaIds);
+                const stickySet = new Set(lassoTargets.stickyIds);
+                const mediaSet = new Set(lassoTargets.mediaIds);
+                let snapshotted = false;
+
+                const onMove = (ev: PointerEvent) => {
+                  if (ev.pointerId !== pid) return;
+                  const curZoom = Math.max(0.03, viewStateRef.current.zoom);
+                  const dx = (ev.clientX - startX) / curZoom;
+                  const dy = (ev.clientY - startY) / curZoom;
+                  if (!snapshotted && Math.hypot(ev.clientX - startX, ev.clientY - startY) >= 2) {
+                    snapshotted = true;
+                    setUndoStack((s) => [...s.slice(-39), baseDoc]);
+                    setRedoStack([]);
+                  }
+                  const nextDoc: MapDocument = {
+                    ...baseDoc,
+                    nodes: baseDoc.nodes.map((n) =>
+                      nodeSet.has(n.id) ? { ...n, x: Math.round(n.x + dx), y: Math.round(n.y + dy) } : n
+                    ),
+                    frames: baseDoc.frames.map((f) =>
+                      frameSet.has(f.id) ? { ...f, x: Math.round(f.x + dx), y: Math.round(f.y + dy) } : f
+                    ),
+                    shapes: baseDoc.shapes?.map((shp) =>
+                      shapeSet.has(shp.id) ? { ...shp, x: Math.round(shp.x + dx), y: Math.round(shp.y + dy) } : shp
+                    ),
+                    formulas: baseDoc.formulas?.map((fw) =>
+                      formulaSet.has(fw.id) ? { ...fw, x: Math.round(fw.x + dx), y: Math.round(fw.y + dy) } : fw
+                    ),
+                    stickies: baseDoc.stickies?.map((st) =>
+                      stickySet.has(st.id) ? { ...st, x: Math.round(st.x + dx), y: Math.round(st.y + dy) } : st
+                    ),
+                    mediaItems: baseDoc.mediaItems?.map((m) =>
+                      mediaSet.has(m.id) ? { ...m, x: Math.round(m.x + dx), y: Math.round(m.y + dy) } : m
+                    ),
+                    strokes: baseDoc.strokes.map((s) =>
+                      strokeSet.has(s.id) ||
+                      (s.cardId && (nodeSet.has(s.cardId) || stickySet.has(s.cardId) || mediaSet.has(s.cardId)))
+                        ? { ...s, points: s.points.map((q) => ({ ...q, x: q.x + dx, y: q.y + dy })) }
+                        : s
+                    )
+                  };
+                  docRef.current = nextDoc;
+                  setDoc(nextDoc);
+                };
+
+                const onUp = (ev: PointerEvent) => {
+                  if (ev.pointerId !== pid) return;
+                  window.removeEventListener('pointermove', onMove);
+                  window.removeEventListener('pointerup', onUp, true);
+                  window.removeEventListener('pointercancel', onUp, true);
+                  if (snapshotted) {
+                    const v = viewStateRef.current;
+                    onUpdateNote({
+                      mapDoc: { ...docRef.current, view: { panX: v.pan.x, panY: v.pan.y, zoom: v.zoom } },
+                      updatedAt: Date.now()
+                    });
+                  }
+                };
+                window.addEventListener('pointermove', onMove);
+                window.addEventListener('pointerup', onUp, true);
+                window.addEventListener('pointercancel', onUp, true);
+              }}
+            >
+              <span
+                className="lasso-selection-badge"
+                style={{
+                  transform: `scale(${Math.min(2.2, Math.max(0.65, 1 / zoom))})`,
+                  transformOrigin: 'left bottom'
+                }}
+              >
+                按住整体移动 ({lassoTotalCount})
+              </span>
+            </div>
+          )}
 
           {/* 全类型线框四边磁吸连接锚点 + 实时拉线预览 + 已选连线中点调弯度 ◆ 与首尾改接点 ● */}
           {isHand && (
@@ -3929,52 +4204,64 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
           </div>
         )}
 
-        {/* 套索圈选笔迹 -> 转公式卡 / 建空白卡 / 清除悬浮条 */}
-        {(lassoIds.length > 0 || ocrStatusMsg) && (
+        {/* 套索圈选全元素 -> 拖动虚线框整体移位 / 转公式卡 / 建空白卡 / 删除悬浮条 */}
+        {(lassoTotalCount > 0 || ocrStatusMsg) && (
           <div className="lasso-float-pill" onPointerDown={(e) => e.stopPropagation()}>
-            {lassoIds.length > 0 && (
+            {lassoTotalCount > 0 && (
               <>
-                <span style={{ fontSize: 12, fontWeight: 700, padding: '0 6px' }}>已圈选 {lassoIds.length} 笔</span>
-                <button className="btn-primary" style={{ height: 28, fontSize: 12, padding: '0 10px' }} disabled={ocrBusy} onClick={() => void handleRecognizeLassoToCard()}>
-                  <FunctionIcon size={13} weight="bold" />
-                  <span>{ocrBusy ? '识别中...' : '识为公式卡'}</span>
-                </button>
-                <button
-                  className="btn-secondary"
-                  style={{ height: 28, fontSize: 12, padding: '0 10px' }}
-                  onClick={() => {
-                    const picked = doc.strokes.filter((s) => lassoIds.includes(s.id));
-                    const pts = picked.flatMap((s) => s.points);
-                    const cx = pts.length ? (Math.min(...pts.map((p) => p.x)) + Math.max(...pts.map((p) => p.x))) / 2 - 60 : 200;
-                    const cy = pts.length ? (Math.min(...pts.map((p) => p.y)) + Math.max(...pts.map((p) => p.y))) / 2 - 20 : 200;
-                    addFreeCard(cx, cy);
-                    setLassoIds([]);
-                  }}
-                >
-                  <Plus size={12} />
-                  <span>转空白卡</span>
-                </button>
-                <button
-                  className="btn-secondary"
-                  style={{ height: 28, fontSize: 12, padding: '0 10px' }}
-                  onClick={() =>
-                    commitDoc({
-                      ...doc,
-                      strokes: doc.strokes.map((s) => (lassoIds.includes(s.id) ? { ...s, color: '#2351C6' } : s))
-                    })
-                  }
-                >
-                  群青墨
-                </button>
+                <span style={{ fontSize: 12, fontWeight: 700, padding: '0 6px' }}>
+                  已圈选 {lassoTotalCount} 项 · 拖框移位
+                </span>
+                {lassoIds.length > 0 && (
+                  <>
+                    <button className="btn-primary" style={{ height: 28, fontSize: 12, padding: '0 10px' }} disabled={ocrBusy} onClick={() => void handleRecognizeLassoToCard()}>
+                      <FunctionIcon size={13} weight="bold" />
+                      <span>{ocrBusy ? '识别中...' : '识为公式卡'}</span>
+                    </button>
+                    <button
+                      className="btn-secondary"
+                      style={{ height: 28, fontSize: 12, padding: '0 10px' }}
+                      onClick={() => {
+                        const picked = doc.strokes.filter((s) => lassoIds.includes(s.id));
+                        const pts = picked.flatMap((s) => s.points);
+                        const cx = pts.length ? (Math.min(...pts.map((p) => p.x)) + Math.max(...pts.map((p) => p.x))) / 2 - 60 : 200;
+                        const cy = pts.length ? (Math.min(...pts.map((p) => p.y)) + Math.max(...pts.map((p) => p.y))) / 2 - 20 : 200;
+                        addFreeCard(cx, cy);
+                        clearLassoTargets();
+                      }}
+                    >
+                      <Plus size={12} />
+                      <span>转空白卡</span>
+                    </button>
+                    <button
+                      className="btn-secondary"
+                      style={{ height: 28, fontSize: 12, padding: '0 10px' }}
+                      onClick={() =>
+                        commitDoc({
+                          ...doc,
+                          strokes: doc.strokes.map((s) => (lassoIds.includes(s.id) ? { ...s, color: '#2351C6' } : s))
+                        })
+                      }
+                    >
+                      群青墨
+                    </button>
+                  </>
+                )}
                 <button
                   className="btn-secondary"
                   style={{ height: 28, fontSize: 12, padding: '0 10px', color: 'var(--danger)' }}
-                  onClick={() => {
-                    commitDoc({ ...doc, strokes: doc.strokes.filter((s) => !lassoIds.includes(s.id)) });
-                    setLassoIds([]);
-                  }}
+                  onClick={deleteLassoTargets}
                 >
                   删除
+                </button>
+                <button
+                  type="button"
+                  className="icon-round-btn"
+                  style={{ width: 26, height: 26 }}
+                  onClick={clearLassoTargets}
+                  title="取消圈选"
+                >
+                  <X size={13} />
                 </button>
               </>
             )}

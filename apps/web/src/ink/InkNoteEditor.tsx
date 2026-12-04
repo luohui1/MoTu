@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   CaretLeft,
   CaretRight,
@@ -35,7 +35,8 @@ import {
   StickyNoteItem,
   StrokeTool
 } from '../types';
-import { drawInkStroke, exportInkPagePng, hitTestStroke } from './strokeRenderer';
+import { drawFadingLaserTrails, drawInkStroke, exportInkPagePng, hitTestStroke } from './strokeRenderer';
+import { useLaserTrails } from './useLaserTrails';
 import { paperBackgroundStyle } from '../store/paperStyle';
 import { useDismiss } from '../hooks/useDismiss';
 import { pointerTool } from './pointerTool';
@@ -146,9 +147,18 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   const [inkZoom, setInkZoom] = useState(1);
 
   const [titleDraft, setTitleDraft] = useState(note.title);
-  const [lassoIds, setLassoIds] = useState<string[]>([]);
+  const [inkLasso, setInkLasso] = useState<{
+    strokeIds: string[];
+    shapeIds: string[];
+    formulaIds: string[];
+    stickyIds: string[];
+    mediaIds: string[];
+  }>({ strokeIds: [], shapeIds: [], formulaIds: [], stickyIds: [], mediaIds: [] });
+  const lassoIds = inkLasso.strokeIds;
+  const clearInkLasso = () =>
+    setInkLasso({ strokeIds: [], shapeIds: [], formulaIds: [], stickyIds: [], mediaIds: [] });
   const [lassoPoly, setLassoPoly] = useState<Array<{ x: number; y: number }>>([]);
-  const [laserStrokes, setLaserStrokes] = useState<InkStroke[]>([]);
+  const { trailsRef: laserTrailsRef, pushLaserTrail } = useLaserTrails(() => redrawCanvas());
   const [maskDraft, setMaskDraft] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const [ocrBusy, setOcrBusy] = useState(false);
   const [ocrMsg, setOcrMsg] = useState('');
@@ -170,12 +180,51 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   const activePaper = papers.find((p) => p.id === activePaperId);
   const paperUrl = activePaper ? (dark ? activePaper.darkUrl : activePaper.lightUrl) : '';
 
+  const inkLassoTotalCount =
+    inkLasso.strokeIds.length +
+    inkLasso.shapeIds.length +
+    inkLasso.formulaIds.length +
+    inkLasso.stickyIds.length +
+    inkLasso.mediaIds.length;
+
+  const inkLassoBounds = useMemo(() => {
+    if (inkLassoTotalCount === 0) return null;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    const expand = (x0: number, y0: number, x1: number, y1: number) => {
+      if (x0 < minX) minX = x0;
+      if (y0 < minY) minY = y0;
+      if (x1 > maxX) maxX = x1;
+      if (y1 > maxY) maxY = y1;
+    };
+    for (const s of curPage.strokes) {
+      if (!inkLasso.strokeIds.includes(s.id)) continue;
+      for (const p of s.points) expand(p.x, p.y, p.x, p.y);
+    }
+    for (const shp of curPage.shapes ?? []) {
+      if (inkLasso.shapeIds.includes(shp.id)) expand(shp.x, shp.y, shp.x + shp.w, shp.y + shp.h);
+    }
+    for (const fw of curPage.formulas ?? []) {
+      if (inkLasso.formulaIds.includes(fw.id)) expand(fw.x, fw.y, fw.x + 136, fw.y + 48);
+    }
+    for (const st of curPage.stickies ?? []) {
+      if (inkLasso.stickyIds.includes(st.id)) expand(st.x, st.y, st.x + st.w, st.y + st.h);
+    }
+    for (const m of curPage.media ?? []) {
+      if (inkLasso.mediaIds.includes(m.id)) expand(m.x, m.y, m.x + m.w, m.y + m.h);
+    }
+    if (!Number.isFinite(minX)) return null;
+    return { x: minX - 10, y: minY - 10, w: maxX - minX + 20, h: maxY - minY + 20 };
+  }, [curPage, inkLasso, inkLassoTotalCount]);
+
   useEffect(() => {
     setTitleDraft(note.title);
   }, [note.id, note.title]);
 
   useEffect(() => {
-    setLassoIds([]);
+    clearInkLasso();
     setLassoPoly([]);
     setSelectedWidget(null);
     setSelectedFormulaId(null);
@@ -359,9 +408,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
         ctx.restore();
       }
     }
-    for (const ls of laserStrokes) {
-      drawInkStroke(ctx, ls);
-    }
+    drawFadingLaserTrails(ctx, laserTrailsRef.current);
     if (activeStrokeRef.current) {
       drawInkStroke(ctx, activeStrokeRef.current, true);
     }
@@ -411,6 +458,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (e.button === 2) return;
+    if ((e.target as Element).closest('[data-lasso-box]')) return;
     const effective = pointerTool(e.pointerType, activeBrush);
     if (effective === 'hand' || inkPointer.current !== null) return;
     if (e.pointerType === 'mouse' && effective !== 'eraser' && effective !== 'lasso' &&
@@ -436,14 +484,12 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     }
 
     if (effective === 'lasso') {
-      if (lassoIds.length > 0 && curPage.strokes.some((s) => lassoIds.includes(s.id) && hitTestStroke(s, pt.x, pt.y, 24))) {
-        draggingLassoRef.current = { startX: pt.x, startY: pt.y };
-        return;
-      }
-      setLassoIds([]);
+      clearInkLasso();
       setLassoPoly([{ x: pt.x, y: pt.y }]);
       return;
     }
+
+    clearInkLasso();
 
     const strokeTool = effective as StrokeTool;
     activeStrokeRef.current = {
@@ -541,23 +587,33 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
       const maxX = Math.max(...xs);
       const minY = Math.min(...ys);
       const maxY = Math.max(...ys);
-      const picked = curPage.strokes
-        .filter((s) => s.points.some((p) => p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY))
-        .map((s) => s.id);
-      setLassoIds(picked);
+      const boxHit = (bx: number, by: number, bw: number, bh: number) => {
+        const ix = Math.max(0, Math.min(bx + bw, maxX) - Math.max(bx, minX));
+        const iy = Math.max(0, Math.min(by + bh, maxY) - Math.max(by, minY));
+        return ix * iy >= Math.max(1, bw * bh) * 0.38;
+      };
+      setInkLasso({
+        strokeIds: curPage.strokes
+          .filter((s) => s.points.some((p) => p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY))
+          .map((s) => s.id),
+        shapeIds: (curPage.shapes ?? []).filter((s) => boxHit(s.x, s.y, s.w, s.h)).map((s) => s.id),
+        formulaIds: (curPage.formulas ?? []).filter((f) => boxHit(f.x, f.y, 136, 48)).map((f) => f.id),
+        stickyIds: (curPage.stickies ?? []).filter((st) => boxHit(st.x, st.y, st.w, st.h)).map((st) => st.id),
+        mediaIds: (curPage.media ?? []).filter((m) => boxHit(m.x, m.y, m.w, m.h)).map((m) => m.id)
+      });
+      setSelectedWidget(null);
+      setSelectedFormulaId(null);
       setLassoPoly([]);
       return;
     }
+    setLassoPoly([]);
 
     const finished = activeStrokeRef.current;
     if (!finished) return;
     activeStrokeRef.current = null;
 
     if (finished.tool === 'laser') {
-      setLaserStrokes((prev) => [...prev, finished]);
-      setTimeout(() => {
-        setLaserStrokes((prev) => prev.filter((x) => x.id !== finished.id));
-      }, 950);
+      pushLaserTrail(finished);
       return;
     }
 
@@ -672,7 +728,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
         Math.round(Math.min(PAGE_H - 90, maxY + 18))
       );
       setOcrMsg(`已转为可编辑公式 (${res.elapsedMs}ms)`);
-      setLassoIds([]);
+      clearInkLasso();
     } catch (e) {
       setOcrMsg(e instanceof Error ? e.message : String(e));
     } finally {
@@ -1095,6 +1151,87 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                   })
                 }
               />
+
+              {inkLassoBounds && (
+                <div
+                  className="lasso-selection-box"
+                  data-lasso-box
+                  style={{
+                    left: inkLassoBounds.x,
+                    top: inkLassoBounds.y,
+                    width: inkLassoBounds.w,
+                    height: inkLassoBounds.h,
+                    zIndex: 28
+                  }}
+                  title="按住虚线框内任意位置即可整体平移所圈元素"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const pid = e.pointerId;
+                    const startX = e.clientX;
+                    const startY = e.clientY;
+                    const baseDoc = docRef.current;
+                    const basePage = baseDoc.pages[pageIdx];
+                    const strokeSet = new Set(inkLasso.strokeIds);
+                    const shapeSet = new Set(inkLasso.shapeIds);
+                    const formulaSet = new Set(inkLasso.formulaIds);
+                    const stickySet = new Set(inkLasso.stickyIds);
+                    const mediaSet = new Set(inkLasso.mediaIds);
+                    let snapshotted = false;
+
+                    const onMove = (ev: PointerEvent) => {
+                      if (ev.pointerId !== pid) return;
+                      const dx = (ev.clientX - startX) / Math.max(0.05, pageScale);
+                      const dy = (ev.clientY - startY) / Math.max(0.05, pageScale);
+                      if (!snapshotted && Math.hypot(ev.clientX - startX, ev.clientY - startY) >= 2) {
+                        snapshotted = true;
+                        setUndoStack((prev) => [...prev.slice(-29), baseDoc]);
+                        setRedoStack([]);
+                      }
+                      const nextPage: InkPage = {
+                        ...basePage,
+                        strokes: basePage.strokes.map((s) =>
+                          strokeSet.has(s.id) || (s.cardId && (stickySet.has(s.cardId) || mediaSet.has(s.cardId)))
+                            ? { ...s, points: s.points.map((q) => ({ ...q, x: q.x + dx, y: q.y + dy })) }
+                            : s
+                        ),
+                        shapes: basePage.shapes?.map((shp) =>
+                          shapeSet.has(shp.id) ? { ...shp, x: Math.round(shp.x + dx), y: Math.round(shp.y + dy) } : shp
+                        ),
+                        formulas: basePage.formulas?.map((fw) =>
+                          formulaSet.has(fw.id) ? { ...fw, x: Math.round(fw.x + dx), y: Math.round(fw.y + dy) } : fw
+                        ),
+                        stickies: basePage.stickies?.map((st) =>
+                          stickySet.has(st.id) ? { ...st, x: Math.round(st.x + dx), y: Math.round(st.y + dy) } : st
+                        ),
+                        media: basePage.media?.map((m) =>
+                          mediaSet.has(m.id) ? { ...m, x: Math.round(m.x + dx), y: Math.round(m.y + dy) } : m
+                        )
+                      };
+                      const nextDoc = {
+                        pages: baseDoc.pages.map((p, idx) => (idx === pageIdx ? nextPage : p))
+                      };
+                      docRef.current = nextDoc;
+                      setDoc(nextDoc);
+                    };
+
+                    const onUp = (ev: PointerEvent) => {
+                      if (ev.pointerId !== pid) return;
+                      window.removeEventListener('pointermove', onMove);
+                      window.removeEventListener('pointerup', onUp, true);
+                      window.removeEventListener('pointercancel', onUp, true);
+                      if (snapshotted) {
+                        onUpdateNote({ inkDoc: docRef.current, updatedAt: Date.now() });
+                      }
+                    };
+                    window.addEventListener('pointermove', onMove);
+                    window.addEventListener('pointerup', onUp, true);
+                    window.addEventListener('pointercancel', onUp, true);
+                  }}
+                >
+                  <span className="lasso-selection-badge">按住整体移动</span>
+                </div>
+              )}
             </div>
 
             {/* 画笔切换或纸面手写捕获透明层（当 isHandMode 时让点击穿透到 CanvasWidgetsOverlay / 纸上按钮，Apple Pencil 则触发落笔） */}
@@ -1227,41 +1364,45 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
         </div>
       )}
 
-      {/* 套索选中浮动条：识别公式贴纸 / 东方墨染 / 删除 */}
-      {(lassoIds.length > 0 || ocrMsg) && (
+      {/* 套索选中浮动条：支持全类型元素整体移动 / 识别公式贴纸 / 东方墨染 / 删除 */}
+      {(inkLassoTotalCount > 0 || ocrMsg) && (
         <div className="lasso-float-pill">
-          {lassoIds.length > 0 && (
+          {inkLassoTotalCount > 0 && (
             <>
               <span style={{ fontSize: 12, fontWeight: 700, padding: '0 6px', fontVariantNumeric: 'tabular-nums' }}>
-                已圈选 {lassoIds.length} 笔
+                已圈选 {inkLassoTotalCount} 项 · 拖框移位
               </span>
-              <button
-                type="button"
-                className="btn-primary"
-                style={{ height: 28, fontSize: 12, padding: '0 10px' }}
-                disabled={ocrBusy}
-                onClick={() => void handleRecognizeLasso()}
-              >
-                <MagicWand size={13} weight="duotone" />
-                <span>{ocrBusy ? '识别中...' : '识别公式贴纸'}</span>
-              </button>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '0 4px' }}>
-                {EASTERN_INKS.slice(0, 4).map((ink) => (
+              {lassoIds.length > 0 && (
+                <>
                   <button
-                    key={ink.hex}
                     type="button"
-                    className="inkwell-dot small"
-                    style={{ background: ink.hex }}
-                    title={`改色：${ink.name}`}
-                    onClick={() =>
-                      patchCurPage((p) => ({
-                        ...p,
-                        strokes: p.strokes.map((s) => (lassoIds.includes(s.id) ? { ...s, color: ink.hex } : s))
-                      }))
-                    }
-                  />
-                ))}
-              </div>
+                    className="btn-primary"
+                    style={{ height: 28, fontSize: 12, padding: '0 10px' }}
+                    disabled={ocrBusy}
+                    onClick={() => void handleRecognizeLasso()}
+                  >
+                    <MagicWand size={13} weight="duotone" />
+                    <span>{ocrBusy ? '识别中...' : '识别公式贴纸'}</span>
+                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '0 4px' }}>
+                    {EASTERN_INKS.slice(0, 4).map((ink) => (
+                      <button
+                        key={ink.hex}
+                        type="button"
+                        className="inkwell-dot small"
+                        style={{ background: ink.hex }}
+                        title={`改色：${ink.name}`}
+                        onClick={() =>
+                          patchCurPage((p) => ({
+                            ...p,
+                            strokes: p.strokes.map((s) => (lassoIds.includes(s.id) ? { ...s, color: ink.hex } : s))
+                          }))
+                        }
+                      />
+                    ))}
+                  </div>
+                </>
+              )}
               <button
                 type="button"
                 className="pencase-action-btn"
@@ -1269,15 +1410,19 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
                 onClick={() => {
                   patchCurPage((p) => ({
                     ...p,
-                    strokes: p.strokes.filter((s) => !lassoIds.includes(s.id))
+                    strokes: p.strokes.filter((s) => !inkLasso.strokeIds.includes(s.id)),
+                    shapes: p.shapes?.filter((shp) => !inkLasso.shapeIds.includes(shp.id)),
+                    formulas: p.formulas?.filter((fw) => !inkLasso.formulaIds.includes(fw.id)),
+                    stickies: p.stickies?.filter((st) => !inkLasso.stickyIds.includes(st.id)),
+                    media: p.media?.filter((m) => !inkLasso.mediaIds.includes(m.id))
                   }));
-                  setLassoIds([]);
+                  clearInkLasso();
                 }}
               >
                 <Trash size={14} />
                 <span>删除</span>
               </button>
-              <button type="button" className="pencase-action-btn" onClick={() => setLassoIds([])} title="取消圈选">
+              <button type="button" className="pencase-action-btn" onClick={clearInkLasso} title="取消圈选">
                 <X size={13} />
               </button>
             </>
