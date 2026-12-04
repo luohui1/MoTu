@@ -127,7 +127,7 @@ const AuthenticatedWorkspace: React.FC<{
       opacity: 1,
       dockPlacement: savedDock.dockPlacement ?? 'bottom',
       dockCollapsed: qPenOpen ? false : Boolean(savedDock.dockCollapsed),
-      dockFreePos: savedDock.dockFreePos ?? null,
+      dockFreePos: null,
       dockScale: typeof savedDock.dockScale === 'number' ? Math.max(0.62, Math.min(1.35, savedDock.dockScale)) : 1
     };
   });
@@ -139,14 +139,14 @@ const AuthenticatedWorkspace: React.FC<{
         JSON.stringify({
           dockPlacement: brushSettings.dockPlacement ?? 'bottom',
           dockCollapsed: Boolean(brushSettings.dockCollapsed),
-          dockFreePos: brushSettings.dockFreePos ?? null,
+          dockFreePos: null,
           dockScale: brushSettings.dockScale ?? 1
         })
       );
     } catch {
       // 忽略无痕模式写入异常
     }
-  }, [brushSettings.dockPlacement, brushSettings.dockCollapsed, brushSettings.dockFreePos, brushSettings.dockScale]);
+  }, [brushSettings.dockPlacement, brushSettings.dockCollapsed, brushSettings.dockScale]);
 
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [toast, setToast] = useState('');

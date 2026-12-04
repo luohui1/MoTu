@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowCounterClockwise,
@@ -87,38 +87,49 @@ function isTextEntryElement(el: Element | null): boolean {
 }
 
 /**
- * 判断拖拽中的笔站是否进入四边磁吸自动停靠热区：
- * - 指针进入左/右 76px 或上 82px / 下 74px 边缘磁吸带：自动触发变形停靠
- * - 或在横排拖移时笔站自身外边缘直接贴靠/推抵屏幕四边（无论手指按在笔站左侧 ⠿、中部还是右侧都能顺滑吸附！）
- * - 处于画布中央腹地：返回 null，松手自由悬浮在当前位置
+ * 计算拖拽松手时的四边磁吸归属（对齐 iPadOS PencilKit 原生交互：松手永远吸附至底/左/右/顶四边之一，绝不卡在画面正中遮挡正文）：
+ * 1. 若笔站外沿已推抵某侧屏幕边缘热区（左/右 56px、顶 76px、底 56px），优先吸附至该边缘；
+ * 2. 否则按指针在容器内的归一化方位距离（左/右/顶/底）自动吸附到最近的一边。
  */
-function detectMagneticEdge(
+function resolveNearestEdge(
   pointerLocalX: number,
   pointerLocalY: number,
   hostW: number,
   hostH: number,
   unclampedBox?: { x: number; y: number; w: number; h: number } | null
-): PenDockPlacement | null {
-  const hits: Array<[PenDockPlacement, number]> = [];
-  if (pointerLocalX <= 76) hits.push(['left', Math.max(0, pointerLocalX)]);
-  if (hostW - pointerLocalX <= 76) hits.push(['right', Math.max(0, hostW - pointerLocalX)]);
-  if (pointerLocalY <= 82) hits.push(['top', Math.max(0, pointerLocalY)]);
-  if (hostH - pointerLocalY <= 74) hits.push(['bottom', Math.max(0, hostH - pointerLocalY)]);
+): PenDockPlacement {
+  const wallHits: Array<[PenDockPlacement, number]> = [];
+  if (pointerLocalX <= 96) wallHits.push(['left', Math.max(0, pointerLocalX)]);
+  if (hostW - pointerLocalX <= 96) wallHits.push(['right', Math.max(0, hostW - pointerLocalX)]);
+  if (pointerLocalY <= 96) wallHits.push(['top', Math.max(0, pointerLocalY)]);
+  if (hostH - pointerLocalY <= 92) wallHits.push(['bottom', Math.max(0, hostH - pointerLocalY)]);
 
   if (unclampedBox) {
-    if (unclampedBox.x <= 22) hits.push(['left', Math.max(0, unclampedBox.x)]);
-    if (unclampedBox.x + unclampedBox.w >= hostW - 22) {
-      hits.push(['right', Math.max(0, hostW - (unclampedBox.x + unclampedBox.w))]);
+    if (unclampedBox.x <= 56) wallHits.push(['left', Math.max(0, unclampedBox.x)]);
+    if (unclampedBox.x + unclampedBox.w >= hostW - 56) {
+      wallHits.push(['right', Math.max(0, hostW - (unclampedBox.x + unclampedBox.w))]);
     }
-    if (unclampedBox.y <= 56) hits.push(['top', Math.max(0, unclampedBox.y)]);
-    if (unclampedBox.y + unclampedBox.h >= hostH - 18) {
-      hits.push(['bottom', Math.max(0, hostH - (unclampedBox.y + unclampedBox.h))]);
+    if (unclampedBox.y <= 76) wallHits.push(['top', Math.max(0, unclampedBox.y)]);
+    if (unclampedBox.y + unclampedBox.h >= hostH - 56) {
+      wallHits.push(['bottom', Math.max(0, hostH - (unclampedBox.y + unclampedBox.h))]);
     }
   }
 
-  if (hits.length === 0) return null;
-  hits.sort((a, b) => a[1] - b[1]);
-  return hits[0][0];
+  if (wallHits.length > 0) {
+    wallHits.sort((a, b) => a[1] - b[1]);
+    return wallHits[0][0];
+  }
+
+  const nx = Math.max(0, Math.min(1, pointerLocalX / Math.max(1, hostW)));
+  const ny = Math.max(0, Math.min(1, pointerLocalY / Math.max(1, hostH)));
+  const candidates: Array<[PenDockPlacement, number]> = [
+    ['bottom', 1 - ny],
+    ['left', nx],
+    ['right', 1 - nx],
+    ['top', ny]
+  ];
+  candidates.sort((a, b) => a[1] - b[1]);
+  return candidates[0][0];
 }
 
 /**
@@ -145,8 +156,6 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
   const [livePos, setLivePos] = useState<{ x: number; y: number } | null>(null);
   const [dragPreviewEdge, setDragPreviewEdge] = useState<PenDockPlacement | null>(null);
   const [liveScale, setLiveScale] = useState<number | null>(null);
-  const [hostSize, setHostSize] = useState<{ w: number; h: number }>({ w: 1024, h: 720 });
-  const [dockUnscaledSize, setDockUnscaledSize] = useState<{ w: number; h: number }>({ w: 480, h: 58 });
   const [keyboardAvoid, setKeyboardAvoid] = useState(false);
 
   const hostRef = useRef<HTMLDivElement>(null);
@@ -167,41 +176,18 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
   const placement: PenDockPlacement = settings.dockPlacement ?? 'bottom';
   const collapsed = Boolean(settings.dockCollapsed);
   const activeScale = liveScale ?? settings.dockScale ?? 1;
-  const freePos = settings.dockFreePos ?? null;
-  const isFree = Boolean(livePos || freePos);
+  const isFree = Boolean(livePos);
   const isVertical = !isFree && (placement === 'left' || placement === 'right');
 
   useEffect(() => {
-    const el = hostRef.current;
-    if (!el) return;
-    const update = () => {
-      setHostSize({ w: Math.max(200, el.clientWidth), h: Math.max(160, el.clientHeight) });
-    };
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  useLayoutEffect(() => {
-    const target = collapsed ? pillRef.current : dockCardRef.current;
-    if (!target) return;
-    const w = target.offsetWidth;
-    const h = target.offsetHeight;
-    if (w > 0 && h > 0 && (w !== dockUnscaledSize.w || h !== dockUnscaledSize.h)) {
-      setDockUnscaledSize({ w, h });
-    }
-  }, [collapsed, isVertical, compact, settings.tool, dockUnscaledSize.w, dockUnscaledSize.h]);
-
-  useEffect(() => {
-    const evaluateKeyboard = () => {
+    const resetViewportScrollIfIdle = () => {
       const active = document.activeElement;
       const inOwnDock = active instanceof Node && Boolean(hostRef.current?.contains(active));
       const textFocused = !inOwnDock && isTextEntryElement(active);
-      const vv = window.visualViewport;
-      const shrunkByKb = Boolean(vv && window.innerHeight - vv.height > 120);
-      const coarse = Boolean(window.matchMedia?.('(pointer: coarse)').matches);
-      setKeyboardAvoid(Boolean(textFocused && (shrunkByKb || coarse)));
+      setKeyboardAvoid(textFocused);
+      if (!textFocused && (window.scrollY !== 0 || window.scrollX !== 0)) {
+        window.scrollTo(0, 0);
+      }
     };
 
     const onFocusIn = (event: FocusEvent) => {
@@ -212,38 +198,28 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
         setPopoverOpen(false);
         setPlaceMenuOpen(false);
       }
-      evaluateKeyboard();
+      resetViewportScrollIfIdle();
     };
 
     const onFocusOut = () => {
-      window.setTimeout(evaluateKeyboard, 30);
+      window.setTimeout(resetViewportScrollIfIdle, 30);
+      window.setTimeout(resetViewportScrollIfIdle, 180);
     };
 
     document.addEventListener('focusin', onFocusIn);
     document.addEventListener('focusout', onFocusOut);
     const vv = window.visualViewport;
-    vv?.addEventListener('resize', evaluateKeyboard);
+    vv?.addEventListener('resize', resetViewportScrollIfIdle);
     return () => {
       document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('focusout', onFocusOut);
-      vv?.removeEventListener('resize', evaluateKeyboard);
+      vv?.removeEventListener('resize', resetViewportScrollIfIdle);
       cancelGripRef.current?.();
       cancelScaleRef.current?.();
     };
   }, []);
 
-  const computedFreeXY = useMemo(() => {
-    if (livePos) return livePos;
-    if (!freePos) return null;
-    const effScale = collapsed ? 1 : activeScale;
-    const scaledW = dockUnscaledSize.w * effScale;
-    const scaledH = dockUnscaledSize.h * effScale;
-    const availW = Math.max(1, hostSize.w - scaledW);
-    const availH = Math.max(1, hostSize.h - scaledH);
-    const x = Math.round(Math.max(8, Math.min(Math.max(8, hostSize.w - scaledW - 8), freePos.xRatio * availW)));
-    const y = Math.round(Math.max(8, Math.min(Math.max(8, hostSize.h - scaledH - 8), freePos.yRatio * availH)));
-    return { x, y };
-  }, [livePos, freePos, collapsed, activeScale, dockUnscaledSize.w, dockUnscaledSize.h, hostSize.w, hostSize.h]);
+  const computedFreeXY = livePos;
 
   const popoverPlacement: PenDockPlacement = useMemo(() => {
     if (!computedFreeXY) return placement;
@@ -337,17 +313,17 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
     const origLeft = boxRect.left - hostRect.left;
     const origTop = boxRect.top - hostRect.top;
     const wasVertical =
-      !settingsRef.current.dockFreePos &&
-      (settingsRef.current.dockPlacement === 'left' || settingsRef.current.dockPlacement === 'right');
+      settingsRef.current.dockPlacement === 'left' || settingsRef.current.dockPlacement === 'right';
     const effScale = collapsed ? 1 : settingsRef.current.dockScale ?? 1;
     const targetHorizW = wasVertical ? (collapsed ? 132 : Math.round(540 * effScale)) : boxRect.width;
     const targetHorizH = wasVertical ? (collapsed ? 38 : Math.round(58 * effScale)) : boxRect.height;
     const startX = e.clientX;
     const startY = e.clientY;
-    const dragThreshold = deferCapture ? 9 : 5;
+    // 在笔头/色点按钮上提高起拖阈值至 26px，杜绝平板触控点击微抖导致误拖整条笔盒
+    const dragThreshold = deferCapture ? 26 : 5;
     let dragged = false;
     let latestPos = { x: origLeft, y: origTop };
-    let latestSnap: PenDockPlacement | null = null;
+    let latestSnap: PenDockPlacement = settingsRef.current.dockPlacement ?? 'bottom';
 
     const clampPos = (rawX: number, rawY: number, w: number, h: number) => ({
       x: Math.round(Math.max(6, Math.min(Math.max(6, hostRect.width - w - 6), rawX))),
@@ -378,7 +354,7 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
         const rawX = wasVertical ? localX - 24 : origLeft + dx;
         const rawY = wasVertical ? localY - targetHorizH / 2 : origTop + dy;
         latestPos = clampPos(rawX, rawY, targetHorizW, targetHorizH);
-        latestSnap = detectMagneticEdge(
+        latestSnap = resolveNearestEdge(
           localX,
           localY,
           hostRect.width,
@@ -423,25 +399,12 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
       setLivePos(null);
       setDragPreviewEdge(null);
       if (dragged) {
-        if (latestSnap) {
-          // 进入四边磁吸区：自动变形并吸附停靠至对应边缘（左/右自动竖向排布）
-          onChange({
-            ...settingsRef.current,
-            dockPlacement: latestSnap,
-            dockFreePos: null
-          });
-        } else {
-          // 位于画布中间区域：自由驻留
-          const availW = Math.max(1, hostRect.width - targetHorizW);
-          const availH = Math.max(1, hostRect.height - targetHorizH);
-          const xRatio = Math.max(0, Math.min(1, latestPos.x / availW));
-          const yRatio = Math.max(0, Math.min(1, latestPos.y / availH));
-          onChange({
-            ...settingsRef.current,
-            dockPlacement: 'bottom',
-            dockFreePos: { xRatio, yRatio }
-          });
-        }
+        // 松手必自动磁吸停靠至最近四边（底 / 左 / 右 / 顶），彻底杜绝停留在页面中间遮挡文档
+        onChange({
+          ...settingsRef.current,
+          dockPlacement: latestSnap,
+          dockFreePos: null
+        });
       } else if (openMenuOnTap) {
         setPopoverOpen(false);
         setPlaceMenuOpen((prev) => !prev);
