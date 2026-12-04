@@ -312,7 +312,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     maxDist: number;
   } | null>(null);
   const lastNodeTapRef = useRef<{ id: string; time: number; x: number; y: number } | null>(null);
-  const portDragMovedRef = useRef(false);
+  const cancelConnectDragRef = useRef<(() => void) | null>(null);
   const touchCardDrag = useRef<{ x: number; y: number; restore: () => MapDocument } | null>(null);
   const editingInputRef = useRef<HTMLInputElement | null>(null);
   const editingEdgeInputRef = useRef<HTMLInputElement | null>(null);
@@ -1137,6 +1137,9 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   };
 
   const handlePinchTakeover = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch' && cancelConnectDragRef.current) {
+      cancelConnectDragRef.current();
+    }
     const drag = touchCardDrag.current;
     const first = dragPointer.current;
     if (e.pointerType !== 'touch' || !drag || first === null || first === e.pointerId) return;
@@ -1815,6 +1818,12 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
+      cancelConnectDragRef.current = null;
+    };
+
+    cancelConnectDragRef.current = () => {
+      cleanup();
+      setActiveLinkDrag(null);
     };
 
     const onCancel = (ev: PointerEvent) => {
@@ -1868,43 +1877,6 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             )
           });
         }
-        return;
-      }
-
-      // 拖到空白画布足够远时：直接在松手处自动新建一个线框并连好！
-      if (mode === 'create' && Math.hypot(latestState.curX - startW.wx, latestState.curY - startW.wy) >= 56) {
-        const newNode: MindNode = {
-          id: uid('node'),
-          parentId: null,
-          title: '',
-          x: Math.round(latestState.curX - 72),
-          y: Math.round(latestState.curY - 25),
-          w: 144,
-          h: 50,
-          shape: 'rounded',
-          fill: 'none',
-          borderW: 2,
-          color: SEMANTIC_COLORS[curDoc.nodes.length % SEMANTIC_COLORS.length].key
-        };
-        const rel: RelationLink = {
-          id: uid('rel'),
-          fromId: fixedId,
-          toId: newNode.id,
-          fromPort: fixedPort,
-          toPort: 'auto',
-          style: defaultRelStyle,
-          dash: 'solid',
-          arrow: 'to',
-          width: 2
-        };
-        commitDoc({
-          ...curDoc,
-          nodes: [...curDoc.nodes, newNode],
-          relations: [...curDoc.relations, rel]
-        });
-        selectNode(newNode.id);
-        setCtxBarHiddenForId(newNode.id);
-        setSelectedRelId(null);
       }
     };
 
@@ -2475,6 +2447,10 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 setSelectedFormulaId(null);
               }
             }}
+            onStartConnect={(shapeId) => {
+              setSelectedWidget(null);
+              setLinkFromId(shapeId);
+            }}
             onChangeShapes={(shapes) => {
               setDoc((d) => {
                 const validIds = new Set(shapes.map((s) => s.id));
@@ -2874,42 +2850,16 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                   </button>
                 )}
 
-                {isSel && !isEdit && isHand && !connectMode && (
+                {isSel && !isEdit && isHand && !connectMode && !linkFromId && !dragState && (
                   <>
-                    {/* + 号：轻点新建子卡片；按住往外拖动则直接拉出连线连接目标框！ */}
+                    {/* + 号：专职新建子卡片 / 同级卡片，不再拦截拖动触发连线，彻底杜绝移动或右下缩放时误触拉线 */}
                     <button
+                      type="button"
                       className="map-port-btn right"
-                      title="点击新增子卡片 (Tab)；按住拖向任意线框直接连线"
-                      onPointerDown={(e) => {
-                        if (pointerTool(e.pointerType, activeBrush) !== 'hand') return;
-                        e.stopPropagation();
-                        portDragMovedRef.current = false;
-                        const sx = e.clientX;
-                        const sy = e.clientY;
-                        const pid = e.pointerId;
-                        const onMove = (ev: PointerEvent) => {
-                          if (ev.pointerId !== pid) return;
-                          if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 9) {
-                            portDragMovedRef.current = true;
-                            cleanup();
-                            startConnectDrag(e, 'create', n.id, 'e');
-                          }
-                        };
-                        const cleanup = () => {
-                          window.removeEventListener('pointermove', onMove);
-                          window.removeEventListener('pointerup', cleanup);
-                          window.removeEventListener('pointercancel', cleanup);
-                        };
-                        window.addEventListener('pointermove', onMove);
-                        window.addEventListener('pointerup', cleanup);
-                        window.addEventListener('pointercancel', cleanup);
-                      }}
+                      title="点击新增子卡片 (Tab)"
+                      onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (portDragMovedRef.current) {
-                          portDragMovedRef.current = false;
-                          return;
-                        }
                         if (pointerTool((e.nativeEvent as PointerEvent).pointerType || 'mouse', activeBrush) !== 'hand') return;
                         addChildCard(n.id);
                       }}
@@ -2918,30 +2868,10 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                     </button>
                     {n.parentId && (
                       <button
+                        type="button"
                         className="map-port-btn bottom"
-                        title="点击新增同级卡片 (Enter)；按住拖向任意线框直接连线"
-                        onPointerDown={(e) => {
-                          if (pointerTool(e.pointerType, activeBrush) !== 'hand') return;
-                          e.stopPropagation();
-                          const sx = e.clientX;
-                          const sy = e.clientY;
-                          const pid = e.pointerId;
-                          const onMove = (ev: PointerEvent) => {
-                            if (ev.pointerId !== pid) return;
-                            if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 9) {
-                              cleanup();
-                              startConnectDrag(e, 'create', n.id, 's');
-                            }
-                          };
-                          const cleanup = () => {
-                            window.removeEventListener('pointermove', onMove);
-                            window.removeEventListener('pointerup', cleanup);
-                            window.removeEventListener('pointercancel', cleanup);
-                          };
-                          window.addEventListener('pointermove', onMove);
-                          window.addEventListener('pointerup', cleanup);
-                          window.addEventListener('pointercancel', cleanup);
-                        }}
+                        title="点击新增同级卡片 (Enter)"
+                        onPointerDown={(e) => e.stopPropagation()}
                         onClick={(e) => {
                           e.stopPropagation();
                           if (pointerTool((e.nativeEvent as PointerEvent).pointerType || 'mouse', activeBrush) !== 'hand') return;
@@ -3010,15 +2940,10 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
                 );
               })()}
 
-              {/* 四边连线圆点锚点：连线模式/拖拽中展示全部线框端口，平常仅在当前选中框四边浮现 */}
+              {/* 四边连线圆点锚点：仅在用户明确开启「连线」模式、发起「连线」或改接已有连线时展示，日常移动/缩放完全无遮挡零误触 */}
               {(() => {
                 const showAllPorts = connectMode || Boolean(linkFromId) || Boolean(activeLinkDrag);
-                const activeBoxId = selectedId ?? selectedFrameId ?? selectedWidget?.id ?? null;
-                const boxesToRenderPorts = showAllPorts
-                  ? [...allBoxesMap.values()]
-                  : activeBoxId && !editingId && allBoxesMap.has(activeBoxId)
-                    ? [allBoxesMap.get(activeBoxId)!]
-                    : [];
+                const boxesToRenderPorts = showAllPorts ? [...allBoxesMap.values()] : [];
                 return boxesToRenderPorts.map((box) =>
                   (['n', 's', 'w', 'e'] as const).map((side) => {
                     const pt = getBoxPortPoint(box, side);
@@ -3898,6 +3823,13 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             <button onClick={() => openInlineMathForNode(selectedNode.id)} title="在当前卡片插入或编辑公式">
               <FunctionIcon size={14} />
               <span>公式</span>
+            </button>
+            <button
+              onClick={() => setLinkFromId(selectedNode.id)}
+              title="连接到其他卡片或图形"
+            >
+              <ArrowBendUpRight size={14} />
+              <span>连线</span>
             </button>
             <button
               onClick={() => {

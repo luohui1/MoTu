@@ -234,7 +234,7 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
 
   const previewPath = useMemo(
     () =>
-      buildPreviewStrokePath(264, 56, {
+      buildPreviewStrokePath(248, 42, {
         tool: activePenForPreview,
         size: settings.size,
         thinning: settings.thinning,
@@ -683,7 +683,7 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
                   transition={{ type: 'spring', stiffness: 460, damping: 30 }}
                 >
                   <div className="brush-popover-head">
-                    <strong>{TOOL_LABELS[activePenForPreview]} · 笔触物理调节</strong>
+                    <strong>{TOOL_LABELS[activePenForPreview]}</strong>
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                       <span className="brush-val-chip">{settings.size.toFixed(1)} px</span>
                       <button
@@ -699,15 +699,43 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
                   </div>
 
                   <div className="brush-preview-box">
-                    <svg width="264" height="56" viewBox="0 0 264 56">
+                    <svg width="248" height="42" viewBox="0 0 248 42">
                       <path d={previewPath} fill={displayInk} fillOpacity={settings.opacity} />
                     </svg>
                   </div>
 
+                  {/* 五档常用粗细一键点选 */}
+                  <div className="brush-size-presets">
+                    {[1.8, 3.0, 4.5, 7.5, 12].map((preset) => {
+                      const isCur = Math.abs(settings.size - preset) < 0.35;
+                      const dotR = Math.min(13, Math.max(3.5, preset * 1.05));
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          className={`brush-size-pill ${isCur ? 'active' : ''}`}
+                          onClick={() => onChange({ ...settings, size: preset })}
+                          title={`${preset} px`}
+                        >
+                          <span
+                            style={{
+                              width: dotR,
+                              height: dotR,
+                              borderRadius: '50%',
+                              background: isCur ? 'var(--accent)' : displayInk,
+                              opacity: Math.max(0.55, settings.opacity)
+                            }}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+
                   <div className="brush-sliders">
                     <label className="brush-slider-row">
-                      <span>笔幅粗细</span>
+                      <span>粗细</span>
                       <input
+                        className="liquid-range"
                         type="range"
                         min={1.5}
                         max={18}
@@ -717,33 +745,11 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
                       />
                       <span>{settings.size.toFixed(1)}</span>
                     </label>
+
                     <label className="brush-slider-row">
-                      <span>压感锋芒</span>
+                      <span>浓淡</span>
                       <input
-                        type="range"
-                        min={0}
-                        max={0.95}
-                        step={0.05}
-                        value={settings.thinning}
-                        onChange={(e) => onChange({ ...settings, thinning: Number(e.target.value) })}
-                      />
-                      <span>{Math.round(settings.thinning * 100)}%</span>
-                    </label>
-                    <label className="brush-slider-row">
-                      <span>流线防抖</span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={0.88}
-                        step={0.04}
-                        value={settings.streamline}
-                        onChange={(e) => onChange({ ...settings, streamline: Number(e.target.value) })}
-                      />
-                      <span>{Math.round(settings.streamline * 100)}%</span>
-                    </label>
-                    <label className="brush-slider-row">
-                      <span>墨水浓淡</span>
-                      <input
+                        className="liquid-range"
                         type="range"
                         min={0.18}
                         max={1}
@@ -754,6 +760,33 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
                       <span>{Math.round(settings.opacity * 100)}%</span>
                     </label>
                   </div>
+
+                  {activePenForPreview !== 'highlighter' && (
+                    <div className="brush-feel-row">
+                      <span>笔感</span>
+                      <div className="brush-feel-seg">
+                        {(
+                          [
+                            ['利落', 0.18, 0.36],
+                            ['标准', 0.58, 0.52],
+                            ['锋芒', 0.85, 0.64]
+                          ] as Array<[string, number, number]>
+                        ).map(([lbl, th, sl]) => {
+                          const activeFeel = Math.abs(settings.thinning - th) < 0.18;
+                          return (
+                            <button
+                              key={lbl}
+                              type="button"
+                              className={activeFeel ? 'active' : ''}
+                              onClick={() => onChange({ ...settings, thinning: th, streamline: sl })}
+                            >
+                              {lbl}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   <div className="brush-ink-palette">
                     {EASTERN_INKS.map((ink) => {
@@ -770,13 +803,14 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
                         />
                       );
                     })}
-                    <input
-                      type="color"
-                      value={settings.color}
-                      onChange={(e) => onChange({ ...settings, color: e.target.value })}
-                      title="自定义调色"
-                      className="inkwell-picker"
-                    />
+                    <label className="inkwell-picker-wrap" title="自定义墨色">
+                      <input
+                        type="color"
+                        value={settings.color}
+                        onChange={(e) => onChange({ ...settings, color: e.target.value })}
+                        className="inkwell-picker"
+                      />
+                    </label>
                   </div>
                 </motion.div>
               </div>

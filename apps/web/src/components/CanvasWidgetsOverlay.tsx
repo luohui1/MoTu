@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowsClockwise, Copy, DotsSixVertical, PencilSimple, Trash, X } from '@phosphor-icons/react';
+import { ArrowBendUpRight, ArrowsClockwise, Copy, DotsSixVertical, PencilSimple, Trash, X } from '@phosphor-icons/react';
 import {
   CanvasMediaItem,
   InkShapeItem,
@@ -54,6 +54,7 @@ interface CanvasWidgetsOverlayProps {
   allowHtmlRelink?: boolean;
   onChangeStickies: (next: StickyNoteItem[], preview?: boolean) => void;
   onCardDragEnd?: (kind: 'media' | 'sticky', initial: CardBox) => void;
+  onStartConnect?: (shapeId: string) => void;
 }
 
 interface DragSession {
@@ -144,7 +145,8 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
   onChangeMedia,
   allowHtmlRelink = false,
   onChangeStickies,
-  onCardDragEnd
+  onCardDragEnd,
+  onStartConnect
 }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
@@ -930,6 +932,19 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                       </>
                     )}
 
+                    {onStartConnect && (
+                      <button
+                        type="button"
+                        className="pencase-action-btn"
+                        style={{ height: 22, padding: '0 6px', fontSize: 11 }}
+                        onClick={() => onStartConnect(shp.id)}
+                        title="连接到其他卡片或图形"
+                      >
+                        <ArrowBendUpRight size={12} />
+                        <span>连线</span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       className="pencase-action-btn"
@@ -954,9 +969,7 @@ export const CanvasWidgetsOverlay: React.FC<CanvasWidgetsOverlayProps> = ({
                   </div>
                 )}
 
-                {!shp.parametric && (
-                  <CardResizeHandles onResize={(e, corner) => startDrag(e, 'shape', 'resize', shp, corner)} />
-                )}
+                <CardResizeHandles onResize={(e, corner) => startDrag(e, 'shape', 'resize', shp, corner)} />
               </>
             )}
           </div>
