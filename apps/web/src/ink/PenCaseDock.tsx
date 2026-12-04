@@ -12,21 +12,50 @@ import {
   DotsSixVertical,
   X
 } from '@phosphor-icons/react';
-import { ActiveCanvasTool, BrushSettings, PenDockPlacement, StrokeTool } from '../types';
+import { ActiveCanvasTool, BrushSettings, PenDockPlacement, PenSlotConfig, StrokeTool } from '../types';
 import { PenNibSvg } from './PenNibSvg';
 import { buildPreviewStrokePath } from './strokeRenderer';
 import { useDismiss } from '../hooks/useDismiss';
 
 export const EASTERN_INKS: Array<{ hex: string; name: string }> = [
   { hex: '#1C1B19', name: '松烟黑' },
-  { hex: '#2351C6', name: '群青蓝' },
-  { hex: '#D63E49', name: '朱砂红' },
-  { hex: '#1D9A6C', name: '竹青绿' },
-  { hex: '#D98816', name: '藤黄琥珀' },
-  { hex: '#6E3CBC', name: '紫檀紫' },
-  { hex: '#0E9488', name: '青碧蓝' },
-  { hex: '#F3F4F6', name: '月白浅墨' }
+  { hex: '#2563EB', name: '群青蓝' },
+  { hex: '#DC2626', name: '朱砂红' },
+  { hex: '#16A34A', name: '竹青绿' },
+  { hex: '#D97706', name: '藤黄琥珀' },
+  { hex: '#7C3AED', name: '紫檀紫' },
+  { hex: '#0D9488', name: '青碧蓝' },
+  { hex: '#64748B', name: '石墨灰' }
 ];
+
+export const HIGHLIGHTER_INKS: Array<{ hex: string; name: string }> = [
+  { hex: '#FACC15', name: '柠檬荧光黄' },
+  { hex: '#4ADE80', name: '薄荷荧光绿' },
+  { hex: '#38BDF8', name: '晴空荧光蓝' },
+  { hex: '#F472B6', name: '樱花荧光粉' },
+  { hex: '#C084FC', name: '丁香荧光紫' },
+  { hex: '#FB923C', name: '蜜桃荧光橙' },
+  { hex: '#2DD4BF', name: '冰透青柠' },
+  { hex: '#FDE047', name: '柔和鹅黄' }
+];
+
+export function buildDefaultPenConfigs(dark: boolean): Record<StrokeTool, PenSlotConfig> {
+  return {
+    fountain: { color: dark ? '#F1F5F9' : '#1C1B19', size: 3.2, thinning: 0.62, streamline: 0.52, opacity: 1 },
+    ballpoint: { color: '#2563EB', size: 2.2, thinning: 0.14, streamline: 0.44, opacity: 1 },
+    brush: { color: '#DC2626', size: 5.5, thinning: 0.85, streamline: 0.58, opacity: 1 },
+    pencil: { color: dark ? '#CBD5E1' : '#475569', size: 3.0, thinning: 0.38, streamline: 0.25, opacity: 0.84 },
+    highlighter: { color: '#FACC15', size: 15, thinning: 0, streamline: 0.68, opacity: 0.36 },
+    laser: { color: '#EF4444', size: 4.5, thinning: 0.22, streamline: 0.6, opacity: 0.96 },
+    mask: { color: '#D97706', size: 12, thinning: 0, streamline: 0.5, opacity: 0.88 }
+  };
+}
+
+function resolvePenSlot(settings: BrushSettings, tool: StrokeTool, dark: boolean): PenSlotConfig {
+  const saved = settings.penConfigs?.[tool];
+  if (saved) return saved;
+  return buildDefaultPenConfigs(dark)[tool];
+}
 
 const TOOL_LABELS: Record<ActiveCanvasTool, string> = {
   hand: '手势移卡',
@@ -69,7 +98,7 @@ interface PenCaseDockProps {
   initialPopoverOpen?: boolean;
 }
 
-const PEN_TOOLS: StrokeTool[] = ['fountain', 'brush', 'ballpoint', 'pencil', 'highlighter'];
+const PEN_TOOLS: StrokeTool[] = ['fountain', 'ballpoint', 'brush', 'pencil', 'highlighter', 'laser'];
 
 function isPenTool(tool: ActiveCanvasTool): tool is StrokeTool {
   return PEN_TOOLS.includes(tool as StrokeTool);
@@ -227,20 +256,36 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
   }, [computedFreeXY, placement]);
 
   const toolsList: ActiveCanvasTool[] = allowMask
-    ? ['hand', 'fountain', 'brush', 'ballpoint', 'pencil', 'highlighter', 'mask', 'eraser', 'lasso']
-    : ['hand', 'fountain', 'brush', 'ballpoint', 'pencil', 'highlighter', 'eraser', 'lasso'];
+    ? ['hand', 'fountain', 'ballpoint', 'brush', 'pencil', 'highlighter', 'laser', 'mask', 'eraser', 'lasso']
+    : ['hand', 'fountain', 'ballpoint', 'brush', 'pencil', 'highlighter', 'laser', 'eraser', 'lasso'];
 
   const activePenForPreview: StrokeTool = isPenTool(settings.tool) ? settings.tool : settings.lastPen;
+  const activeSlotCfg = resolvePenSlot(settings, activePenForPreview, dark);
+
+  /** 仅修改当前选中（或最近一支）画笔自身的独立墨色、粗细、浓淡与笔锋，绝不污染其他笔 */
+  const patchActivePen = (patch: Partial<PenSlotConfig>) => {
+    const targetPen = activePenForPreview;
+    const prevSlot = resolvePenSlot(settings, targetPen, dark);
+    const nextSlot: PenSlotConfig = { ...prevSlot, ...patch };
+    onChange({
+      ...settings,
+      ...nextSlot,
+      penConfigs: {
+        ...settings.penConfigs,
+        [targetPen]: nextSlot
+      }
+    });
+  };
 
   const previewPath = useMemo(
     () =>
       buildPreviewStrokePath(248, 42, {
         tool: activePenForPreview,
-        size: settings.size,
-        thinning: settings.thinning,
-        streamline: settings.streamline
+        size: activeSlotCfg.size,
+        thinning: activeSlotCfg.thinning,
+        streamline: activeSlotCfg.streamline
       }),
-    [activePenForPreview, settings.size, settings.thinning, settings.streamline]
+    [activePenForPreview, activeSlotCfg.size, activeSlotCfg.thinning, activeSlotCfg.streamline]
   );
 
   const setPlacement = (edge: PenDockPlacement) => {
@@ -274,17 +319,17 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
     }
     setPopoverOpen(false);
     if (isPenTool(t)) {
-      const defaults: Partial<BrushSettings> =
-        t === 'brush'
-          ? { thinning: 0.84, streamline: 0.58, opacity: 1 }
-          : t === 'highlighter'
-            ? { thinning: 0, streamline: 0.68, opacity: 0.34 }
-            : t === 'ballpoint'
-              ? { thinning: 0.14, streamline: 0.44, opacity: 1 }
-              : t === 'pencil'
-                ? { thinning: 0.36, streamline: 0.25, opacity: 0.78 }
-                : { thinning: 0.62, streamline: 0.52, opacity: 1 };
-      onChange({ ...settings, ...defaults, tool: t, lastPen: t });
+      const slot = resolvePenSlot(settings, t, dark);
+      onChange({
+        ...settings,
+        ...slot,
+        tool: t,
+        lastPen: t,
+        penConfigs: {
+          ...settings.penConfigs,
+          [t]: slot
+        }
+      });
     } else {
       onChange({ ...settings, tool: t });
     }
@@ -514,8 +559,10 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
       <CaretDown size={15} weight="bold" />
     );
 
-  const displayInk = settings.color === '#1C1B19' && dark ? '#E8EAEF' : settings.color;
-  const displayedQuickInks = isVertical ? EASTERN_INKS.slice(0, 3) : EASTERN_INKS.slice(0, 4);
+  const formatDisplayInk = (hex: string) => (hex.toLowerCase() === '#1c1b19' && dark ? '#E8EAEF' : hex);
+  const displayInk = formatDisplayInk(activeSlotCfg.color);
+  const activePalette = activePenForPreview === 'highlighter' ? HIGHLIGHTER_INKS : EASTERN_INKS;
+  const displayedQuickInks = isVertical ? activePalette.slice(0, 3) : activePalette.slice(0, 4);
 
   const toolSlotAnim = (active: boolean) => {
     if (!isFree && placement === 'left') {
@@ -685,7 +732,7 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
                   <div className="brush-popover-head">
                     <strong>{TOOL_LABELS[activePenForPreview]}</strong>
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                      <span className="brush-val-chip">{settings.size.toFixed(1)} px</span>
+                      <span className="brush-val-chip">{activeSlotCfg.size.toFixed(1)} px</span>
                       <button
                         type="button"
                         className="icon-round-btn"
@@ -700,21 +747,23 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
 
                   <div className="brush-preview-box">
                     <svg width="248" height="42" viewBox="0 0 248 42">
-                      <path d={previewPath} fill={displayInk} fillOpacity={settings.opacity} />
+                      <path d={previewPath} fill={displayInk} fillOpacity={activeSlotCfg.opacity} />
                     </svg>
                   </div>
 
-                  {/* 五档常用粗细一键点选 */}
+                  {/* 五档常用粗细一键点选（荧光笔提供更宽马克档位） */}
                   <div className="brush-size-presets">
-                    {[1.8, 3.0, 4.5, 7.5, 12].map((preset) => {
-                      const isCur = Math.abs(settings.size - preset) < 0.35;
-                      const dotR = Math.min(13, Math.max(3.5, preset * 1.05));
+                    {(activePenForPreview === 'highlighter' ? [8, 12, 16, 22, 28] : [1.8, 3.0, 4.5, 7.5, 12]).map((preset) => {
+                      const isCur = Math.abs(activeSlotCfg.size - preset) < 0.35;
+                      const dotR = activePenForPreview === 'highlighter'
+                        ? Math.min(14, Math.max(5, preset * 0.48))
+                        : Math.min(13, Math.max(3.5, preset * 1.05));
                       return (
                         <button
                           key={preset}
                           type="button"
                           className={`brush-size-pill ${isCur ? 'active' : ''}`}
-                          onClick={() => onChange({ ...settings, size: preset })}
+                          onClick={() => patchActivePen({ size: preset })}
                           title={`${preset} px`}
                         >
                           <span
@@ -723,7 +772,7 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
                               height: dotR,
                               borderRadius: '50%',
                               background: isCur ? 'var(--accent)' : displayInk,
-                              opacity: Math.max(0.55, settings.opacity)
+                              opacity: Math.max(0.55, activeSlotCfg.opacity)
                             }}
                           />
                         </button>
@@ -737,13 +786,13 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
                       <input
                         className="liquid-range"
                         type="range"
-                        min={1.5}
-                        max={18}
+                        min={activePenForPreview === 'highlighter' ? 6 : 1.2}
+                        max={activePenForPreview === 'highlighter' ? 32 : 18}
                         step={0.5}
-                        value={settings.size}
-                        onChange={(e) => onChange({ ...settings, size: Number(e.target.value) })}
+                        value={activeSlotCfg.size}
+                        onChange={(e) => patchActivePen({ size: Number(e.target.value) })}
                       />
-                      <span>{settings.size.toFixed(1)}</span>
+                      <span>{activeSlotCfg.size.toFixed(1)}</span>
                     </label>
 
                     <label className="brush-slider-row">
@@ -751,17 +800,17 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
                       <input
                         className="liquid-range"
                         type="range"
-                        min={0.18}
-                        max={1}
+                        min={0.16}
+                        max={activePenForPreview === 'highlighter' ? 0.65 : 1}
                         step={0.04}
-                        value={settings.opacity}
-                        onChange={(e) => onChange({ ...settings, opacity: Number(e.target.value) })}
+                        value={activeSlotCfg.opacity}
+                        onChange={(e) => patchActivePen({ opacity: Number(e.target.value) })}
                       />
-                      <span>{Math.round(settings.opacity * 100)}%</span>
+                      <span>{Math.round(activeSlotCfg.opacity * 100)}%</span>
                     </label>
                   </div>
 
-                  {activePenForPreview !== 'highlighter' && (
+                  {activePenForPreview !== 'highlighter' && activePenForPreview !== 'laser' && (
                     <div className="brush-feel-row">
                       <span>笔感</span>
                       <div className="brush-feel-seg">
@@ -772,13 +821,13 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
                             ['锋芒', 0.85, 0.64]
                           ] as Array<[string, number, number]>
                         ).map(([lbl, th, sl]) => {
-                          const activeFeel = Math.abs(settings.thinning - th) < 0.18;
+                          const activeFeel = Math.abs(activeSlotCfg.thinning - th) < 0.18;
                           return (
                             <button
                               key={lbl}
                               type="button"
                               className={activeFeel ? 'active' : ''}
-                              onClick={() => onChange({ ...settings, thinning: th, streamline: sl })}
+                              onClick={() => patchActivePen({ thinning: th, streamline: sl })}
                             >
                               {lbl}
                             </button>
@@ -789,25 +838,25 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
                   )}
 
                   <div className="brush-ink-palette">
-                    {EASTERN_INKS.map((ink) => {
-                      const actual = ink.hex === '#1C1B19' && dark ? '#F1F2F4' : ink.hex;
-                      const activeInk = settings.color.toLowerCase() === actual.toLowerCase();
+                    {activePalette.map((ink) => {
+                      const actual = ink.hex === '#1C1B19' && dark ? '#F1F2F9' : ink.hex;
+                      const activeInk = activeSlotCfg.color.toLowerCase() === actual.toLowerCase();
                       return (
                         <button
                           key={ink.hex}
                           type="button"
                           className={`inkwell-dot ${activeInk ? 'active' : ''}`}
                           style={{ background: actual }}
-                          onClick={() => onChange({ ...settings, color: actual })}
+                          onClick={() => patchActivePen({ color: actual })}
                           title={ink.name}
                         />
                       );
                     })}
-                    <label className="inkwell-picker-wrap" title="自定义墨色">
+                    <label className="inkwell-picker-wrap" title="为此笔单独设定自定义墨色">
                       <input
                         type="color"
-                        value={settings.color}
-                        onChange={(e) => onChange({ ...settings, color: e.target.value })}
+                        value={activeSlotCfg.color}
+                        onChange={(e) => patchActivePen({ color: e.target.value })}
                         className="inkwell-picker"
                       />
                     </label>
@@ -854,12 +903,16 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
               {toolsList.map((t) => {
                 const active = settings.tool === t;
                 const needRotate = t !== 'hand' && svgRotateDeg !== 0;
+                const slotInk = isPenTool(t)
+                  ? formatDisplayInk(resolvePenSlot(settings, t, dark).color)
+                  : displayInk;
                 return (
                   <motion.button
                     key={t}
                     type="button"
+                    data-pen-tool={t}
                     className={`pencase-slot ${active ? 'active' : ''}`}
-                    title={`${TOOL_LABELS[t]}${active && isPenTool(t) ? '（再点调笔锋参数）' : ''}`}
+                    title={`${TOOL_LABELS[t]}${active && isPenTool(t) ? '（再点单独调此笔颜色与粗细）' : ''}`}
                     onClick={() => selectTool(t)}
                     animate={toolSlotAnim(active)}
                     whileTap={{ scale: 0.94 }}
@@ -873,7 +926,7 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
                         transform: needRotate ? `rotate(${svgRotateDeg}deg)` : undefined
                       }}
                     >
-                      <PenNibSvg tool={t} inkColor={displayInk} active={active} placement={isFree ? 'bottom' : placement} />
+                      <PenNibSvg tool={t} inkColor={slotInk} active={active} placement={isFree ? 'bottom' : placement} />
                     </span>
                   </motion.button>
                 );
@@ -886,16 +939,16 @@ export const PenCaseDock: React.FC<PenCaseDockProps> = ({
               <>
                 <div className="pencase-quick-inks">
                   {displayedQuickInks.map((ink) => {
-                    const actual = ink.hex === '#1C1B19' && dark ? '#F1F2F4' : ink.hex;
-                    const activeInk = settings.color.toLowerCase() === actual.toLowerCase();
+                    const actual = ink.hex === '#1C1B19' && dark ? '#F1F2F9' : ink.hex;
+                    const activeInk = activeSlotCfg.color.toLowerCase() === actual.toLowerCase();
                     return (
                       <button
                         key={ink.hex}
                         type="button"
                         className={`inkwell-dot small ${activeInk ? 'active' : ''}`}
                         style={{ background: actual }}
-                        onClick={() => onChange({ ...settings, color: actual })}
-                        title={ink.name}
+                        onClick={() => patchActivePen({ color: actual })}
+                        title={`当前画笔（${TOOL_LABELS[activePenForPreview]}）：${ink.name}`}
                       />
                     );
                   })}

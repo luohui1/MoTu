@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import * as pdfjsLib from 'pdfjs-dist';
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import {
   BookOpenText,
   CaretLeft,
@@ -47,7 +47,19 @@ import { buildSampleLecturePdfBytes } from './samplePdf';
 import { MediaInsertResult, MediaModalMode } from '../components/MediaInsertModal';
 import type { HtmlCardInsertHandler } from '../components/HtmlCard';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = './pdf.worker.min.mjs';
+function resolveAssetUrl(relPath: string): string {
+  try {
+    return new URL(relPath, window.location.href).href;
+  } catch {
+    return relPath;
+  }
+}
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = resolveAssetUrl('./pdf.worker.min.mjs');
+
+const PDF_MIN_SCALE = 0.15;
+const PDF_MAX_SCALE = 6.0;
+const clampPdfScale = (v: number) => Math.min(PDF_MAX_SCALE, Math.max(PDF_MIN_SCALE, Number(v.toFixed(2))));
 
 interface StudySetWorkspaceProps {
   note: NoteItem;
@@ -151,7 +163,11 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
   const activeStrokeRef = useRef<InkStroke | null>(null);
   const inkPointerRef = useRef<number | null>(null);
   const touchPanRef = useRef<{ id: number; x: number; y: number } | null>(null);
+  const pinchTouchMapRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchBaseRef = useRef<{ dist: number; scale: number } | null>(null);
   const draggingLassoRef = useRef<{ startX: number; startY: number } | null>(null);
+  const activeRenderTaskRef = useRef<{ cancel: () => void; promise: Promise<void> } | null>(null);
+  const renderChainRef = useRef<Promise<void>>(Promise.resolve());
 
   const hasPdfSource = Boolean(study.pdfBlobKey || study.isSamplePdf);
   const curStrokes = study.pageStrokes?.[activePage] ?? [];
@@ -265,11 +281,25 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
           setLoadingPdfMsg('原 PDF 文件未找到，请重新选择本地 PDF。');
           return;
         }
-        loadingTask = pdfjsLib.getDocument({
-          data: bytes,
-          standardFontDataUrl: './pdf_standard_fonts/'
-        });
-        const docProxy = await loadingTask.promise;
+        const openWithOpts = (disableWorker: boolean) =>
+          pdfjsLib.getDocument({
+            data: new Uint8Array(bytes),
+            cMapUrl: resolveAssetUrl('./pdf_cmaps/'),
+            cMapPacked: true,
+            standardFontDataUrl: resolveAssetUrl('./pdf_standard_fonts/'),
+            wasmUrl: resolveAssetUrl('./pdf_wasm/'),
+            isOffscreenCanvasSupported: false,
+            ...(disableWorker ? { disableWorker: true } : {})
+          } as Parameters<typeof pdfjsLib.getDocument>[0]);
+
+        let docProxy: pdfjsLib.PDFDocumentProxy;
+        try {
+          loadingTask = openWithOpts(false);
+          docProxy = await loadingTask.promise;
+        } catch {
+          loadingTask = openWithOpts(true);
+          docProxy = await loadingTask.promise;
+        }
         if (cancelled) return;
         setPdfDoc(docProxy);
         setTotalPages(docProxy.numPages);
@@ -288,12 +318,15 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
     };
   }, [study.pdfBlobKey, study.isSamplePdf]);
 
-  // 渲染当前 PDF 页与对齐可选择文本层
+  // 串行渲染当前 PDF 页与对齐可选择文本层（避免同一 Canvas 并发渲染冲突及平板 16MP 画布上限溢出）
   useEffect(() => {
     if (!pdfDoc) return;
     let cancelled = false;
-    let activeRenderTask: { cancel: () => void; promise: Promise<void> } | null = null;
-    void (async () => {
+    activeRenderTaskRef.current?.cancel();
+
+    const run = async () => {
+      await renderChainRef.current.catch(() => {});
+      if (cancelled) return;
       try {
         const pageNum = Math.min(Math.max(1, activePage), pdfDoc.numPages);
         const page = await pdfDoc.getPage(pageNum);
@@ -307,20 +340,22 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
 
         const canvas = pdfCanvasRef.current;
         if (canvas) {
-          const dpr = Math.max(1, window.devicePixelRatio || 1);
-          canvas.width = Math.round(viewport.width * dpr);
-          canvas.height = Math.round(viewport.height * dpr);
+          const rawDpr = Math.max(1, window.devicePixelRatio || 1);
+          const maxSide = Math.max(1, viewport.width, viewport.height);
+          const safeDpr = Math.max(0.5, Math.min(rawDpr, 3840 / maxSide));
+          canvas.width = Math.max(1, Math.round(viewport.width * safeDpr));
+          canvas.height = Math.max(1, Math.round(viewport.height * safeDpr));
           canvas.style.width = `${viewport.width}px`;
           canvas.style.height = `${viewport.height}px`;
           const ctx = canvas.getContext('2d');
           if (ctx) {
             const renderTask = page.render({
-              canvas: null,
+              canvas,
               canvasContext: ctx,
               viewport,
-              transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined
+              transform: safeDpr !== 1 ? [safeDpr, 0, 0, safeDpr, 0, 0] : undefined
             });
-            activeRenderTask = renderTask;
+            activeRenderTaskRef.current = renderTask;
             await renderTask.promise;
           }
         }
@@ -331,7 +366,7 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
         for (const item of content.items) {
           if (!('str' in item) || !item.str.trim()) continue;
           const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
-          const fontHeight = Math.max(8, Math.hypot(tx[2], tx[3]));
+          const fontHeight = Math.max(6, Math.hypot(tx[2], tx[3]));
           spans.push({
             str: item.str,
             left: tx[4],
@@ -341,16 +376,19 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
           });
         }
         setTextSpans(spans);
+        setLoadingPdfMsg('');
       } catch (err) {
         if (!cancelled && !(err instanceof Error && err.name === 'RenderingCancelledException')) {
           setLoadingPdfMsg(`PDF 渲染异常：${err instanceof Error ? err.message : String(err)}`);
         }
       }
-    })();
+    };
+
+    renderChainRef.current = run();
 
     return () => {
       cancelled = true;
-      activeRenderTask?.cancel();
+      activeRenderTaskRef.current?.cancel();
     };
   }, [pdfDoc, activePage, scale]);
 
@@ -360,7 +398,9 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const rawDpr = Math.max(1, window.devicePixelRatio || 1);
+    const maxSide = Math.max(1, pageViewportSize.w, pageViewportSize.h);
+    const dpr = Math.max(0.5, Math.min(rawDpr, 3840 / maxSide));
     const targetW = Math.max(1, Math.round(pageViewportSize.w * dpr));
     const targetH = Math.max(1, Math.round(pageViewportSize.h * dpr));
     if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -481,10 +521,23 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
   const fitPageWidth = () => {
     const stage = scrollStageRef.current;
     if (!stage || basePageSize.w <= 0) return;
-    const availW = Math.max(320, stage.clientWidth - 56);
-    const next = Math.min(2.2, Math.max(0.65, Number((availW / basePageSize.w).toFixed(2))));
-    setScale(next);
+    const availW = Math.max(240, stage.clientWidth - 56);
+    setScale(clampPdfScale(availW / basePageSize.w));
   };
+
+  // 支持触控板双指捏合 / Ctrl+滚轮 15%~600% 大范围自由无级缩放
+  useEffect(() => {
+    const el = scrollStageRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const factor = Math.exp(-e.deltaY * 0.0022);
+      setScale((prev) => clampPdfScale(prev * factor));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
 
   const changePage = (nextPage: number) => {
     const clamped = Math.min(Math.max(1, nextPage), totalPages);
@@ -928,7 +981,7 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
               type="button"
               className="icon-round-btn"
               style={{ width: 26, height: 26 }}
-              onClick={() => setScale((s) => Math.max(0.65, Number((s - 0.15).toFixed(2))))}
+              onClick={() => setScale((s) => clampPdfScale(s / 1.18))}
               title="缩小"
             >
               <MagnifyingGlassMinus size={13} />
@@ -937,7 +990,7 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
               type="button"
               className="pure-pdf-zoom-readout"
               onClick={fitPageWidth}
-              title="点击适应页宽"
+              title="点击适应页宽（支持 Ctrl+滚轮 或双指捏合 15%~600% 自由缩放）"
             >
               {Math.round(scale * 100)}%
             </button>
@@ -945,7 +998,7 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
               type="button"
               className="icon-round-btn"
               style={{ width: 26, height: 26 }}
-              onClick={() => setScale((s) => Math.min(2.4, Number((s + 0.15).toFixed(2))))}
+              onClick={() => setScale((s) => clampPdfScale(s * 1.18))}
               title="放大"
             >
               <MagnifyingGlassPlus size={13} />
@@ -1099,10 +1152,40 @@ export const StudySetWorkspace: React.FC<StudySetWorkspaceProps> = ({
           </aside>
         )}
 
-        {/* 全宽居中纯 PDF 沉浸阅读与原页手写舞台 */}
+        {/* 全宽居中纯 PDF 沉浸阅读与原页手写舞台（支持双指无级捏合缩放） */}
         <div
           ref={scrollStageRef}
           className={`pdf-scroll-stage ${dragOver ? 'drag-over' : ''}`}
+          onPointerDownCapture={(e) => {
+            if (e.pointerType !== 'touch') return;
+            pinchTouchMapRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (pinchTouchMapRef.current.size === 2) {
+              touchPanRef.current = null;
+              const pts = [...pinchTouchMapRef.current.values()];
+              const dist = Math.max(10, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y));
+              pinchBaseRef.current = { dist, scale };
+            }
+          }}
+          onPointerMoveCapture={(e) => {
+            if (e.pointerType !== 'touch' || !pinchTouchMapRef.current.has(e.pointerId)) return;
+            pinchTouchMapRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (pinchTouchMapRef.current.size === 2 && pinchBaseRef.current) {
+              const pts = [...pinchTouchMapRef.current.values()];
+              const dist = Math.max(10, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y));
+              const ratio = dist / pinchBaseRef.current.dist;
+              setScale(clampPdfScale(pinchBaseRef.current.scale * ratio));
+            }
+          }}
+          onPointerUpCapture={(e) => {
+            if (e.pointerType !== 'touch') return;
+            pinchTouchMapRef.current.delete(e.pointerId);
+            if (pinchTouchMapRef.current.size < 2) pinchBaseRef.current = null;
+          }}
+          onPointerCancelCapture={(e) => {
+            if (e.pointerType !== 'touch') return;
+            pinchTouchMapRef.current.delete(e.pointerId);
+            if (pinchTouchMapRef.current.size < 2) pinchBaseRef.current = null;
+          }}
           onMouseUp={() => {
             if (!isPenActive && selectMode === 'text') {
               const txt = window.getSelection()?.toString().trim() ?? '';

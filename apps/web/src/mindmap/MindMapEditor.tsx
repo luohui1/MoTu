@@ -263,17 +263,25 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   const [ocrStatusMsg, setOcrStatusMsg] = useState('');
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const viewStateRef = useRef({ zoom, pan });
+  viewStateRef.current = { zoom, pan };
+
   useEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
     let frame = 0;
     let dx = 0;
     let dy = 0;
-    let factors: number[] = [];
+    let zoomFactorAcc = 1;
+    let lastClientX = 0;
+    let lastClientY = 0;
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
       if (event.ctrlKey || event.metaKey) {
-        factors.push(event.deltaY < 0 ? 1.08 : 0.92);
+        const step = Math.exp(-event.deltaY * 0.0024);
+        zoomFactorAcc *= step;
+        lastClientX = event.clientX;
+        lastClientY = event.clientY;
       } else {
         dx -= event.deltaX;
         dy -= event.deltaY;
@@ -281,13 +289,23 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        const steps = factors;
-        factors = [];
+        const factor = zoomFactorAcc;
+        zoomFactorAcc = 1;
         const x = dx;
         const y = dy;
         dx = dy = 0;
-        if (steps.length) {
-          setZoom((value) => steps.reduce((z, factor) => Number(Math.max(0.35, Math.min(2.2, z * factor)).toFixed(2)), value));
+        if (Math.abs(factor - 1) > 0.0001) {
+          const rect = viewport.getBoundingClientRect();
+          const cur = viewStateRef.current;
+          const nextZ = Number(Math.max(0.03, Math.min(15, cur.zoom * factor)).toFixed(4));
+          const ratio = nextZ / cur.zoom;
+          const cx = lastClientX - rect.left;
+          const cy = lastClientY - rect.top;
+          setZoom(nextZ);
+          setPan({
+            x: cx - (cx - cur.pan.x) * ratio,
+            y: cy - (cy - cur.pan.y) * ratio
+          });
         }
         if (x || y) setPan((value) => ({ x: value.x + x, y: value.y + y }));
       });
@@ -915,10 +933,10 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     const leftPad = outlineOpen ? 304 : 60;
     const availW = Math.max(240, vpSize.w - leftPad - 60);
     const availH = Math.max(200, vpSize.h - 140);
-    const nextZoom = Math.min(1.4, Math.max(0.35, Math.min(availW / bw, availH / bh)));
+    const nextZoom = Math.min(2.0, Math.max(0.05, Math.min(availW / bw, availH / bh)));
     const nextPanX = leftPad + (availW - bw * nextZoom) / 2 - minX * nextZoom;
     const nextPanY = 64 + (availH - bh * nextZoom) / 2 - minY * nextZoom;
-    setZoom(Number(nextZoom.toFixed(2)));
+    setZoom(Number(nextZoom.toFixed(4)));
     setPan({ x: Math.round(nextPanX), y: Math.round(nextPanY) });
   };
 
@@ -1294,7 +1312,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
         }
       } else if (touchPan.current.size === 2 && other) {
         const distance = Math.hypot(previous.x - other.x, previous.y - other.y);
-        const nextZoom = Math.min(2.2, Math.max(0.35, zoom * Math.hypot(point.x - other.x, point.y - other.y) / Math.max(1, distance)));
+        const nextZoom = Math.min(15, Math.max(0.03, zoom * Math.hypot(point.x - other.x, point.y - other.y) / Math.max(1, distance)));
         const ratio = nextZoom / zoom;
         setZoom(nextZoom);
         setPan({
@@ -4544,23 +4562,37 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             <div className="seg-capsule" data-zoom-capsule style={{ padding: '2px 4px', fontSize: 11.5, alignItems: 'center' }}>
               <button
                 type="button"
-                onClick={() => setZoom((z) => Math.max(0.35, Number((z - 0.15).toFixed(2))))}
-                title="缩小视图"
+                onClick={() => {
+                  const nextZ = Number(Math.max(0.03, zoom / 1.22).toFixed(4));
+                  const ratio = nextZ / zoom;
+                  const cx = vpSize.w / 2;
+                  const cy = vpSize.h / 2;
+                  setZoom(nextZ);
+                  setPan((p) => ({ x: cx - (cx - p.x) * ratio, y: cy - (cy - p.y) * ratio }));
+                }}
+                title="缩小视图（支持双指捏合 / Ctrl+滚轮 3%~1500% 大范围无级缩放）"
               >
                 −
               </button>
               <button
                 type="button"
                 onClick={() => setZoom(1)}
-                style={{ padding: '3px 6px', fontWeight: 600 }}
+                style={{ padding: '3px 6px', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}
                 title="点击恢复 100% 比例"
               >
-                {Math.round(zoom * 100)}%
+                {Math.max(1, Math.round(zoom * 100))}%
               </button>
               <button
                 type="button"
-                onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))))}
-                title="放大视图"
+                onClick={() => {
+                  const nextZ = Number(Math.min(15, zoom * 1.22).toFixed(4));
+                  const ratio = nextZ / zoom;
+                  const cx = vpSize.w / 2;
+                  const cy = vpSize.h / 2;
+                  setZoom(nextZ);
+                  setPan((p) => ({ x: cx - (cx - p.x) * ratio, y: cy - (cy - p.y) * ratio }));
+                }}
+                title="放大视图（支持双指捏合 / Ctrl+滚轮 3%~1500% 大范围无级缩放）"
               >
                 ＋
               </button>

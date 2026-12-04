@@ -9,6 +9,8 @@ import {
   Function as FunctionIcon,
   Image as ImageIcon,
   MagicWand,
+  MagnifyingGlassMinus,
+  MagnifyingGlassPlus,
   Note as NoteIcon,
   Plus,
   Shapes,
@@ -141,6 +143,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     anchorRect: InlineFormulaAnchor;
   } | null>(null);
   const [pageScale, setPageScale] = useState(1);
+  const [inkZoom, setInkZoom] = useState(1);
 
   const [titleDraft, setTitleDraft] = useState(note.title);
   const [lassoIds, setLassoIds] = useState<string[]>([]);
@@ -152,6 +155,9 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
+  const inkScrollRef = useRef<HTMLDivElement | null>(null);
+  const inkPinchMapRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const inkPinchBaseRef = useRef<{ dist: number; zoom: number } | null>(null);
   const activeStrokeRef = useRef<InkStroke | null>(null);
   const draggingLassoRef = useRef<{ startX: number; startY: number } | null>(null);
   const docRef = useRef<InkDocument>(doc);
@@ -307,15 +313,31 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
     commitDoc(next, false);
   };
 
+  useEffect(() => {
+    const el = inkScrollRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const factor = Math.exp(-e.deltaY * 0.0022);
+      setInkZoom((prev) => Math.min(5, Math.max(0.2, Number((prev * factor).toFixed(3)))));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
   const redrawCanvas = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    const dpr = window.devicePixelRatio || 2;
-    if (canvas.width !== PAGE_W * dpr || canvas.height !== PAGE_H * dpr) {
-      canvas.width = PAGE_W * dpr;
-      canvas.height = PAGE_H * dpr;
+    const rawDpr = window.devicePixelRatio || 2;
+    const dpr = Math.max(1, Math.min(3840 / PAGE_H, rawDpr * Math.max(1, inkZoom)));
+    const targetW = Math.round(PAGE_W * dpr);
+    const targetH = Math.round(PAGE_H * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, PAGE_W, PAGE_H);
@@ -741,6 +763,35 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
           >
             <Plus size={14} weight="bold" />
           </button>
+
+          <span style={{ width: 1, height: 14, background: 'var(--line-subtle)', margin: '0 2px' }} />
+
+          <button
+            type="button"
+            className="icon-round-btn"
+            style={{ width: 26, height: 26 }}
+            onClick={() => setInkZoom((z) => Math.max(0.2, Number((z / 1.18).toFixed(2))))}
+            title="缩小画纸"
+          >
+            <MagnifyingGlassMinus size={13} />
+          </button>
+          <button
+            type="button"
+            className="pure-pdf-zoom-readout"
+            onClick={() => setInkZoom(1)}
+            title="点击恢复 100% 纸宽（支持双指捏合 / Ctrl+滚轮 20%~500% 自由缩放）"
+          >
+            {Math.round(inkZoom * 100)}%
+          </button>
+          <button
+            type="button"
+            className="icon-round-btn"
+            style={{ width: 26, height: 26 }}
+            onClick={() => setInkZoom((z) => Math.min(5, Number((z * 1.18).toFixed(2))))}
+            title="放大画纸"
+          >
+            <MagnifyingGlassPlus size={13} />
+          </button>
         </div>
 
         <div className="unified-tool-island">
@@ -888,8 +939,39 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
           </aside>
         )}
 
-        {/* 全幅手写纸张视口 */}
+        {/* 全幅手写纸张视口（支持双指捏合与 Ctrl+滚轮 20%~500% 自由缩放） */}
         <div
+          ref={inkScrollRef}
+          onPointerDownCapture={(e) => {
+            if (e.pointerType !== 'touch') return;
+            inkPinchMapRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (inkPinchMapRef.current.size === 2) {
+              inkPointer.current = null;
+              activeStrokeRef.current = null;
+              const pts = [...inkPinchMapRef.current.values()];
+              const dist = Math.max(10, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y));
+              inkPinchBaseRef.current = { dist, zoom: inkZoom };
+            }
+          }}
+          onPointerMoveCapture={(e) => {
+            if (e.pointerType !== 'touch' || !inkPinchMapRef.current.has(e.pointerId)) return;
+            inkPinchMapRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (inkPinchMapRef.current.size === 2 && inkPinchBaseRef.current) {
+              const pts = [...inkPinchMapRef.current.values()];
+              const dist = Math.max(10, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y));
+              setInkZoom(Math.min(5, Math.max(0.2, Number((inkPinchBaseRef.current.zoom * (dist / inkPinchBaseRef.current.dist)).toFixed(3)))));
+            }
+          }}
+          onPointerUpCapture={(e) => {
+            if (e.pointerType !== 'touch') return;
+            inkPinchMapRef.current.delete(e.pointerId);
+            if (inkPinchMapRef.current.size < 2) inkPinchBaseRef.current = null;
+          }}
+          onPointerCancelCapture={(e) => {
+            if (e.pointerType !== 'touch') return;
+            inkPinchMapRef.current.delete(e.pointerId);
+            if (inkPinchMapRef.current.size < 2) inkPinchBaseRef.current = null;
+          }}
           onPointerDown={() => {
             setSelectedWidget(null);
             setSelectedFormulaId(null);
@@ -897,10 +979,10 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
           }}
           style={{
             flex: 1,
-            overflowY: 'auto',
+            overflow: 'auto',
             overscrollBehavior: 'contain',
             display: 'flex',
-            justifyContent: 'center',
+            justifyContent: inkZoom > 1.05 ? 'flex-start' : 'center',
             alignItems: 'flex-start',
             padding: '70px 28px 132px',
             position: 'relative'
@@ -918,8 +1000,10 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
               setInlineMath(null);
             }}
             style={{
-              width: PAGE_W,
-              maxWidth: '100%',
+              width: Math.round(PAGE_W * inkZoom),
+              maxWidth: inkZoom > 1 ? 'none' : '100%',
+              flexShrink: 0,
+              margin: inkZoom > 1.05 ? '0 auto' : undefined,
               aspectRatio: `${PAGE_W} / ${PAGE_H}`,
               borderRadius: 16,
               backgroundColor: 'var(--bg-paper)',

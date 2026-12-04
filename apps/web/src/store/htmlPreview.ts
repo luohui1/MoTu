@@ -54,7 +54,7 @@ function srcsetCandidates(value: string): [string, string][] {
 async function processHtml(entry: NoteFile, files: NoteFile[], dependencies?: Set<string>) {
   const html = await loadMediaBlob(entry.src);
   if (!html) {
-    if (dependencies) return { srcdoc: '', missing: [] };
+    if (dependencies) return { srcdoc: '', missing: [], title: '' };
     throw new HtmlEntryMissingError('HTML 入口附件缺失，请到文件空间重新关联。');
   }
   const entries = new Map(files.map((file) => [file.path, file]));
@@ -123,12 +123,29 @@ async function processHtml(entry: NoteFile, files: NoteFile[], dependencies?: Se
     if (element.tagName === 'STYLE') element.textContent = await rewriteCss(element.textContent ?? '', entry.path, []);
   }));
 
+  const docTitle = (parser.title || '').trim();
   const policy = "default-src 'none'; connect-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob:; media-src data: blob:; font-src data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
-  const keys = "<script>addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();parent.postMessage('motu-html-escape','*')}},true)</script>";
-  parser.head.insertAdjacentHTML('afterbegin', `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">${keys}`);
+  const runtimeBridge = `<script>(function(){
+addEventListener('keydown',function(e){if(e.key==='Escape'){e.preventDefault();parent.postMessage('motu-html-escape','*')}},true);
+var paused=false,q=[],origRaf=window.requestAnimationFrame.bind(window),origSetInterval=window.setInterval.bind(window);
+window.requestAnimationFrame=function(cb){if(paused){q.push(cb);return q.length}return origRaf(function(t){if(paused){q.push(cb)}else{cb(t)}})};
+window.setInterval=function(fn,ms){var args=[].slice.call(arguments,2);return origSetInterval(function(){if(!paused&&typeof fn==='function')fn.apply(window,args)},ms)};
+function applyMediaPause(p){
+  var st=document.getElementById('motu-pause-css');
+  if(p){if(!st){st=document.createElement('style');st.id='motu-pause-css';st.textContent='*,*::before,*::after{animation-play-state:paused!important;transition:none!important}';(document.head||document.documentElement).appendChild(st)}}
+  else if(st){st.remove()}
+  document.querySelectorAll('video,audio').forEach(function(m){try{if(p)m.pause();else m.play().catch(function(){})}catch(_){}});
+}
+addEventListener('message',function(e){
+  if(e.data==='motu-html-pause'){paused=true;applyMediaPause(true)}
+  else if(e.data==='motu-html-resume'){if(!paused)return;paused=false;applyMediaPause(false);var pending=q.splice(0);pending.forEach(function(cb){origRaf(cb)})}
+});
+})();</script>`;
+  parser.head.insertAdjacentHTML('afterbegin', `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">${runtimeBridge}`);
   return {
     srcdoc: `<!doctype html>${parser.documentElement.outerHTML}`,
-    missing: [...missing].sort()
+    missing: [...missing].sort(),
+    title: docTitle
   };
 }
 

@@ -52,6 +52,7 @@ import type { HtmlCardInsertHandler } from './components/HtmlCard';
 import { useViewportScrollLock } from './hooks/useViewportScrollLock';
 import { MindMapEditor } from './mindmap/MindMapEditor';
 import { InkNoteEditor } from './ink/InkNoteEditor';
+import { buildDefaultPenConfigs } from './ink/PenCaseDock';
 import { NoteBlockEditor } from './doc/NoteBlockEditor';
 import { MediaInsertModal, MediaInsertResult, MediaModalMode } from './components/MediaInsertModal';
 import { AuthUser, changeAccountPassword, loadCurrentSession, logoutSession } from './auth/authStore';
@@ -110,21 +111,27 @@ const AuthenticatedWorkspace: React.FC<{
     const qNote = params.get('note');
     const qPenOpen = params.get('penopen') === '1';
     const targetKind = qNote ? ws.notes.find((n) => n.id === qNote)?.kind : undefined;
-    let savedDock: Partial<Pick<BrushSettings, 'dockPlacement' | 'dockCollapsed' | 'dockFreePos' | 'dockScale'>> = {};
+    let savedDock: Partial<Pick<BrushSettings, 'dockPlacement' | 'dockCollapsed' | 'dockScale' | 'penConfigs'>> = {};
     try {
-      const raw = localStorage.getItem('motu_pencase_prefs_v1');
-      if (raw) savedDock = JSON.parse(raw);
+      const rawV2 = localStorage.getItem('motu_pencase_prefs_v2') ?? localStorage.getItem('motu_pencase_prefs_v1');
+      if (rawV2) savedDock = JSON.parse(rawV2);
     } catch {
       // 忽略损坏的本地笔盒布局缓存
     }
+    const mergedPenConfigs = {
+      ...buildDefaultPenConfigs(isDark),
+      ...(savedDock.penConfigs ?? {})
+    };
+    const fountainInit = mergedPenConfigs.fountain;
     return {
       tool: targetKind === 'ink' || qPenOpen ? 'fountain' : 'hand',
       lastPen: 'fountain',
-      color: isDark ? '#F3F4F6' : '#1C1B19',
-      size: 3.5,
-      thinning: 0.62,
-      streamline: 0.52,
-      opacity: 1,
+      color: fountainInit.color,
+      size: fountainInit.size,
+      thinning: fountainInit.thinning,
+      streamline: fountainInit.streamline,
+      opacity: fountainInit.opacity,
+      penConfigs: mergedPenConfigs,
       dockPlacement: savedDock.dockPlacement ?? 'bottom',
       dockCollapsed: qPenOpen ? false : Boolean(savedDock.dockCollapsed),
       dockFreePos: null,
@@ -135,18 +142,19 @@ const AuthenticatedWorkspace: React.FC<{
   useEffect(() => {
     try {
       localStorage.setItem(
-        'motu_pencase_prefs_v1',
+        'motu_pencase_prefs_v2',
         JSON.stringify({
           dockPlacement: brushSettings.dockPlacement ?? 'bottom',
           dockCollapsed: Boolean(brushSettings.dockCollapsed),
           dockFreePos: null,
-          dockScale: brushSettings.dockScale ?? 1
+          dockScale: brushSettings.dockScale ?? 1,
+          penConfigs: brushSettings.penConfigs ?? {}
         })
       );
     } catch {
       // 忽略无痕模式写入异常
     }
-  }, [brushSettings.dockPlacement, brushSettings.dockCollapsed, brushSettings.dockScale]);
+  }, [brushSettings.dockPlacement, brushSettings.dockCollapsed, brushSettings.dockScale, brushSettings.penConfigs]);
 
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [toast, setToast] = useState('');

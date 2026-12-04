@@ -229,23 +229,38 @@ function syncRuntimes() {
   }
 
   let pdfWorkerOk = false;
-  const pdfSrc = path.join(webRoot, 'node_modules/pdfjs-dist/build/pdf.worker.min.mjs');
+  const pdfLegacyWorker = path.join(webRoot, 'node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs');
+  const pdfFallbackWorker = path.join(webRoot, 'node_modules/pdfjs-dist/build/pdf.worker.min.mjs');
+  const pdfSrc = fs.existsSync(pdfLegacyWorker) ? pdfLegacyWorker : pdfFallbackWorker;
   if (fs.existsSync(pdfSrc)) {
     fs.mkdirSync(path.join(webRoot, 'public'), { recursive: true });
     fs.copyFileSync(pdfSrc, path.join(webRoot, 'public/pdf.worker.min.mjs'));
     pdfWorkerOk = true;
   }
-  const stdFontsSrc = path.join(webRoot, 'node_modules/pdfjs-dist/standard_fonts');
-  const stdFontsDst = path.join(webRoot, 'public/pdf_standard_fonts');
-  if (fs.existsSync(stdFontsSrc)) {
-    ensureCleanDir(stdFontsDst);
-    for (const f of fs.readdirSync(stdFontsSrc)) {
-      const srcFile = path.join(stdFontsSrc, f);
+
+  const copyFlatDir = (srcDir, dstDir) => {
+    if (!fs.existsSync(srcDir)) return;
+    ensureCleanDir(dstDir);
+    for (const f of fs.readdirSync(srcDir)) {
+      const srcFile = path.join(srcDir, f);
       if (fs.statSync(srcFile).isFile()) {
-        fs.copyFileSync(srcFile, path.join(stdFontsDst, f));
+        fs.copyFileSync(srcFile, path.join(dstDir, f));
       }
     }
-  }
+  };
+
+  copyFlatDir(
+    path.join(webRoot, 'node_modules/pdfjs-dist/standard_fonts'),
+    path.join(webRoot, 'public/pdf_standard_fonts')
+  );
+  copyFlatDir(
+    path.join(webRoot, 'node_modules/pdfjs-dist/cmaps'),
+    path.join(webRoot, 'public/pdf_cmaps')
+  );
+  copyFlatDir(
+    path.join(webRoot, 'node_modules/pdfjs-dist/wasm'),
+    path.join(webRoot, 'public/pdf_wasm')
+  );
   return { ortCount, pdfWorkerOk };
 }
 

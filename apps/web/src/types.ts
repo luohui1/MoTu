@@ -16,6 +16,14 @@ export type StrokeTool = 'fountain' | 'brush' | 'ballpoint' | 'pencil' | 'highli
 export type ActiveCanvasTool = 'hand' | StrokeTool | 'eraser' | 'lasso';
 export type PenDockPlacement = 'bottom' | 'left' | 'right' | 'top';
 
+export interface PenSlotConfig {
+  color: string;
+  size: number;
+  thinning: number;
+  streamline: number;
+  opacity: number;
+}
+
 export interface BrushSettings {
   tool: ActiveCanvasTool;
   lastPen: StrokeTool;
@@ -24,6 +32,8 @@ export interface BrushSettings {
   thinning: number;
   streamline: number;
   opacity: number;
+  /** 每支画笔各自独立的墨色、粗细、浓淡与笔锋配置 */
+  penConfigs?: Partial<Record<StrokeTool, PenSlotConfig>>;
   dockPlacement?: PenDockPlacement;
   dockCollapsed?: boolean;
   /** 自由拖拽位置（相对于宿主容器宽高的归一化坐标 0..1，跨屏幕旋转自动夹紧不越界） */

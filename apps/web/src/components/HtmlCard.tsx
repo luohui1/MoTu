@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Code, Pause, Play, Stop } from '@phosphor-icons/react';
 import type { CanvasMediaItem, NoteFile } from '../types';
 import { isHtmlFile } from '../store/noteFiles';
 import { buildHtmlPreview, HtmlEntryMissingError } from '../store/htmlPreview';
@@ -35,12 +36,13 @@ export function HtmlFileChoices({ files = [], onInsert }: { files?: NoteFile[]; 
   );
 }
 
-/** 在线静态网页卡：沙箱 iframe 直接加载网址；默认不接收指针，点「交互」后才能操作网页 */
+/** 在线静态网页卡：默认静止不自动加载播放，点击「运行网页」后按需挂载，随时可停止休眠 */
 function WebLinkCard({ file, interactive }: { file: NoteFile; interactive: boolean }) {
   const [url, setUrl] = useState<string | null | undefined>(undefined);
+  const [running, setRunning] = useState(false);
   const [interacting, setInteracting] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
-  const inFrame = interactive && interacting;
+  const inFrame = interactive && running && interacting;
 
   useEffect(() => {
     let cancelled = false;
@@ -56,7 +58,6 @@ function WebLinkCard({ file, interactive }: { file: NoteFile; interactive: boole
   useEffect(() => {
     if (!inFrame) return;
     const keydown = (event: KeyboardEvent) => { if (event.key === 'Escape') setInteracting(false); };
-    // 点进 iframe 后父页面收不到按键；焦点回到父页面（点了画布别处）时自动退出交互
     const blurBack = () => { if (document.activeElement !== frame.current) setInteracting(false); };
     window.addEventListener('keydown', keydown);
     window.addEventListener('focus', blurBack);
@@ -68,20 +69,42 @@ function WebLinkCard({ file, interactive }: { file: NoteFile; interactive: boole
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      {interactive && (
+      {interactive && running && (
         <div
-          style={{ display: 'flex', gap: 6, alignItems: 'center', minWidth: 0, cursor: 'move', touchAction: 'none', paddingBottom: 2 }}
+          style={{ display: 'flex', gap: 5, alignItems: 'center', minWidth: 0, cursor: 'move', touchAction: 'none', paddingBottom: 4 }}
           title="按住此顶栏空白处可移动卡片"
         >
-          <button className="pencase-action-btn" type="button" disabled={!url}
+          <button
+            className="pencase-action-btn"
+            type="button"
+            disabled={!url}
             onPointerDown={(event) => event.stopPropagation()}
-            aria-pressed={inFrame} onClick={() => setInteracting((value) => !value)}>
-            {inFrame ? '返回书写' : '交互'}
+            aria-pressed={inFrame}
+            onClick={() => setInteracting((value) => !value)}
+          >
+            {inFrame ? '返回书写' : '操作网页'}
+          </button>
+          <button
+            className="pencase-action-btn"
+            type="button"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => {
+              setRunning(false);
+              setInteracting(false);
+            }}
+            title="停止运行并回到静止卡片"
+          >
+            <Stop size={12} weight="fill" />
+            <span>停止</span>
           </button>
           {url && (
-            <button className="pencase-action-btn" type="button" title="部分网站禁止被嵌入，可在新窗口打开"
+            <button
+              className="pencase-action-btn"
+              type="button"
+              title="在新标签页打开"
               onPointerDown={(event) => event.stopPropagation()}
-              onClick={() => window.open(url, '_blank', 'noopener,noreferrer')}>
+              onClick={() => window.open(url, '_blank', 'noopener,noreferrer')}
+            >
               新窗口
             </button>
           )}
@@ -90,11 +113,58 @@ function WebLinkCard({ file, interactive }: { file: NoteFile; interactive: boole
           </small>
         </div>
       )}
-      {url ? (
-        <iframe ref={frame} title={`网页：${file.path}`} src={url} sandbox={webLinkSandbox(url)}
-          referrerPolicy="no-referrer-when-downgrade" loading="lazy" tabIndex={inFrame ? 0 : -1}
-          allow="fullscreen; clipboard-write; autoplay; encrypted-media; picture-in-picture"
-          style={{ width: '100%', flex: 1, minHeight: 0, border: 0, background: '#fff', pointerEvents: inFrame ? 'auto' : 'none' }} />
+
+      {!running ? (
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            borderRadius: 12,
+            background: 'var(--bg-glass)',
+            border: '1px solid var(--line-subtle)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+            padding: 16,
+            textAlign: 'center'
+          }}
+        >
+          <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-primary)' }}>
+            {file.path.replace(/\.url$/i, '')}
+          </div>
+          <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>
+            {url ? describeWebUrl(url) : '在线交互页面 · 默认静止待机'}
+          </div>
+          <button
+            type="button"
+            className="btn-primary"
+            style={{ height: 32, padding: '0 14px', fontSize: 12.5, marginTop: 4 }}
+            disabled={!url}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              setRunning(true);
+              setInteracting(true);
+            }}
+          >
+            <Play size={13} weight="fill" />
+            <span>点击运行网页</span>
+          </button>
+        </div>
+      ) : url ? (
+        <iframe
+          ref={frame}
+          title={`网页：${file.path}`}
+          src={url}
+          sandbox={webLinkSandbox(url)}
+          referrerPolicy="no-referrer-when-downgrade"
+          loading="lazy"
+          tabIndex={inFrame ? 0 : -1}
+          allow="fullscreen; clipboard-write; encrypted-media; picture-in-picture"
+          style={{ width: '100%', flex: 1, minHeight: 0, border: 0, borderRadius: 8, background: '#fff', pointerEvents: inFrame ? 'auto' : 'none' }}
+        />
       ) : (
         <small role="status">{url === undefined ? '正在读取网页链接…' : '网页链接缺失或无效，请在文件空间重新编辑。'}</small>
       )}
@@ -116,15 +186,21 @@ export function HtmlCard(props: HtmlCardProps) {
 }
 
 function HtmlContainerCard({ entryFileId, files = [], interactive, onRelink }: HtmlCardProps) {
-  const [preview, setPreview] = useState<{ srcdoc: string; missing: string[] } | null>(null);
+  const [preview, setPreview] = useState<{ srcdoc: string; missing: string[]; title: string } | null>(null);
   const [error, setError] = useState('');
   const [entryMissing, setEntryMissing] = useState(false);
   const [relinkCandidates, setRelinkCandidates] = useState<NoteFile[] | null>(null);
+  // 默认处于静止待机态（running=false），绝不自动后台一直循环播放动画消耗电量与干扰阅读
+  const [running, setRunning] = useState(false);
+  const [frozen, setFrozen] = useState(false);
   const [interacting, setInteracting] = useState(false);
   const sawFrameLoad = useRef(false);
   const frame = useRef<HTMLIFrameElement>(null);
   const filesKey = JSON.stringify(files);
-  const inFrame = interactive && interacting;
+  const inFrame = interactive && running && interacting && !frozen;
+
+  const entryMeta = files.find((file) => file.id === entryFileId);
+  const cleanEntryName = (preview?.title || entryMeta?.path.replace(/\.html?$/i, '') || 'HTML 交互演示').trim();
 
   useEffect(() => {
     let cancelled = false;
@@ -133,6 +209,8 @@ function HtmlContainerCard({ entryFileId, files = [], interactive, onRelink }: H
     setError('');
     setEntryMissing(false);
     setPreview(null);
+    setRunning(false);
+    setFrozen(false);
     setInteracting(false);
     sawFrameLoad.current = false;
     if (!entry) {
@@ -162,11 +240,17 @@ function HtmlContainerCard({ entryFileId, files = [], interactive, onRelink }: H
         if (!cancelled) setRelinkCandidates(available.filter((file) => file !== null));
       });
     return () => { cancelled = true; };
-  }, [entryFileId, entryMissing, filesKey, !!onRelink]);
+  }, [entryFileId, entryMissing, filesKey, Boolean(onRelink)]);
 
   useEffect(() => {
     if (!interactive) setInteracting(false);
   }, [interactive]);
+
+  const toggleFreeze = (nextFrozen: boolean) => {
+    setFrozen(nextFrozen);
+    if (nextFrozen) setInteracting(false);
+    frame.current?.contentWindow?.postMessage(nextFrozen ? 'motu-html-pause' : 'motu-html-resume', '*');
+  };
 
   useEffect(() => {
     if (!inFrame) return;
@@ -187,47 +271,162 @@ function HtmlContainerCard({ entryFileId, files = [], interactive, onRelink }: H
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      {interactive && (
+      {interactive && running && preview && (
         <div
-          style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: 'move', touchAction: 'none', paddingBottom: 2 }}
+          style={{ display: 'flex', gap: 5, alignItems: 'center', cursor: 'move', touchAction: 'none', paddingBottom: 4, flexWrap: 'wrap' }}
           title="按住此顶栏空白处可移动卡片"
         >
-          <button className="pencase-action-btn" type="button" disabled={!preview}
+          <button
+            className="pencase-action-btn"
+            type="button"
             onPointerDown={(event) => event.stopPropagation()}
-            aria-pressed={inFrame} onClick={() => setInteracting((value) => !value)}>
-            {inFrame ? '返回书写' : '交互'}
+            onClick={() => toggleFreeze(!frozen)}
+            title={frozen ? '恢复动画播放' : '定格在当前帧（停止动画并在画面上批注）'}
+          >
+            {frozen ? <Play size={12} weight="fill" /> : <Pause size={12} weight="fill" />}
+            <span>{frozen ? '继续播放' : '暂停定格'}</span>
           </button>
-          {inFrame && <small style={{ userSelect: 'none' }}>拖动顶栏可移位 · Esc 返回书写</small>}
+
+          {!frozen && (
+            <button
+              className="pencase-action-btn"
+              type="button"
+              onPointerDown={(event) => event.stopPropagation()}
+              aria-pressed={inFrame}
+              onClick={() => setInteracting((value) => !value)}
+            >
+              {inFrame ? '返回书写' : '操作演示'}
+            </button>
+          )}
+
+          <button
+            className="pencase-action-btn"
+            type="button"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => {
+              sawFrameLoad.current = false;
+              setRunning(false);
+              setFrozen(false);
+              setInteracting(false);
+            }}
+            title="完全停止运行并回到静止卡片"
+          >
+            <Stop size={12} weight="fill" />
+            <span>停止</span>
+          </button>
         </div>
       )}
-      {preview?.missing.length ? <small role="status" title={preview.missing.join('、')}>缺少资源：{preview.missing.join('、')}</small> : null}
+
+      {preview?.missing.length ? (
+        <small role="status" title={preview.missing.join('、')}>
+          缺少资源：{preview.missing.join('、')}
+        </small>
+      ) : null}
+
       {preview ? (
-        <iframe ref={frame} title="HTML 容器预览" sandbox="allow-scripts" referrerPolicy="no-referrer"
-          onLoad={() => {
-            if (!sawFrameLoad.current) {
-              sawFrameLoad.current = true;
-              return;
-            }
-            setInteracting(false);
-            setPreview(null);
-            setError('HTML 预览尝试打开其他页面，已关闭。请检查源码。');
-          }}
-          srcDoc={preview.srcdoc} tabIndex={inFrame ? 0 : -1}
-          style={{ width: '100%', flex: 1, minHeight: 0, border: 0, pointerEvents: inFrame ? 'auto' : 'none' }} />
+        !running ? (
+          <div
+            data-html-standby
+            style={{
+              flex: 1,
+              minHeight: 0,
+              borderRadius: 12,
+              background: 'var(--bg-glass)',
+              border: '1px solid var(--line-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+              padding: 18,
+              textAlign: 'center'
+            }}
+          >
+            <div
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: 11,
+                background: 'var(--accent-soft)',
+                color: 'var(--accent)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+            >
+              <Code size={20} weight="duotone" />
+            </div>
+            <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-primary)', maxWidth: '90%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {cleanEntryName}
+            </div>
+            <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>
+              交互动画默认静止 · 按需播放或定格批注
+            </div>
+            <button
+              type="button"
+              data-html-play
+              className="btn-primary"
+              style={{ height: 32, padding: '0 14px', fontSize: 12.5, marginTop: 4 }}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                sawFrameLoad.current = false;
+                setFrozen(false);
+                setRunning(true);
+                setInteracting(true);
+              }}
+            >
+              <Play size={13} weight="fill" />
+              <span>运行演示</span>
+            </button>
+          </div>
+        ) : (
+          <iframe
+            ref={frame}
+            title="HTML 容器预览"
+            sandbox="allow-scripts"
+            referrerPolicy="no-referrer"
+            onLoad={() => {
+              if (!sawFrameLoad.current) {
+                sawFrameLoad.current = true;
+                return;
+              }
+              setInteracting(false);
+              setRunning(false);
+              setPreview(null);
+              setError('HTML 预览尝试打开其他页面，已关闭。请检查源码。');
+            }}
+            srcDoc={preview.srcdoc}
+            tabIndex={inFrame ? 0 : -1}
+            style={{ width: '100%', flex: 1, minHeight: 0, border: 0, borderRadius: 8, background: '#fff', pointerEvents: inFrame ? 'auto' : 'none' }}
+          />
+        )
       ) : entryMissing && onRelink ? (
         <div onPointerDown={(event) => event.stopPropagation()}>
           <small role="status">文件缺失，重新关联</small>
-          {relinkCandidates === null ? <p><small>正在检查可用的 HTML 文件…</small></p> : relinkCandidates.length ? (
-            <select aria-label="选择要重新关联的 HTML 文件" disabled={!interactive} value="" onChange={(event) => {
-              const file = relinkCandidates.find((item) => item.id === event.target.value);
-              if (file) onRelink(file);
-            }} style={{ display: 'block', maxWidth: '100%' }}>
+          {relinkCandidates === null ? (
+            <p><small>正在检查可用的 HTML 文件…</small></p>
+          ) : relinkCandidates.length ? (
+            <select
+              aria-label="选择要重新关联的 HTML 文件"
+              disabled={!interactive}
+              value=""
+              onChange={(event) => {
+                const file = relinkCandidates.find((item) => item.id === event.target.value);
+                if (file) onRelink(file);
+              }}
+              style={{ display: 'block', maxWidth: '100%' }}
+            >
               <option value="" disabled>选择文件空间内的 HTML</option>
               {relinkCandidates.map((file) => <option key={file.id} value={file.id}>{file.path}</option>)}
             </select>
-          ) : <p><small>请先到「文件空间」上传或新建 HTML。</small></p>}
+          ) : (
+            <p><small>请先到「文件空间」上传或新建 HTML。</small></p>
+          )}
         </div>
-      ) : <small role="status">{error || '正在加载 HTML…'}</small>}
+      ) : (
+        <small role="status">{error || '正在读取 HTML…'}</small>
+      )}
     </div>
   );
 }
