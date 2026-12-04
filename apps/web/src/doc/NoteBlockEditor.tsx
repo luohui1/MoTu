@@ -101,24 +101,24 @@ interface SlashCommandItem {
 }
 
 const SLASH_COMMANDS: SlashCommandItem[] = [
-  { type: 'paragraph', label: '正文段落', desc: '支持 $公式$ 与 [[双链]]', keywords: 'text p paragraph 正文', icon: <FileText size={15} /> },
-  { type: 'heading', label: '大标题 H1', desc: '文档章节主标题', keywords: 'h1 heading 标题', icon: <TextHOne size={15} /> },
-  { type: 'math', label: 'KaTeX 独立公式块', desc: '居中渲染或手写识别生成', keywords: 'math latex formula 公式', icon: <FunctionIcon size={15} /> },
-  { type: 'ink', label: '手写演算 / 识图块', desc: '原生压感墨迹并转 LaTeX', keywords: 'ink handwrite draw 手写', icon: <PenNib size={15} /> },
-  { type: 'video', label: '视频播放器块', desc: '支持本地 MP4 / B站 / YouTube', keywords: 'video mp4 bilibili 视频', icon: <VideoCamera size={15} /> },
-  { type: 'image', label: '高清图片块', desc: '支持本地上传 / URL / 尺寸调节', keywords: 'image photo 图片', icon: <ImageIcon size={15} /> },
-  { type: 'audio', label: '语音录音 / 音频', desc: '课堂录音批注或 MP3 上传', keywords: 'audio mic voice 语音 录音', icon: <Microphone size={15} /> },
-  { type: 'canvas', label: '交互式图形画板', desc: '96 款学科图形（可拖拽缩放）', keywords: 'canvas shape diagram 图形', icon: <Shapes size={15} /> },
-  { type: 'toggle', label: '折叠推导 / 问答块', desc: '点击展开详细推导或参考答案', keywords: 'toggle collapse 折叠 问答', icon: <CaretRight size={15} /> },
-  { type: 'columns', label: '双栏对照对比卡', desc: '左右并排梳理概念或题型对比', keywords: 'columns compare 双栏 对比', icon: <Columns size={15} /> },
-  { type: 'progress', label: '学习里程碑进度条', desc: '可视化标注复习掌握百分比', keywords: 'progress percent 进度 里程碑', icon: <ChartBar size={15} /> },
-  { type: 'todo', label: '待办清单 To-do', desc: '带复选框的任务列表', keywords: 'todo check task 待办', icon: <CheckSquare size={15} /> },
-  { type: 'list', label: '项目列表 Bullet', desc: '无序/有序条目列举', keywords: 'list ul ol 列表', icon: <ListBullets size={15} /> },
-  { type: 'table', label: '可编辑表格', desc: '支持行内 $LaTeX$ 矩阵对比', keywords: 'table grid 表格', icon: <Table size={15} /> },
-  { type: 'callout', label: '高亮提示框 Callout', desc: '定义、定理或警示高亮卡片', keywords: 'callout tip warn 提示', icon: <Lightbulb size={15} /> },
-  { type: 'quote', label: '引文 Quote', desc: '文献原句或名言摘录', keywords: 'quote 引用', icon: <Quotes size={15} /> },
-  { type: 'code', label: '代码块 Code', desc: '等宽代码编辑片段', keywords: 'code snippet 代码', icon: <Code size={15} /> },
-  { type: 'divider', label: '分割线 Divider', desc: '分隔逻辑区块', keywords: 'divider hr 分割', icon: <Minus size={15} /> }
+  { type: 'paragraph', label: '正文段落', desc: '支持行内公式与双链', keywords: 'text p paragraph 正文', icon: <FileText size={15} /> },
+  { type: 'heading', label: '章节标题', desc: '一级至三级标题', keywords: 'h1 heading 标题', icon: <TextHOne size={15} /> },
+  { type: 'math', label: '独立公式', desc: '居中数学公式块', keywords: 'math latex formula 公式', icon: <FunctionIcon size={15} /> },
+  { type: 'ink', label: '手写演算', desc: '压感演算并识别公式', keywords: 'ink handwrite draw 手写', icon: <PenNib size={15} /> },
+  { type: 'canvas', label: '学术画板', desc: '流程图·学术绘图·几何', keywords: 'canvas shape diagram 图形', icon: <Shapes size={15} /> },
+  { type: 'table', label: '学术表格', desc: '支持行内公式对比', keywords: 'table grid 表格', icon: <Table size={15} /> },
+  { type: 'columns', label: '双栏对比', desc: '并排梳理定理与反例', keywords: 'columns compare 双栏 对比', icon: <Columns size={15} /> },
+  { type: 'toggle', label: '折叠推导', desc: '展开证明或参考解答', keywords: 'toggle collapse 折叠 问答', icon: <CaretRight size={15} /> },
+  { type: 'callout', label: '重点提示', desc: '定义、定理或警示框', keywords: 'callout tip warn 提示', icon: <Lightbulb size={15} /> },
+  { type: 'code', label: '代码块', desc: '等宽代码片段', keywords: 'code snippet 代码', icon: <Code size={15} /> },
+  { type: 'todo', label: '待办清单', desc: '可勾选复习事项', keywords: 'todo check task 待办', icon: <CheckSquare size={15} /> },
+  { type: 'list', label: '项目列表', desc: '有序或无序条目', keywords: 'list ul ol 列表', icon: <ListBullets size={15} /> },
+  { type: 'image', label: '图片', desc: '本地上传或链接', keywords: 'image photo 图片', icon: <ImageIcon size={15} /> },
+  { type: 'video', label: '视频', desc: '本地或在线教学视频', keywords: 'video mp4 bilibili 视频', icon: <VideoCamera size={15} /> },
+  { type: 'audio', label: '音频录音', desc: '语音批注或音频文件', keywords: 'audio mic voice 语音 录音', icon: <Microphone size={15} /> },
+  { type: 'quote', label: '文献引文', desc: '原句摘录与出处', keywords: 'quote 引用', icon: <Quotes size={15} /> },
+  { type: 'progress', label: '掌握进度', desc: '章节复习进度记录', keywords: 'progress percent 进度 里程碑', icon: <ChartBar size={15} /> },
+  { type: 'divider', label: '分割线', desc: '分隔章节段落', keywords: 'divider hr 分割', icon: <Minus size={15} /> }
 ];
 
 function createEmptyBlock(type: DocBlockType): DocBlock {
@@ -1313,6 +1313,39 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
 
         <div className="unified-tool-island">
           <button
+            type="button"
+            className="unified-tool-btn"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              const targetId = focusedBlockId ?? lastTextBlockIdRef.current;
+              const targetBlk = targetId ? blocks.find((b) => b.id === targetId) : undefined;
+              const isTextTarget = Boolean(targetBlk && 'text' in targetBlk);
+              if (isTextTarget && targetId) {
+                openInlineMathForDocBlock(targetId);
+              } else {
+                const newId = addFloatingFormula('\\square');
+                requestAnimationFrame(() => openInlineMathForDocWidget(newId, '\\square'));
+              }
+            }}
+            title="在当前光标处或纸面插入公式"
+          >
+            <FunctionIcon size={14} weight="bold" />
+            <span>公式</span>
+          </button>
+          <button
+            type="button"
+            className="unified-tool-btn"
+            onClick={() => {
+              const c = createEmptyBlock('canvas');
+              insertBlockAfter(focusedBlockId, c);
+              setShapePickerBlockId(c.id);
+            }}
+            title="插入流程图、学术绘图或数学几何画板"
+          >
+            <Shapes size={14} weight="bold" />
+            <span>图形画板</span>
+          </button>
+          <button
             ref={insertBtnRef}
             type="button"
             className={`unified-tool-btn ${insertMenuOpen ? 'active' : ''}`}
@@ -1357,77 +1390,57 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
         </div>
       </div>
 
-      {/* 顶部 "+ 插入组件" 多模态积木菜单 */}
+      {/* 顶部极简三列积木面板（去除冗余双行长说明） */}
       {insertMenuOpen && (
         <div ref={insertMenuRef} className="doc-insert-popover">
-            <HtmlFileChoices files={note.files} onInsert={insertHtmlFile} />
-            {onOpenDemoHub && (
-              <button
-                type="button"
-                className="doc-insert-item"
-                onClick={() => {
-                  setInsertMenuOpen(false);
-                  onOpenDemoHub();
-                }}
-                title="输入演示口令（如 101）一键导入互动 HTML 动画"
-              >
-                <span style={{ color: 'var(--accent)', display: 'inline-flex', flexShrink: 0 }}>
-                  <Sparkle size={15} weight="duotone" />
-                </span>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)' }}>口令导入演示</div>
-                  <div style={{ fontSize: 10.5, color: 'var(--text-tertiary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    输口令秒插互动 HTML 动画
-                  </div>
-                </div>
-              </button>
-            )}
+          <HtmlFileChoices files={note.files} onInsert={insertHtmlFile} />
+          {onOpenDemoHub && (
             <button
               type="button"
               className="doc-insert-item"
-              onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 setInsertMenuOpen(false);
-                const targetId = focusedBlockId ?? lastTextBlockIdRef.current;
-                const targetBlk = targetId ? blocks.find((b) => b.id === targetId) : undefined;
-                const isTextTarget = Boolean(targetBlk && 'text' in targetBlk);
-                if (isTextTarget && targetId) {
-                  openInlineMathForDocBlock(targetId);
-                } else {
-                  const newId = addFloatingFormula('\\square');
-                  requestAnimationFrame(() => openInlineMathForDocWidget(newId, '\\square'));
-                }
+                onOpenDemoHub();
               }}
-              title="在当前文字光标处插入公式（无需切出正文）"
+              title="输入口令导入互动演示动画"
             >
-              <FunctionIcon size={14} />
-              <span>公式</span>
+              <Sparkle size={15} weight="duotone" style={{ color: 'var(--accent)', flexShrink: 0 }} />
+              <span>口令导入演示</span>
             </button>
-            {SLASH_COMMANDS.filter((c) => c.type !== 'paragraph' && c.type !== 'math').map((cmd) => (
-              <button
-                key={cmd.type}
-                type="button"
-                className="doc-insert-item"
-                onClick={() => handleInsertComponent(cmd.type)}
-              >
-                <span style={{ color: 'var(--accent)', display: 'inline-flex', flexShrink: 0 }}>{cmd.icon}</span>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)' }}>{cmd.label}</div>
-                  <div
-                    style={{
-                      fontSize: 10.5,
-                      color: 'var(--text-tertiary)',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap'
-                    }}
-                  >
-                    {cmd.desc}
-                  </div>
-                </div>
-              </button>
-            ))}
-          </div>
+          )}
+          <button
+            type="button"
+            className="doc-insert-item"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              setInsertMenuOpen(false);
+              const targetId = focusedBlockId ?? lastTextBlockIdRef.current;
+              const targetBlk = targetId ? blocks.find((b) => b.id === targetId) : undefined;
+              const isTextTarget = Boolean(targetBlk && 'text' in targetBlk);
+              if (isTextTarget && targetId) {
+                openInlineMathForDocBlock(targetId);
+              } else {
+                const newId = addFloatingFormula('\\square');
+                requestAnimationFrame(() => openInlineMathForDocWidget(newId, '\\square'));
+              }
+            }}
+          >
+            <FunctionIcon size={15} style={{ flexShrink: 0 }} />
+            <span>行内公式</span>
+          </button>
+          {SLASH_COMMANDS.filter((c) => c.type !== 'paragraph').map((cmd) => (
+            <button
+              key={cmd.type}
+              type="button"
+              className="doc-insert-item"
+              onClick={() => handleInsertComponent(cmd.type)}
+              title={cmd.desc}
+            >
+              <span style={{ display: 'inline-flex', flexShrink: 0 }}>{cmd.icon}</span>
+              <span>{cmd.label}</span>
+            </button>
+          ))}
+        </div>
       )}
 
       <div className="doc-body-wrap">
@@ -2083,14 +2096,14 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                             <button
                               type="button"
-                              className="pill-tab"
+                              className={`pill-tab ${shapePickerBlockId === block.id ? 'active' : ''}`}
                               style={{ fontSize: 11.5, padding: '3px 9px' }}
                               onClick={() =>
                                 setShapePickerBlockId((cur) => (cur === block.id ? null : block.id))
                               }
                             >
                               <Shapes size={12} style={{ marginRight: 4, verticalAlign: '-1px' }} />
-                              图形库 ({shapesCatalog.length})
+                              添加图形
                             </button>
                             <button
                               type="button"
@@ -2172,7 +2185,7 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
                                 pointerEvents: 'none'
                               }}
                             >
-                              点右上角「图形库 ({shapesCatalog.length})」插入流程图、UML、数学符号，支持拖拽移动与缩放
+                              点右上角「添加图形」选择流程图、学术绘图或数学几何
                             </div>
                           )}
                         </div>
@@ -2566,17 +2579,13 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
               );
             })}
 
-            {/* 反向链接与知识网络汇总 */}
-            <div className="doc-backlinks-box">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700, color: 'var(--text-secondary)' }}>
-                <LinkSimple size={14} />
-                <span>引用此笔记的关联文档（反向链接 {backlinks.length}）</span>
-              </div>
-              {backlinks.length === 0 ? (
-                <div style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
-                  在任意笔记中键入 <code style={{ fontFamily: 'monospace' }}>[[{note.title || '标题'}]]</code> 即可建立双向知识链接。
+            {/* 反向链接汇总：仅在存在关联引用时呈现，保持空白纸面纯净 */}
+            {backlinks.length > 0 && (
+              <div className="doc-backlinks-box">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700, color: 'var(--text-secondary)' }}>
+                  <LinkSimple size={14} />
+                  <span>关联引用 ({backlinks.length})</span>
                 </div>
-              ) : (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                   {backlinks.map((bl) => (
                     <button
@@ -2589,8 +2598,8 @@ export const NoteBlockEditor: React.FC<NoteBlockEditorProps> = ({
                     </button>
                   ))}
                 </div>
-              )}
-            </div>
+              </div>
+            )}
 
             <FormulaWidgetsLayer
               formulas={docFormulas}

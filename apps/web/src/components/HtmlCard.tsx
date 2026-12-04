@@ -18,14 +18,19 @@ export type HtmlCardInsertHandler = (file: NoteFile) => void;
 
 export function HtmlFileChoices({ files = [], onInsert }: { files?: NoteFile[]; onInsert: (file: NoteFile) => void }) {
   const entries = files.filter(isEmbeddableFile);
+  if (entries.length === 0) return null;
   return (
-    <details>
-      <summary>HTML / 网页</summary>
-      {entries.length ? entries.map((file) => (
-        <button key={file.id} type="button" onClick={() => onInsert(file)}>
-          {isWebLinkFile(file) ? '🌐 ' : ''}{file.path}
-        </button>
-      )) : <p>先在「文件空间」新建 HTML，或添加网页链接。</p>}
+    <details style={{ gridColumn: '1 / -1', fontSize: 12 }}>
+      <summary style={{ padding: '6px 9px', cursor: 'pointer', fontWeight: 500, color: 'var(--text-secondary)' }}>
+        已导入网页 ({entries.length})
+      </summary>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 2, padding: '2px 4px 4px' }}>
+        {entries.map((file) => (
+          <button key={file.id} type="button" className="doc-insert-item" onClick={() => onInsert(file)}>
+            {isWebLinkFile(file) ? '🌐 ' : ''}{file.path}
+          </button>
+        ))}
+      </div>
     </details>
   );
 }

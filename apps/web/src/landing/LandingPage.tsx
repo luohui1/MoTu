@@ -36,15 +36,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <ArrowRight size={14} weight="bold" />
           </button>
         ) : (
-          <span className="landing-env-pill">Web · iPad · 本地加密</span>
+          <span className="landing-env-pill">Web · 平板手写 · 多端同步体验</span>
         )}
       </header>
 
       <main className="landing-main">
         <div className="landing-left">
-          <h1 className="landing-title">手写、导图与立体几何，收于一页。</h1>
+          <h1 className="landing-title">手写、思维导图与学术绘图，收于一页。</h1>
           <p className="landing-subtitle">
-            轻量纯粹的跨介质笔记工作台，支持压感笔盒、离线公式识别与分账号独立存储。
+            专为理工推导、论文架构与文献精读打造的纯粹笔记工作台。
           </p>
 
           {currentUser && onEnterWorkspace ? (

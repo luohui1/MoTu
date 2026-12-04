@@ -343,7 +343,7 @@ export const SettingsModal: React.FC<{
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
-          <strong style={{ fontSize: 16.5 }}>墨图 Web 设置</strong>
+          <strong style={{ fontSize: 16 }}>偏好设置</strong>
           <button className="icon-round-btn" onClick={onClose}>
             <X size={16} />
           </button>
@@ -495,8 +495,8 @@ export const SettingsModal: React.FC<{
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span style={{ fontSize: 12.5, fontWeight: 700 }}>AI 手写公式识别引擎</span>
-              <span style={{ fontSize: 11, color: '#1CA872', fontWeight: 600 }}>默认内置 Pix2Text ONNX</span>
+              <span style={{ fontSize: 12.5, fontWeight: 700 }}>手写公式识别</span>
+              <span style={{ fontSize: 11, color: '#1CA872', fontWeight: 600 }}>离线模型已就绪</span>
             </div>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
               <input
@@ -504,7 +504,7 @@ export const SettingsModal: React.FC<{
                 checked={aiVision.enabled}
                 onChange={(e) => onChangeAiVision({ ...aiVision, enabled: e.target.checked })}
               />
-              <span>启用云端多模态 Vision API（可选高精度回退/加速）</span>
+              <span>启用自定义多模态 API（可选）</span>
             </label>
             {aiVision.enabled && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 2 }}>
@@ -627,14 +627,14 @@ export const SettingsModal: React.FC<{
           )}
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-tertiary)' }}>本地工作空间数据（IndexedDB v2 + 二进制 PDF）</div>
-            <button className="chip-action" style={{ height: 38, justifyContent: 'flex-start' }} disabled={backupBusy} onClick={onExportBackup}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-tertiary)' }}>数据备份与恢复</div>
+            <button className="chip-action" style={{ height: 36, justifyContent: 'flex-start' }} disabled={backupBusy} onClick={onExportBackup}>
               <Download size={15} />
-              <span>导出全部笔记本与导图（JSON 备份）</span>
+              <span>导出全部笔记备份 (.json)</span>
             </button>
-            <label className="chip-action" style={{ height: 38, justifyContent: 'flex-start', cursor: 'pointer' }}>
+            <label className="chip-action" style={{ height: 36, justifyContent: 'flex-start', cursor: 'pointer' }}>
               <Upload size={15} />
-              <span>从 JSON 备份恢复数据</span>
+              <span>从备份文件恢复数据</span>
               <input
                 type="file"
                 accept=".json,application/json"
@@ -650,12 +650,12 @@ export const SettingsModal: React.FC<{
             </label>
             <button
               className="chip-action"
-              style={{ height: 38, justifyContent: 'flex-start', color: 'var(--danger)' }}
+              style={{ height: 36, justifyContent: 'flex-start', color: 'var(--danger)' }}
               disabled={backupBusy}
               onClick={onResetDemo}
             >
               <RotateCcw size={15} />
-              <span>重置为初始示例书架数据</span>
+              <span>重置为初始示例笔记</span>
             </button>
           </div>
         </div>

@@ -461,8 +461,7 @@ const AuthenticatedWorkspace: React.FC<{
         kind === 'doc'
           ? {
               blocks: [
-                { id: uid('blk'), type: 'heading', level: 1, text: '未命名笔记' },
-                { id: uid('blk'), type: 'paragraph', text: '输入正文；键入 `/` 或点上方「插入」可加入公式、图片、视频、网页、图形或双栏对比…' }
+                { id: uid('blk'), type: 'paragraph', text: '' }
               ]
             }
           : undefined,

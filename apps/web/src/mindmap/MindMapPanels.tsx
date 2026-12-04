@@ -1,22 +1,20 @@
 /**
- * 思维导图三大悬浮/抽屉辅助面板：
- *   1. OutlineFloatPanel：左侧圆角悬浮玻璃大纲，带分支色点与直接改名；
- *   2. CardStyleModal：带顶部实时预览的图形化样式与排版面板；
- *   3. ThemeSwatchModal：2 列可视化导图主题色卡网格。
+ * 思维导图三大辅助面板（2.5D 液态玻璃极简版）：
+ *   1. OutlineFloatPanel：左侧悬浮大纲，支持定位与双击改名；
+ *   2. CardStyleModal：去重后的紧凑卡片外观面板（分支连线已由连线专属浮条独立承载）；
+ *   3. ThemeSwatchModal：一屏尽览的 2 列导图主题色卡。
  */
 import React, { useState } from 'react';
 import { Check, RotateCcw, X } from 'lucide-react';
 import {
   CardFill,
   CardShape,
-  LineRouteStyle,
   MindNode,
   SEMANTIC_COLORS,
   SemanticColor,
-  TEXT_INK_COLORS,
   ThemeCatalogItem
 } from '../types';
-import { computeVisibility, nodeAccentHex, nodeSoftHex } from './layout';
+import { computeVisibility, nodeAccentHex } from './layout';
 
 interface OutlineFloatPanelProps {
   nodes: MindNode[];
@@ -66,25 +64,25 @@ export const OutlineFloatPanel: React.FC<OutlineFloatPanelProps> = ({
     <div className="outline-float-card" onPointerDown={(e) => e.stopPropagation()}>
       <div
         style={{
-          padding: '13px 14px 10px 16px',
+          padding: '11px 12px 9px 15px',
           borderBottom: '1px solid var(--line-subtle)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between'
         }}
       >
-        <div>
-          <strong style={{ fontSize: 14.5 }}>大纲</strong>
-          <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)', marginLeft: 6 }}>
-            {nodes.length} 张卡片
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <strong style={{ fontSize: 14 }}>大纲</strong>
+          <span style={{ fontSize: 11.5, color: 'var(--text-tertiary)', fontVariantNumeric: 'tabular-nums' }}>
+            {nodes.length}
           </span>
         </div>
-        <button className="icon-round-btn" style={{ width: 28, height: 28 }} onClick={onClose}>
-          <X size={15} />
+        <button className="icon-round-btn" style={{ width: 26, height: 26 }} onClick={onClose} title="收起大纲">
+          <X size={14} />
         </button>
       </div>
 
-      <div style={{ flex: 1, overflowY: 'auto', padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 2 }}>
+      <div style={{ flex: 1, overflowY: 'auto', padding: '6px 8px', display: 'flex', flexDirection: 'column', gap: 2 }}>
         {ordered.map(({ node, depth }) => {
           const active = node.id === selectedId;
           const color = nodeAccentHex(node, undefined, dark);
@@ -100,9 +98,9 @@ export const OutlineFloatPanel: React.FC<OutlineFloatPanelProps> = ({
                 setDraft(node.title);
               }}
               style={{
-                minHeight: 34,
-                padding: `4px 10px 4px ${10 + depth * 15}px`,
-                borderRadius: 9,
+                minHeight: 32,
+                padding: `4px 9px 4px ${10 + depth * 14}px`,
+                borderRadius: 8,
                 background: active ? 'var(--accent-soft)' : 'transparent',
                 color: active ? 'var(--accent)' : 'var(--text-primary)',
                 display: 'flex',
@@ -113,8 +111,8 @@ export const OutlineFloatPanel: React.FC<OutlineFloatPanelProps> = ({
             >
               <span
                 style={{
-                  width: 7,
-                  height: 7,
+                  width: 6.5,
+                  height: 6.5,
                   borderRadius: '50%',
                   background: color,
                   flexShrink: 0
@@ -139,7 +137,7 @@ export const OutlineFloatPanel: React.FC<OutlineFloatPanelProps> = ({
                   }}
                   style={{
                     flex: 1,
-                    fontSize: 13,
+                    fontSize: 12.5,
                     padding: '2px 6px',
                     borderRadius: 6,
                     border: '1px solid var(--accent)',
@@ -152,26 +150,25 @@ export const OutlineFloatPanel: React.FC<OutlineFloatPanelProps> = ({
                 <span
                   style={{
                     flex: 1,
-                    fontSize: depth === 0 ? 13.5 : 13,
+                    fontSize: depth === 0 ? 13 : 12.5,
                     fontWeight: depth === 0 || active ? 600 : 400,
-                    fontStyle: node.title.length === 0 ? 'italic' : 'normal',
-                    opacity: node.title.length === 0 ? 0.65 : 1,
+                    opacity: node.title.length === 0 ? 0.55 : 1,
                     whiteSpace: 'nowrap',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis'
                   }}
                 >
-                  {node.title.length > 0 ? node.title : '（空白节点）'}
+                  {node.title.length > 0 ? node.title : '未命名卡片'}
                 </span>
               )}
               {foldCount > 0 && (
                 <span
                   style={{
                     fontSize: 10.5,
-                    fontWeight: 700,
+                    fontWeight: 600,
                     padding: '1px 6px',
                     borderRadius: 999,
-                    background: 'rgba(229,153,23,0.18)',
+                    background: 'rgba(229,153,23,0.16)',
                     color: 'var(--star-gold)'
                   }}
                 >
@@ -181,17 +178,6 @@ export const OutlineFloatPanel: React.FC<OutlineFloatPanelProps> = ({
             </div>
           );
         })}
-      </div>
-
-      <div
-        style={{
-          padding: '9px 14px',
-          fontSize: 11,
-          color: 'var(--text-tertiary)',
-          borderTop: '1px solid var(--line-subtle)'
-        }}
-      >
-        单击居中定位，双击行即可直接改标题
       </div>
     </div>
   );
@@ -207,9 +193,9 @@ interface CardStyleModalProps {
 
 const SHAPE_LIST: Array<{ key: CardShape; label: string }> = [
   { key: 'rounded', label: '圆角' },
+  { key: 'rect', label: '直角' },
   { key: 'pill', label: '胶囊' },
-  { key: 'rect', label: '矩形' },
-  { key: 'underline', label: '下划线' },
+  { key: 'underline', label: '底线' },
   { key: 'none', label: '无框' }
 ];
 
@@ -220,123 +206,72 @@ export const CardStyleModal: React.FC<CardStyleModalProps> = ({
   onReset,
   onClose
 }) => {
-  const accent = nodeAccentHex(node, undefined, dark);
-  const soft = nodeSoftHex(node, undefined, dark);
   const shape = node.shape ?? 'rounded';
   const fill = node.fill ?? (node.parentId === null ? 'solid' : 'soft');
   const borderW = node.borderW ?? (node.parentId === null ? 0 : 1);
-  const previewBorder = shape === 'underline' || shape === 'none' || borderW === 0 ? 'none' : `${borderW}px solid ${accent}`;
   const fontSize = node.fontSize ?? (node.parentId === null ? 17 : 14.5);
 
-  const previewBg =
-    shape === 'underline' || shape === 'none' || fill === 'none'
-      ? 'transparent'
-      : fill === 'solid'
-        ? accent
-        : soft;
-
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-head">
-          <div>
-            <strong style={{ fontSize: 16.5 }}>卡片样式与文字</strong>
-            <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)', marginTop: 2 }}>
-              所见即所得，实时作用于当前选中卡片
-            </div>
+    <div className="modal-backdrop" style={{ background: 'rgba(15, 23, 42, 0.16)' }} onClick={onClose}>
+      <div className="modal-card" style={{ maxWidth: 368 }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head" style={{ padding: '13px 16px 10px' }}>
+          <strong style={{ fontSize: 15 }}>卡片样式</strong>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <button
+              type="button"
+              className="desk-quiet-btn"
+              style={{ height: 26, padding: '0 8px', fontSize: 11.5 }}
+              onClick={onReset}
+              title="恢复默认外观"
+            >
+              <RotateCcw size={12} />
+              <span>重置</span>
+            </button>
+            <button type="button" className="icon-round-btn" style={{ width: 26, height: 26 }} onClick={onClose}>
+              <X size={15} />
+            </button>
           </div>
-          <button className="icon-round-btn" onClick={onClose}>
-            <X size={17} />
-          </button>
         </div>
 
-        <div className="modal-body" style={{ gap: 14 }}>
-          {/* 实时预览区 */}
-          <div
-            style={{
-              padding: 16,
-              borderRadius: 14,
-              border: '1px solid var(--line-subtle)',
-              backgroundColor: 'var(--bg-map)',
-              backgroundImage: 'radial-gradient(var(--map-dot) 1px, transparent 1px)',
-              backgroundSize: '18px 18px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 12
-            }}
-          >
-            <svg width="48" height="22" viewBox="0 0 48 22" fill="none">
-              <path
-                d="M2 11 C20 11 26 11 46 11"
-                stroke={accent}
-                strokeWidth={node.lineW ?? 2}
-                strokeDasharray={node.lineDash ? '5 4' : undefined}
-              />
-            </svg>
-            <div
-              style={{
-                position: 'relative',
-                padding: '9px 16px',
-                borderRadius: shape === 'pill' ? 999 : shape === 'rect' ? 4 : shape === 'underline' ? 0 : 12,
-                background: previewBg,
-                borderTop: previewBorder,
-                borderLeft: previewBorder,
-                borderRight: previewBorder,
-                borderBottom: shape === 'underline' ? `2.5px solid ${accent}` : previewBorder,
-                color: node.textColor ?? (fill === 'solid' ? '#FFFFFF' : 'var(--text-primary)'),
-                fontSize: Math.min(20, fontSize),
-                fontWeight: node.bold ? 700 : 500,
-                fontStyle: node.italic ? 'italic' : 'normal',
-                textDecoration: node.underline ? 'underline' : 'none'
-              }}
-            >
-              {node.title.trim() || '样式预览卡片'}
-            </div>
-          </div>
-
-          {/* 形状图形选择 */}
+        <div className="modal-body" style={{ padding: '12px 16px 16px', gap: 14 }}>
+          {/* 1. 外框形态 */}
           <div>
-            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-tertiary)', marginBottom: 8 }}>
-              卡片形状
+            <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-tertiary)', marginBottom: 7 }}>
+              边框形态
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 8 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 6 }}>
               {SHAPE_LIST.map((s) => {
                 const active = shape === s.key;
                 return (
                   <button
                     key={s.key}
+                    type="button"
                     onClick={() => onPatch({ shape: s.key })}
+                    className="shape-tile"
                     style={{
-                      height: 58,
-                      borderRadius: 12,
-                      background: active ? 'var(--accent-soft)' : 'var(--bg-canvas)',
-                      border: active ? '1.5px solid var(--accent)' : '1px solid var(--line-subtle)',
-                      color: active ? 'var(--accent)' : 'var(--text-secondary)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 5,
-                      fontSize: 11.5,
+                      height: 50,
+                      padding: '6px 2px',
+                      background: active ? 'var(--accent-soft)' : undefined,
+                      borderColor: active ? 'rgba(37, 99, 235, 0.35)' : undefined,
+                      color: active ? 'var(--accent)' : undefined,
                       fontWeight: active ? 700 : 500
                     }}
                   >
-                    <svg width="26" height="16" viewBox="0 0 26 16" fill="none">
+                    <svg width="24" height="14" viewBox="0 0 24 14" fill="none">
                       {s.key === 'rounded' && (
-                        <rect x="1.5" y="1.5" width="23" height="13" rx="4.5" stroke="currentColor" strokeWidth="1.7" />
+                        <rect x="1.5" y="1.5" width="21" height="11" rx="4" stroke="currentColor" strokeWidth="1.6" />
                       )}
                       {s.key === 'pill' && (
-                        <rect x="1.5" y="1.5" width="23" height="13" rx="6.5" stroke="currentColor" strokeWidth="1.7" />
+                        <rect x="1.5" y="1.5" width="21" height="11" rx="5.5" stroke="currentColor" strokeWidth="1.6" />
                       )}
                       {s.key === 'rect' && (
-                        <rect x="1.5" y="1.5" width="23" height="13" rx="1" stroke="currentColor" strokeWidth="1.7" />
+                        <rect x="1.5" y="1.5" width="21" height="11" rx="1" stroke="currentColor" strokeWidth="1.6" />
                       )}
                       {s.key === 'underline' && (
-                        <line x1="2" y1="12.5" x2="24" y2="12.5" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+                        <line x1="2" y1="11.5" x2="22" y2="11.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
                       )}
                       {s.key === 'none' && (
-                        <rect x="2" y="2" width="22" height="12" rx="4" stroke="currentColor" strokeDasharray="3 2" strokeWidth="1.4" />
+                        <rect x="2" y="2" width="20" height="10" rx="3.5" stroke="currentColor" strokeDasharray="2.5 2" strokeWidth="1.3" />
                       )}
                     </svg>
                     <span>{s.label}</span>
@@ -346,231 +281,115 @@ export const CardStyleModal: React.FC<CardStyleModalProps> = ({
             </div>
           </div>
 
-          {/* 填充与边框 */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-tertiary)' }}>填充与边框</div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, padding: 4, borderRadius: 11, background: 'var(--bg-pill)' }}>
+          {/* 2. 填充与框线粗细 */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-tertiary)' }}>填充与线宽</div>
+            <div className="shape-tab-bar" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)' }}>
               {([
-                ['soft', '浅色填充'],
-                ['solid', '实色填充'],
-                ['none', '无填充']
+                ['soft', '柔彩底'],
+                ['solid', '实色底'],
+                ['none', '透明底']
               ] as Array<[CardFill, string]>).map(([k, l]) => (
                 <button
                   key={k}
-                  onClick={() => onPatch({ fill: k })}
-                  style={{
-                    height: 30,
-                    borderRadius: 8,
-                    fontSize: 12.5,
-                    fontWeight: fill === k ? 600 : 500,
-                    background: fill === k ? 'var(--bg-content)' : 'transparent',
-                    color: fill === k ? 'var(--text-primary)' : 'var(--text-secondary)'
-                  }}
+                  type="button"
+                  className={`shape-tab-btn ${fill === k ? 'active' : ''}`}
+                  onClick={() => onPatch({ fill: k, textColor: undefined })}
                 >
                   {l}
                 </button>
               ))}
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, padding: 4, borderRadius: 11, background: 'var(--bg-pill)' }}>
-              {([0, 1, 2] as Array<0 | 1 | 2>).map((bw) => (
+            <div className="shape-tab-bar" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)' }}>
+              {([
+                [0, '无框线'],
+                [1, '细框线'],
+                [2, '粗框线']
+              ] as Array<[0 | 1 | 2, string]>).map(([bw, label]) => (
                 <button
                   key={bw}
+                  type="button"
+                  className={`shape-tab-btn ${borderW === bw ? 'active' : ''}`}
                   onClick={() => onPatch({ borderW: bw })}
-                  style={{
-                    height: 30,
-                    borderRadius: 8,
-                    fontSize: 12.5,
-                    fontWeight: borderW === bw ? 600 : 500,
-                    background: borderW === bw ? 'var(--bg-content)' : 'transparent',
-                    color: borderW === bw ? 'var(--text-primary)' : 'var(--text-secondary)'
-                  }}
                 >
-                  {bw === 0 ? '无边线' : `${bw} px 边框`}
+                  {label}
                 </button>
               ))}
             </div>
           </div>
 
-          {/* 8 语义色 */}
+          {/* 3. 语义配色（克制圆点） */}
           <div>
-            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-tertiary)', marginBottom: 8 }}>分支色彩</div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-tertiary)', marginBottom: 7 }}>色彩</div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 2px' }}>
               {SEMANTIC_COLORS.map((c) => {
                 const hex = dark ? c.darkHex : c.hex;
                 const active = node.color === c.key;
                 return (
                   <button
                     key={c.key}
+                    type="button"
                     onClick={() => onPatch({ color: c.key as SemanticColor })}
                     title={c.label}
                     style={{
-                      width: 32,
-                      height: 32,
+                      width: 24,
+                      height: 24,
                       borderRadius: '50%',
                       background: hex,
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      boxShadow: active ? '0 0 0 2.5px var(--bg-content), 0 0 0 4.5px var(--accent)' : undefined
+                      boxShadow: active ? '0 0 0 2px var(--bg-content), 0 0 0 3.5px var(--accent)' : undefined
                     }}
                   >
-                    {active && <Check size={14} color="#FFFFFF" strokeWidth={3} />}
+                    {active && <Check size={12} color="#FFFFFF" strokeWidth={3} />}
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* 连线形式、虚实与粗细 */}
+          {/* 4. 字号与字重（单排紧凑呈现） */}
           <div>
-            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-tertiary)', marginBottom: 8 }}>进线形式与粗细</div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginBottom: 8 }}>
-              {(
-                [
-                  ['curve', '平滑曲线'],
-                  ['elbow', '圆角折线'],
-                  ['straight', '利落直线']
-                ] as Array<[LineRouteStyle, string]>
-              ).map(([st, label]) => {
-                const cur = node.lineStyle ?? 'curve';
-                const active = cur === st;
-                return (
-                  <button
-                    key={st}
-                    onClick={() => onPatch({ lineStyle: st })}
-                    className={`chip-action ${active ? 'active' : ''}`}
-                    style={{
-                      justifyContent: 'center',
-                      borderColor: active ? 'var(--accent)' : undefined,
-                      color: active ? 'var(--accent)' : undefined,
-                      fontWeight: active ? 700 : 500
-                    }}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-            <div style={{ display: 'flex', gap: 6 }}>
-              <button
-                onClick={() => onPatch({ lineDash: false })}
-                className={`chip-action ${!node.lineDash ? 'active' : ''}`}
-                style={{
-                  flex: 1,
-                  justifyContent: 'center',
-                  borderColor: !node.lineDash ? 'var(--accent)' : undefined,
-                  color: !node.lineDash ? 'var(--accent)' : undefined
-                }}
-              >
-                实线
-              </button>
-              <button
-                onClick={() => onPatch({ lineDash: true })}
-                className="chip-action"
-                style={{
-                  flex: 1,
-                  justifyContent: 'center',
-                  borderColor: node.lineDash ? 'var(--accent)' : undefined,
-                  color: node.lineDash ? 'var(--accent)' : undefined
-                }}
-              >
-                虚线
-              </button>
-              {([1, 2, 3] as Array<1 | 2 | 3>).map((lw) => (
-                <button
-                  key={lw}
-                  onClick={() => onPatch({ lineW: lw })}
-                  className="chip-action"
-                  style={{
-                    minWidth: 48,
-                    justifyContent: 'center',
-                    borderColor: (node.lineW ?? 2) === lw ? 'var(--accent)' : undefined,
-                    color: (node.lineW ?? 2) === lw ? 'var(--accent)' : undefined
-                  }}
-                >
-                  {lw}px
+            <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-tertiary)', marginBottom: 7 }}>文字</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <div className="seg-capsule" style={{ height: 32, padding: '2px 4px', flex: 1, justifyContent: 'space-between', alignItems: 'center' }}>
+                <button type="button" onClick={() => onPatch({ fontSize: Math.max(11, fontSize - 1.5) })}>
+                  A−
                 </button>
-              ))}
-            </div>
-          </div>
-
-          {/* 文字排版 */}
-          <div>
-            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-tertiary)', marginBottom: 8 }}>文字排版</div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-              <div className="chip-action" style={{ height: 34, gap: 10 }}>
-                <button onClick={() => onPatch({ fontSize: Math.max(11, fontSize - 1.5) })}>A-</button>
-                <span style={{ minWidth: 34, textAlign: 'center', fontWeight: 600 }}>{Math.round(fontSize)}</span>
-                <button onClick={() => onPatch({ fontSize: Math.min(28, fontSize + 1.5) })} style={{ color: 'var(--accent)' }}>
+                <span style={{ fontSize: 12, fontWeight: 600, fontVariantNumeric: 'tabular-nums', lineHeight: 1 }}>
+                  {Math.round(fontSize)} px
+                </span>
+                <button type="button" onClick={() => onPatch({ fontSize: Math.min(28, fontSize + 1.5) })}>
                   A+
                 </button>
               </div>
-              <button
-                className="chip-action"
-                onClick={() => onPatch({ bold: !node.bold })}
-                style={{
-                  width: 34,
-                  height: 34,
-                  justifyContent: 'center',
-                  fontWeight: 700,
-                  borderColor: node.bold ? 'var(--accent)' : undefined,
-                  color: node.bold ? 'var(--accent)' : undefined
-                }}
-              >
-                B
-              </button>
-              <button
-                className="chip-action"
-                onClick={() => onPatch({ italic: !node.italic })}
-                style={{
-                  width: 34,
-                  height: 34,
-                  justifyContent: 'center',
-                  fontStyle: 'italic',
-                  borderColor: node.italic ? 'var(--accent)' : undefined,
-                  color: node.italic ? 'var(--accent)' : undefined
-                }}
-              >
-                I
-              </button>
-              <button
-                className="chip-action"
-                onClick={() => onPatch({ underline: !node.underline })}
-                style={{
-                  width: 34,
-                  height: 34,
-                  justifyContent: 'center',
-                  textDecoration: 'underline',
-                  borderColor: node.underline ? 'var(--accent)' : undefined,
-                  color: node.underline ? 'var(--accent)' : undefined
-                }}
-              >
-                U
-              </button>
-              <button
-                className="chip-action"
-                onClick={onReset}
-                style={{ marginLeft: 'auto', color: 'var(--accent)' }}
-                title="恢复卡片默认样式"
-              >
-                <RotateCcw size={13} />
-                <span>重置</span>
-              </button>
-            </div>
-
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              {TEXT_INK_COLORS.map((c) => {
-                const active = node.textColor === c;
-                return (
-                  <button
-                    key={c}
-                    onClick={() => onPatch({ textColor: active ? undefined : c })}
-                    className={`color-swatch-dot ${active ? 'active' : ''}`}
-                    style={{ background: c, width: 22, height: 22 }}
-                    title={`文字颜色 ${c}`}
-                  />
-                );
-              })}
+              <div className="seg-capsule" style={{ height: 32, padding: '2px 3px' }}>
+                <button
+                  type="button"
+                  className={node.bold ? 'active' : ''}
+                  style={{ fontWeight: 700, minWidth: 28 }}
+                  onClick={() => onPatch({ bold: !node.bold })}
+                >
+                  B
+                </button>
+                <button
+                  type="button"
+                  className={node.italic ? 'active' : ''}
+                  style={{ fontStyle: 'italic', minWidth: 28 }}
+                  onClick={() => onPatch({ italic: !node.italic })}
+                >
+                  I
+                </button>
+                <button
+                  type="button"
+                  className={node.underline ? 'active' : ''}
+                  style={{ textDecoration: 'underline', minWidth: 28 }}
+                  onClick={() => onPatch({ underline: !node.underline })}
+                >
+                  U
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -596,46 +415,47 @@ export const ThemeSwatchModal: React.FC<ThemeSwatchModalProps> = ({
 }) => {
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-head">
-          <div>
-            <strong style={{ fontSize: 16.5 }}>导图主题色卡</strong>
-            <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)', marginTop: 2 }}>
-              点击切换整张思维导图的画布底色、节点风格与分支配色（{themes.length} 套）
-            </div>
-          </div>
-          <button className="icon-round-btn" onClick={onClose}>
-            <X size={17} />
+      <div className="modal-card" style={{ maxWidth: 500 }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head" style={{ padding: '14px 18px 11px' }}>
+          <strong style={{ fontSize: 15.5 }}>画布纸纹与配色</strong>
+          <button type="button" className="icon-round-btn" style={{ width: 28, height: 28 }} onClick={onClose}>
+            <X size={15} />
           </button>
         </div>
 
-        <div className="modal-body">
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 12 }}>
+        <div className="modal-body" style={{ padding: '12px 18px 18px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 10 }}>
             {themes.map((t) => {
               const v = dark ? t.variants.dark : t.variants.light;
               const selected = t.id === activeThemeId;
               const branchHexes = Object.values(v.branchColors).slice(0, 4);
-              const l1Fill = v.level1.fill === 'transparent' ? 'transparent' : v.level1.fill === 'branchSoft' ? Object.values(v.branchSoftColors)[0] : v.level1.fill;
+              const l1Fill =
+                v.level1.fill === 'transparent'
+                  ? 'transparent'
+                  : v.level1.fill === 'branchSoft'
+                    ? Object.values(v.branchSoftColors)[0]
+                    : v.level1.fill;
               return (
                 <button
                   key={t.id}
+                  type="button"
                   onClick={() => {
                     onSelect(t.id);
                     onClose();
                   }}
                   style={{
-                    borderRadius: 15,
+                    borderRadius: 13,
                     overflow: 'hidden',
                     border: selected ? '2px solid var(--accent)' : '1px solid var(--line-subtle)',
                     background: 'var(--bg-content)',
                     textAlign: 'left',
-                    boxShadow: selected ? '0 8px 20px rgba(36,91,219,0.16)' : 'var(--shadow-card)'
+                    boxShadow: selected ? '0 6px 18px rgba(36,91,219,0.14)' : 'var(--shadow-card)'
                   }}
                 >
                   <div
                     style={{
-                      height: 112,
-                      padding: 12,
+                      height: 78,
+                      padding: '10px 12px',
                       position: 'relative',
                       backgroundColor: v.canvas.background,
                       backgroundImage:
@@ -646,8 +466,7 @@ export const ThemeSwatchModal: React.FC<ThemeSwatchModalProps> = ({
                             : undefined,
                       backgroundSize: `${v.canvas.patternGap || 16}px ${v.canvas.patternGap || 16}px`,
                       display: 'flex',
-                      flexDirection: 'column',
-                      justifyContent: 'space-between'
+                      alignItems: 'center'
                     }}
                   >
                     {selected && (
@@ -656,8 +475,8 @@ export const ThemeSwatchModal: React.FC<ThemeSwatchModalProps> = ({
                           position: 'absolute',
                           right: 8,
                           top: 8,
-                          width: 22,
-                          height: 22,
+                          width: 20,
+                          height: 20,
                           borderRadius: '50%',
                           background: 'var(--accent)',
                           color: '#FFFFFF',
@@ -666,71 +485,60 @@ export const ThemeSwatchModal: React.FC<ThemeSwatchModalProps> = ({
                           justifyContent: 'center'
                         }}
                       >
-                        <Check size={13} strokeWidth={3} />
+                        <Check size={12} strokeWidth={3} />
                       </span>
                     )}
-                    <svg width="160" height="60" viewBox="0 0 160 60" fill="none">
+                    <svg width="144" height="50" viewBox="0 0 144 50" fill="none">
                       <path
-                        d={`M54 30 C72 30 72 14 90 14 M54 30 C72 30 72 46 90 46`}
+                        d="M48 25 C64 25 64 12 80 12 M48 25 C64 25 64 38 80 38"
                         stroke={branchHexes[0] ?? '#3B82F6'}
-                        strokeWidth="2"
+                        strokeWidth="1.8"
                       />
+                      <rect x="4" y="15" width="44" height="20" rx={Math.min(10, v.root.radius)} fill={v.root.fill} />
+                      <rect x="12" y="23.5" width="28" height="3" rx="1.5" fill={v.root.text} />
                       <rect
-                        x="6"
-                        y="18"
-                        width="48"
-                        height="24"
-                        rx={Math.min(12, v.root.radius)}
-                        fill={v.root.fill}
-                      />
-                      <rect x="14" y="28" width="32" height="4" rx="2" fill={v.root.text} />
-                      <rect
-                        x="90"
-                        y="6"
-                        width="56"
-                        height="16"
-                        rx={Math.min(8, v.level1.radius)}
+                        x="80"
+                        y="5"
+                        width="50"
+                        height="14"
+                        rx={Math.min(7, v.level1.radius)}
                         fill={l1Fill}
                         stroke={branchHexes[0] ?? '#3B82F6'}
                       />
                       <rect
-                        x="90"
-                        y="38"
-                        width="56"
-                        height="16"
-                        rx={Math.min(8, v.level1.radius)}
+                        x="80"
+                        y="31"
+                        width="50"
+                        height="14"
+                        rx={Math.min(7, v.level1.radius)}
                         fill={l1Fill}
                         stroke={branchHexes[1] ?? '#1CA872'}
                       />
                     </svg>
-                    <div style={{ display: 'flex', gap: 5 }}>
+                  </div>
+                  <div
+                    style={{
+                      padding: '7px 11px',
+                      borderTop: '1px solid var(--line-subtle)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 6
+                    }}
+                  >
+                    <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>{t.name}</span>
+                    <div style={{ display: 'flex', gap: 4 }}>
                       {branchHexes.map((hex, i) => (
                         <span
                           key={i}
                           style={{
-                            width: 11,
-                            height: 11,
+                            width: 8,
+                            height: 8,
                             borderRadius: '50%',
-                            background: hex,
-                            border: '1px solid rgba(255,255,255,0.4)'
+                            background: hex
                           }}
                         />
                       ))}
-                    </div>
-                  </div>
-                  <div style={{ padding: '9px 12px', borderTop: '1px solid var(--line-subtle)' }}>
-                    <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-primary)' }}>{t.name}</div>
-                    <div
-                      style={{
-                        fontSize: 11,
-                        color: 'var(--text-tertiary)',
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        marginTop: 2
-                      }}
-                    >
-                      {t.description}
                     </div>
                   </div>
                 </button>

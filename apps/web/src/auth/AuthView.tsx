@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Eye, EyeSlash, LockKey, SignIn, UserPlus, WarningCircle } from '@phosphor-icons/react';
+import { ArrowLeft, Eye, EyeSlash, SignIn, UserPlus, WarningCircle } from '@phosphor-icons/react';
 import { AuthUser, loginWithEmailPassword, registerAccount } from './authStore';
 
 interface AuthViewProps {
@@ -182,12 +182,8 @@ export const AuthView: React.FC<AuthViewProps> = ({
               checked={rememberMe}
               onChange={(e) => setRememberMe(e.target.checked)}
             />
-            <span>记住登录状态</span>
+            <span>保持登录状态</span>
           </label>
-          <span className="auth-security-badge" title="浏览器 WebCrypto PBKDF2-SHA256 校验">
-            <LockKey size={13} weight="duotone" />
-            <span>PBKDF2 加密</span>
-          </span>
         </div>
 
         {error && (

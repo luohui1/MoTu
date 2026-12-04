@@ -5,8 +5,8 @@
   height: 100dvh;
   overflow-y: auto;
   overflow-x: hidden;
-  background: #f6f7f9;
-  color: #111827;
+  background: var(--bg-desk);
+  color: var(--text-primary);
   display: flex;
   flex-direction: column;
 }
@@ -109,21 +109,27 @@
 
 .auth-card.embedded {
   max-width: 100%;
-  padding: 20px;
-  border-radius: 18px;
+  padding: 22px;
+  border-radius: 22px;
   gap: 14px;
-  box-shadow: 0 16px 38px -12px rgba(15, 23, 42, 0.09), 0 2px 6px rgba(15, 23, 42, 0.03);
+  background: var(--bg-glass-strong);
+  backdrop-filter: var(--glass-blur-heavy);
+  -webkit-backdrop-filter: var(--glass-blur-heavy);
+  border: 1px solid var(--glass-border-strong);
+  box-shadow: var(--shadow-float), var(--glass-inner-rim);
 }
 
 .landing-resume-card {
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  border-radius: 18px;
+  background: var(--bg-glass-strong);
+  backdrop-filter: var(--glass-blur-heavy);
+  -webkit-backdrop-filter: var(--glass-blur-heavy);
+  border: 1px solid var(--glass-border-strong);
+  border-radius: 22px;
   padding: 20px;
   display: flex;
   flex-direction: column;
   gap: 16px;
-  box-shadow: 0 16px 38px -12px rgba(15, 23, 42, 0.09);
+  box-shadow: var(--shadow-float), var(--glass-inner-rim);
 }
 
 .landing-resume-user {

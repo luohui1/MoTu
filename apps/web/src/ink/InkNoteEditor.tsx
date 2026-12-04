@@ -120,11 +120,14 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
   const [railOpen, setRailOpen] = useState(false);
   const [shapesOpen, setShapesOpen] = useState(false);
   const [insertOpen, setInsertOpen] = useState(false);
+  const shapesBtnRef = useRef<HTMLButtonElement>(null);
+  const shapesPopoverRef = useRef<HTMLDivElement>(null);
   const insertBtnRef = useRef<HTMLButtonElement>(null);
   const insertMenuRef = useRef<HTMLDivElement>(null);
-  useDismiss(insertOpen, () => {
+  useDismiss(insertOpen || shapesOpen, () => {
     setInsertOpen(false);
-  }, [insertBtnRef, insertMenuRef]);
+    setShapesOpen(false);
+  }, [insertBtnRef, insertMenuRef, shapesBtnRef, shapesPopoverRef]);
   const [selectedWidget, setSelectedWidget] = useState<
     | { kind: 'shape'; id: string }
     | { kind: 'media'; id: string }
@@ -742,11 +745,54 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
 
         <div className="unified-tool-island">
           <button
+            type="button"
+            className="unified-tool-btn"
+            onClick={() => {
+              setInsertOpen(false);
+              setShapesOpen(false);
+              openInlineMathOnInkPage();
+            }}
+            title="原地插入公式"
+          >
+            <FunctionIcon size={14} weight="bold" />
+            <span>公式</span>
+          </button>
+          <button
+            ref={shapesBtnRef}
+            type="button"
+            className={`unified-tool-btn ${shapesOpen ? 'active' : ''}`}
+            aria-expanded={shapesOpen}
+            onClick={() => {
+              setShapesOpen((v) => !v);
+              setInsertOpen(false);
+            }}
+            title="打开流程图、学术绘图与数学几何面板"
+          >
+            <Shapes size={14} weight="bold" />
+            <span>线框·图形</span>
+          </button>
+          <button
+            type="button"
+            className="unified-tool-btn"
+            onClick={() => {
+              setInsertOpen(false);
+              setShapesOpen(false);
+              insertStickyToPage();
+            }}
+            title="贴入便利贴"
+          >
+            <NoteIcon size={14} />
+            <span>便签</span>
+          </button>
+          <button
             ref={insertBtnRef}
             type="button"
             className={`unified-tool-btn ${insertOpen ? 'active' : ''}`}
             aria-expanded={insertOpen}
-            onClick={() => setInsertOpen((open) => !open)}
+            onClick={() => {
+              setInsertOpen((open) => !open);
+              setShapesOpen(false);
+            }}
           >
             <Plus size={14} weight="bold" />
             <span>插入</span>
@@ -1072,9 +1118,6 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
             </button>
           )}
           <HtmlFileChoices files={note.files} onInsert={insertHtmlFile} />
-          <button type="button" title="原地插入可编辑公式组件" onClick={() => { setInsertOpen(false); openInlineMathOnInkPage(); }}>
-            <FunctionIcon size={14} />公式
-          </button>
           {onOpenMediaModal && (
             <button type="button" title="插入图片或视频贴纸" onClick={() => {
               setInsertOpen(false);
@@ -1083,21 +1126,13 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
               <ImageIcon size={14} />图片 / 视频
             </button>
           )}
-          <button type="button" title="贴入纸质便签" onClick={() => { setInsertOpen(false); insertStickyToPage(); }}>
-            <NoteIcon size={14} />便签
-          </button>
-          {shapesCatalog.length > 0 && (
-            <button type="button" onClick={() => { setInsertOpen(false); setShapesOpen(true); }}>
-              <Shapes size={14} />图形与立体几何
-            </button>
-          )}
         </div>
       )}
 
-      {/* 右侧浮动图形库工作台 */}
-      {shapesOpen && shapesCatalog.length > 0 && (
-        <aside className="map-detail-drawer" style={{ top: 66 }} onPointerDown={(e) => e.stopPropagation()}>
-          <Suspense fallback={<div role="status">正在加载图形…</div>}>
+      {/* 居中极简图形面板浮层（与思维导图画布一致） */}
+      {shapesOpen && (
+        <div ref={shapesPopoverRef} className="shape-studio-popover" onPointerDown={(e) => e.stopPropagation()}>
+          <Suspense fallback={<div role="status" style={{ padding: 18, fontSize: 12 }}>正在加载图形…</div>}>
             <ShapeStudioPanel
               shapes={shapesCatalog}
               dark={dark}
@@ -1105,7 +1140,7 @@ export const InkNoteEditor: React.FC<InkNoteEditorProps> = ({
               onClose={() => setShapesOpen(false)}
             />
           </Suspense>
-        </aside>
+        </div>
       )}
 
       {/* 套索选中浮动条：识别公式贴纸 / 东方墨染 / 删除 */}
