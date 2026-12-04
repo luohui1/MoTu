@@ -466,7 +466,7 @@ export function createSeedWorkspace(): WorkspaceData {
               type: 'callout',
               kind: 'tip',
               title: '核心直观与关联笔记',
-              text: '在闭区间 $[a,b]$ 连续、开区间 $(a,b)$ 可导时，割线斜率等于切线斜率。完整讲义见 [[微积分精讲 PDF 学习集（示例讲义）]] 与 [[高数 · 广义积分推导页]]。'
+              text: '在闭区间 $[a,b]$ 连续、开区间 $(a,b)$ 可导时，割线斜率等于切线斜率。完整讲义见 [[微积分核心定理讲义.pdf]] 与 [[高数 · 广义积分推导页]]。'
             },
             {
               id: 'b_math1',
@@ -591,7 +591,7 @@ export function createSeedWorkspace(): WorkspaceData {
       {
         id: 'note_study_calculus',
         kind: 'study',
-        title: '微积分精讲 PDF 学习集（示例讲义）',
+        title: '微积分核心定理讲义.pdf',
         notebookId: 'nb_math',
         folderId: 'fld_calc',
         tagIds: ['tag_key', 'tag_formula'],
@@ -607,73 +607,16 @@ export function createSeedWorkspace(): WorkspaceData {
           isSamplePdf: true,
           totalPages: 3,
           activePage: 1,
-          scale: 1.15,
+          scale: 1.2,
           highlights: [
             {
               id: 'hl_1',
               page: 1,
               quote: 'Lagrange Mean Value Theorem: f(b) - f(a) = f\'(xi)(b - a)',
-              nodeId: 'st_c1',
-              color: 'sky',
+              color: 'amber',
               createdAt: now - 1000_000
             }
           ]
-        },
-        mapDoc: {
-          layout: 'logic-right',
-          nodes: [
-            {
-              id: 'root',
-              parentId: null,
-              title: '微积分核心定理体系',
-              formula: '\\lim_{h\\to 0}\\frac{f(x+h)-f(x)}{h}=f\'(x)',
-              x: 36,
-              y: 235,
-              color: 'sky'
-            },
-            {
-              id: 'st_c1',
-              parentId: 'root',
-              title: '拉格朗日中值定理',
-              formula: '\\frac{f(b)-f(a)}{b-a}=f\'(\\xi)',
-              pdfPage: 1,
-              pdfQuote: 'Mean Value Theorem connects global chord slope with tangent derivative.',
-              priority: 1,
-              progress: 100,
-              x: 410,
-              y: 86,
-              color: 'sky'
-            },
-            {
-              id: 'st_c2',
-              parentId: 'root',
-              title: '牛顿-莱布尼茨公式',
-              formula: '\\int_a^b f(x)\\,dx = F(b) - F(a)',
-              pdfPage: 2,
-              pdfQuote: 'Fundamental Theorem of Calculus bridges antiderivatives and definite area.',
-              priority: 1,
-              progress: 75,
-              x: 410,
-              y: 235,
-              color: 'mint'
-            },
-            {
-              id: 'st_c3',
-              parentId: 'root',
-              title: '高斯积分与误差函数',
-              formula: '\\int_{-\\infty}^{+\\infty} e^{-x^2}\\,dx = \\sqrt{\\pi}',
-              pdfPage: 3,
-              pdfQuote: 'Evaluated via polar coordinates squaring trick I^2 = pi.',
-              priority: 2,
-              progress: 50,
-              x: 410,
-              y: 386,
-              color: 'violet'
-            }
-          ],
-          relations: [{ id: 'srel_1', fromId: 'st_c1', toId: 'st_c2', label: '微分与积分对偶', arrow: 'to' }],
-          frames: [],
-          strokes: []
         }
       },
       {

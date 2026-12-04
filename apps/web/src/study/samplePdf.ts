@@ -18,7 +18,7 @@ function buildPage1Stream(): string {
   s += '0.09 0.10 0.12 rg\n';
   s += pdfText(54, 744, 18, 'F2', 'MoTu Calculus Lecture - Chapter 1: Mean Value Theorems');
   s += '0.35 0.38 0.43 rg\n';
-  s += pdfText(54, 722, 11, 'F1', 'Page 1  |  Study Set Sample Document  |  Highlight text or box-select formulas');
+  s += pdfText(54, 722, 11, 'F1', 'Page 1  |  Pure PDF Lecture Notes  |  Ink annotation, highlight & formula OCR');
 
   // Theorem 1 Card
   s += '0.96 0.97 0.99 rg 54 576 488 122 re f\n';

@@ -84,7 +84,7 @@ const SORT_NAMES: Record<SortMode, string> = {
 
 const KIND_LABELS: Record<NoteKind, string> = {
   doc: '纸页笔记',
-  study: 'PDF 学习集',
+  study: '纯 PDF',
   map: '思维导图',
   ink: '手写手账'
 };
@@ -123,19 +123,28 @@ const NoteMiniature: React.FC<{ note: NoteItem; dark: boolean }> = ({ note, dark
   }
 
   if (note.kind === 'study') {
+    const pdfAccent = dark ? '#F87171' : '#DC2626';
+    const hlFill = dark ? 'rgba(250, 204, 21, 0.22)' : 'rgba(250, 204, 21, 0.36)';
     return (
       <div className="note-thumb" style={{ background: bgSurface }}>
         <svg width="100%" height="100%" viewBox="0 0 250 108" fill="none">
-          <rect x="14" y="10" width="92" height="88" rx="6" fill={paperSurface} stroke={ruleStroke} strokeWidth="1" />
-          <rect x="24" y="21" width="48" height="4.5" rx="2" fill={primaryInk} opacity="0.7" />
-          <rect x="24" y="32" width="70" height="3.5" rx="1.7" fill={mutedInk} opacity="0.7" />
-          <rect x="24" y="41" width="62" height="3.5" rx="1.7" fill={mutedInk} opacity="0.6" />
-          <rect x="24" y="54" width="70" height="22" rx="4" fill={dark ? 'rgba(104,155,255,0.12)' : '#EFF6FF'} />
-          <rect x="120" y="46" width="36" height="16" rx="5" fill={primaryInk} opacity="0.88" />
-          <path d="M156 54 H168 V28 H182 M156 54 H182 M156 54 H168 V80 H182" stroke={mutedInk} strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-          <rect x="182" y="21" width="50" height="14" rx="4" fill={paperSurface} stroke={ruleStroke} strokeWidth="1.2" />
-          <rect x="182" y="47" width="50" height="14" rx="4" fill={paperSurface} stroke={ruleStroke} strokeWidth="1.2" />
-          <rect x="182" y="73" width="50" height="14" rx="4" fill={paperSurface} stroke={ruleStroke} strokeWidth="1.2" />
+          <rect x="52" y="8" width="146" height="92" rx="7" fill={paperSurface} stroke={ruleStroke} strokeWidth="1" />
+          <rect x="66" y="18" width="26" height="10" rx="3" fill={pdfAccent} opacity="0.16" />
+          <text x="79" y="25.5" textAnchor="middle" fontSize="6.5" fontWeight="700" fill={pdfAccent}>
+            PDF
+          </text>
+          <rect x="98" y="21" width="76" height="4.5" rx="2" fill={mutedInk} opacity="0.72" />
+          <rect x="66" y="36" width="118" height="3.8" rx="1.9" fill={mutedInk} opacity="0.65" />
+          <rect x="66" y="45" width="96" height="8" rx="2.5" fill={hlFill} />
+          <rect x="66" y="47" width="92" height="3.8" rx="1.9" fill={mutedInk} opacity="0.85" />
+          <rect x="66" y="59" width="112" height="3.8" rx="1.9" fill={mutedInk} opacity="0.58" />
+          <rect x="66" y="69" width="84" height="3.8" rx="1.9" fill={mutedInk} opacity="0.5" />
+          <path
+            d="M126 78 C140 72 154 84 174 74"
+            stroke={primaryInk}
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          />
         </svg>
       </div>
     );
@@ -357,7 +366,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   };
 
   const handleExportPng = (n: NoteItem) => {
-    if ((n.kind === 'map' || n.kind === 'study') && n.mapDoc) {
+    if (n.kind === 'map' && n.mapDoc) {
       const v = resolveThemeVariant(themes, n.themeId, dark ? 'dark' : 'light');
       exportMindMapPng(n.title || '墨图导图', n.mapDoc, v, dark);
     } else if (n.inkDoc?.pages?.[0]) {
@@ -572,7 +581,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   ['all', '全部'],
                   ['map', '导图'],
                   ['doc', '纸页'],
-                  ['study', '学习集'],
+                  ['study', '纯 PDF'],
                   ['ink', '手写']
                 ] as Array<['all' | NoteKind, string]>
               ).map(([k, lbl]) => (

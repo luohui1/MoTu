@@ -115,20 +115,33 @@ export function uid(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-/** 版本升级平滑迁移：保留用户原有笔记，并补充 3.0 内置示范结构化笔记与 PDF 学习集 */
+/** 版本升级平滑迁移：保留用户原有笔记，并平滑升级纯 PDF 标题 */
 function migrateWorkspace(ws: WorkspaceData): WorkspaceData {
+  const normalizedNotes = ws.notes.map((n) => {
+    if (n.kind !== 'study') return n;
+    const nextTitle =
+      n.title === '微积分精讲 PDF 学习集（示例讲义）'
+        ? '微积分核心定理讲义.pdf'
+        : n.title === 'PDF 学习集' || n.title === 'PDF 协同学习集'
+          ? '纯 PDF'
+          : n.title;
+    return nextTitle !== n.title ? { ...n, title: nextTitle } : n;
+  });
+
   if ((ws.version ?? 2) >= 3) {
-    return ws;
+    return normalizedNotes.some((n, idx) => n !== ws.notes[idx])
+      ? { ...ws, notes: normalizedNotes }
+      : ws;
   }
   const seed = createSeedWorkspace();
-  const existingIds = new Set(ws.notes.map((n) => n.id));
+  const existingIds = new Set(normalizedNotes.map((n) => n.id));
   const extraNotes = seed.notes.filter(
     (n) => (n.id === 'note_doc_lagrange' || n.id === 'note_study_calculus') && !existingIds.has(n.id)
   );
   return {
     ...ws,
     version: 3,
-    notes: [...extraNotes, ...ws.notes],
+    notes: [...extraNotes, ...normalizedNotes],
     prefs: {
       ...seed.prefs,
       ...ws.prefs,

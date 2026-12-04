@@ -231,7 +231,7 @@ export const WorkspaceTabBar: React.FC<WorkspaceTabBarProps> = ({
                       ['doc', '图文纸页'],
                       ['map', '思维导图'],
                       ['ink', '手写手账'],
-                      ['study', 'PDF 学习集']
+                      ['study', '纯 PDF']
                     ] as Array<[NoteKind, string]>
                   ).map(([kind, label]) => (
                     <button

@@ -440,7 +440,7 @@ const AuthenticatedWorkspace: React.FC<{
         : kind === 'doc'
           ? '新建混合笔记'
           : kind === 'study'
-            ? 'PDF 学习集'
+            ? '纯 PDF'
             : '';
 
     const note: NoteItem = {
@@ -466,9 +466,9 @@ const AuthenticatedWorkspace: React.FC<{
             }
           : undefined,
       mapDoc:
-        kind === 'map' || kind === 'study'
+        kind === 'map'
           ? {
-              nodes: [{ id: 'root', parentId: null, title: kind === 'study' ? '核心知识体系' : '', x: 140, y: 240, color: 'sky' }],
+              nodes: [{ id: 'root', parentId: null, title: '', x: 140, y: 240, color: 'sky' }],
               relations: [],
               frames: [],
               strokes: []
@@ -478,11 +478,10 @@ const AuthenticatedWorkspace: React.FC<{
       studyDoc:
         kind === 'study'
           ? {
-              pdfName: '微积分核心定理精讲讲义.pdf（可左上角导入本地 PDF）',
-              isSamplePdf: true,
-              totalPages: 3,
+              pdfName: '',
+              isSamplePdf: false,
               activePage: 1,
-              scale: 1.15
+              scale: 1.2
             }
           : undefined
     };
@@ -626,7 +625,7 @@ const AuthenticatedWorkspace: React.FC<{
 
     if (targetNote.kind === 'study') {
       return (
-        <Suspense fallback={<p role="status">正在加载 PDF 学习集…</p>}>
+        <Suspense fallback={<p role="status">正在加载纯 PDF…</p>}>
           <StudySetWorkspace
             key={editorKey}
             note={targetNote}
@@ -944,7 +943,7 @@ const AuthenticatedWorkspace: React.FC<{
                     [
                       ['map', '无限导图画布', '导图 · 流程图 · 学术绘图', <Graph key="m" size={20} weight="duotone" style={{ color: '#2563EB' }} />],
                       ['doc', '流式图文纸页', '正文排版 · 原地公式', <NotebookIcon key="d" size={20} weight="duotone" style={{ color: '#0F766E' }} />],
-                      ['study', 'PDF 协同学习集', '文献批注 · 同屏导图', <BookOpenText key="s" size={20} weight="duotone" style={{ color: '#DC2626' }} />],
+                      ['study', '纯 PDF', '原页手写 · 荧光批注 · 识公式', <BookOpenText key="s" size={20} weight="duotone" style={{ color: '#DC2626' }} />],
                       ['ink', '全屏手写本', '多页信笺 · 压感手写', <PenNib key="i" size={20} weight="duotone" style={{ color: '#D97706' }} />]
                     ] as Array<[NoteKind, string, string, React.ReactNode]>
                   ).map(([kind, title, desc, icon]) => (

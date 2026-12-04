@@ -387,6 +387,8 @@ export interface StudyDocument {
   activePage?: number;
   scale?: number;
   highlights?: StudyHighlight[];
+  pageStrokes?: Record<number, InkStroke[]>;
+  pageMasks?: Record<number, MaskTapeItem[]>;
 }
 
 export interface NoteFile {
