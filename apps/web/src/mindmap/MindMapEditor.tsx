@@ -1962,7 +1962,19 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
   };
 
   const contextBarPos = useMemo(() => {
-    if (!selectedNode || editingId || !isHand || linkFromId || ctxBarHiddenForId === selectedNode.id) return null;
+    if (
+      !selectedNode ||
+      editingId ||
+      !isHand ||
+      linkFromId ||
+      ctxBarHiddenForId === selectedNode.id ||
+      shapesOpen ||
+      compMenuOpen ||
+      layoutOpen ||
+      topMoreOpen
+    ) {
+      return null;
+    }
     const b = boxMap.get(selectedNode.id);
     if (!b) return null;
     const sx = b.x * zoom + pan.x + (b.w * zoom) / 2;
@@ -1973,7 +1985,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
     const left = Math.round(Math.max(8, Math.min(Math.max(8, vpSize.w - 220), baseLeft + (ctxBarOffset?.x ?? 0))));
     const top = Math.round(Math.max(8, Math.min(Math.max(8, vpSize.h - 54), baseTop + (ctxBarOffset?.y ?? 0))));
     return { left, top };
-  }, [selectedNode, editingId, isHand, linkFromId, ctxBarHiddenForId, ctxBarOffset, boxMap, zoom, pan, vpSize]);
+  }, [selectedNode, editingId, isHand, linkFromId, ctxBarHiddenForId, ctxBarOffset, shapesOpen, compMenuOpen, layoutOpen, topMoreOpen, boxMap, zoom, pan, vpSize]);
 
   const startCtxBarDrag = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -2451,7 +2463,7 @@ export const MindMapEditor: React.FC<MindMapEditorProps> = ({
             interactive={isHand}
             touchDrag
             scale={zoom}
-            selected={selectedWidget}
+            selected={shapesOpen || compMenuOpen || layoutOpen || topMoreOpen ? null : selectedWidget}
             onSelect={(w) => {
               if (w && handleBoxConnectTap(w.id)) return;
               setSelectedWidget(w);

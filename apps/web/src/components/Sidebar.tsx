@@ -3,7 +3,6 @@ import {
   BookmarkSimple,
   CaretDown,
   CaretRight,
-  Cube,
   DotsThree,
   FolderOpen,
   FolderPlus,
@@ -20,7 +19,6 @@ import {
 } from '@phosphor-icons/react';
 import { AuthUser } from '../auth/authStore';
 import {
-  collectDescendantFolderIds,
   Folder,
   HomeSection,
   Notebook,
@@ -79,23 +77,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onRenameFolder,
   onDeleteFolder,
   onOpenSettings,
-  onOpenLanding,
   onLogout
 }) => {
-  const [expandedNbs, setExpandedNbs] = useState<Record<string, boolean>>(() => {
-    const map: Record<string, boolean> = {};
-    notebooks.forEach((n) => {
-      map[n.id] = true;
-    });
-    return map;
-  });
-  const [expandedFlds, setExpandedFlds] = useState<Record<string, boolean>>(() => {
-    const map: Record<string, boolean> = {};
-    folders.forEach((f) => {
-      map[f.id] = true;
-    });
-    return map;
-  });
+  // 默认按需折叠子目录树，避免首屏展开十几层文件夹造成视觉压迫
+  const [expandedNbs, setExpandedNbs] = useState<Record<string, boolean>>({});
+  const [expandedFlds, setExpandedFlds] = useState<Record<string, boolean>>({});
   const [tagsOpen, setTagsOpen] = useState(false);
   const [treeMenu, setTreeMenu] = useState<
     | { kind: 'nb'; nb: Notebook; x: number; y: number }
@@ -108,10 +94,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const trashCount = notes.filter((n) => n.trashed).length;
 
   const countInNotebook = (nbId: string) => activeNotes.filter((n) => n.notebookId === nbId).length;
-  const countInFolderTree = (fId: string) => {
-    const ids = collectDescendantFolderIds(folders, fId);
-    return activeNotes.filter((n) => ids.has(n.folderId)).length;
-  };
 
   const renderFolderBranch = (nbId: string, parentId: string, depth: number): React.ReactNode => {
     const children = folders.filter((f) => f.notebookId === nbId && (f.parentId || '') === parentId);
@@ -119,60 +101,34 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
     return children.map((f) => {
       const subKids = folders.filter((x) => x.notebookId === nbId && x.parentId === f.id);
-      const isExpanded = expandedFlds[f.id] ?? true;
+      const isExpanded = expandedFlds[f.id] ?? false;
       const isActive = section === 'notebook' && notebookId === nbId && folderId === f.id;
-      const fCount = countInFolderTree(f.id);
 
       return (
         <div key={f.id}>
           <div
             className={`tree-row sub ${isActive ? 'active' : ''}`}
-            style={{ paddingLeft: 14 + depth * 14, cursor: 'pointer' }}
+            style={{ paddingLeft: 18 + depth * 13, cursor: 'pointer' }}
             onClick={() => {
-              if (subKids.length > 0) setExpandedFlds((prev) => ({ ...prev, [f.id]: true }));
+              if (subKids.length > 0) setExpandedFlds((prev) => ({ ...prev, [f.id]: !isExpanded }));
               onNavigate('notebook', nbId, f.id);
             }}
           >
-            <button
-              type="button"
-              style={{
-                width: 14,
-                height: 20,
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--text-tertiary)',
-                flexShrink: 0
-              }}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (subKids.length > 0) {
-                  setExpandedFlds((prev) => ({ ...prev, [f.id]: !isExpanded }));
-                }
-              }}
-            >
-              {subKids.length > 0 ? isExpanded ? <CaretDown size={11} /> : <CaretRight size={11} /> : null}
-            </button>
-            {isActive ? <FolderOpen size={14} weight="duotone" style={{ flexShrink: 0 }} /> : <FolderSimple size={14} style={{ flexShrink: 0 }} />}
+            {subKids.length > 0 ? (
+              <span style={{ width: 12, display: 'inline-flex', color: 'var(--text-tertiary)', flexShrink: 0 }}>
+                {isExpanded ? <CaretDown size={10} /> : <CaretRight size={10} />}
+              </span>
+            ) : (
+              <span style={{ width: 12, flexShrink: 0 }} />
+            )}
+            {isActive ? (
+              <FolderOpen size={13.5} weight="duotone" style={{ flexShrink: 0 }} />
+            ) : (
+              <FolderSimple size={13.5} style={{ flexShrink: 0, opacity: 0.72 }} />
+            )}
             <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {f.name}
             </span>
-            {fCount > 0 && <span className="count-pill">{fCount}</span>}
-            {onNewFolder && (
-              <button
-                type="button"
-                className="icon-round-btn tree-hover-act"
-                style={{ width: 20, height: 20, flexShrink: 0 }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setExpandedFlds((prev) => ({ ...prev, [f.id]: true }));
-                  onNewFolder(nbId, f.id);
-                }}
-                title={`在「${f.name}」下新建子文件夹`}
-              >
-                <FolderPlus size={12} />
-              </button>
-            )}
             {(onRenameFolder || onDeleteFolder) && (
               <button
                 type="button"
@@ -203,15 +159,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <aside className={`sidebar ${open ? '' : 'collapsed'}`}>
       <div className="brand-row">
-        <div className="desk-brand-mark" style={{ width: 32, height: 32, borderRadius: 9 }}>
+        <div className="desk-brand-mark" style={{ width: 28, height: 28, borderRadius: 8, fontSize: 13 }}>
           墨
         </div>
-        <div style={{ minWidth: 0 }}>
-          <div className="brand-title" style={{ fontSize: 15.5 }}>
-            墨图 MoTu
-          </div>
-          <div className="brand-sub">笔记 · 导图 · 几何手写</div>
-        </div>
+        <span className="brand-title" style={{ fontSize: 15, fontWeight: 700 }}>
+          墨图
+        </span>
         <button
           type="button"
           className="icon-round-btn"
@@ -223,31 +176,40 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
       </div>
 
-      {/* 极简核心导航 */}
+      {/* 核心导航：全部笔记 · 星标收藏 · 废纸篓 */}
       <nav className="nav-stack">
         <button
           type="button"
           className={`nav-row ${section === 'home' ? 'active' : ''}`}
           onClick={() => onNavigate('home')}
         >
-          <House size={16} weight={section === 'home' ? 'duotone' : 'regular'} />
+          <House size={15.5} weight={section === 'home' ? 'duotone' : 'regular'} />
           <span>全部笔记</span>
-          <span className="count-pill">{activeNotes.length}</span>
+          <span className="sidebar-muted-num">{activeNotes.length}</span>
         </button>
         <button
           type="button"
           className={`nav-row ${section === 'starred' ? 'active' : ''}`}
           onClick={() => onNavigate('starred')}
         >
-          <Star size={16} weight={section === 'starred' ? 'duotone' : 'regular'} />
+          <Star size={15.5} weight={section === 'starred' ? 'duotone' : 'regular'} />
           <span>星标收藏</span>
-          {starredCount > 0 && <span className="count-pill">{starredCount}</span>}
+          {starredCount > 0 && <span className="sidebar-muted-num">{starredCount}</span>}
+        </button>
+        <button
+          type="button"
+          className={`nav-row ${section === 'trash' ? 'active' : ''}`}
+          onClick={() => onNavigate('trash')}
+        >
+          <Trash size={15.5} weight={section === 'trash' ? 'duotone' : 'regular'} />
+          <span>废纸篓</span>
+          {trashCount > 0 && <span className="sidebar-muted-num">{trashCount}</span>}
         </button>
       </nav>
 
-      {/* 文集 -> 文件夹 -> 多级子文件夹目录树 */}
+      {/* 文集列表（默认静谧折叠，点击按需展开下属文件夹） */}
       <div className="nb-head">
-        <span>文集与目录 ({notebooks.length})</span>
+        <span>文集</span>
         <button
           type="button"
           className="icon-round-btn"
@@ -255,14 +217,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           onClick={onNewNotebook}
           title="新建文集"
         >
-          <Plus size={14} weight="bold" />
+          <Plus size={13.5} weight="bold" />
         </button>
       </div>
 
       <div className="nb-tree">
         {notebooks.map((nb) => {
           const topKids = folders.filter((f) => f.notebookId === nb.id && !f.parentId);
-          const expanded = expandedNbs[nb.id] ?? true;
+          const expanded = expandedNbs[nb.id] ?? (section === 'notebook' && notebookId === nb.id);
           const isActive = section === 'notebook' && notebookId === nb.id && !folderId;
           const sp = semanticSpec(nb.cover);
           const dotColor = dark ? sp.darkHex : sp.hex;
@@ -274,48 +236,40 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   type="button"
                   style={{
-                    width: 16,
-                    height: 24,
+                    width: 14,
+                    height: 22,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    color: 'var(--text-tertiary)'
+                    color: 'var(--text-tertiary)',
+                    flexShrink: 0
                   }}
                   onClick={(e) => {
                     e.stopPropagation();
-                    setExpandedNbs((prev) => ({ ...prev, [nb.id]: !expanded }));
+                    if (topKids.length > 0) {
+                      setExpandedNbs((prev) => ({ ...prev, [nb.id]: !expanded }));
+                    }
                   }}
                 >
-                  {topKids.length > 0 && (expanded ? <CaretDown size={12} /> : <CaretRight size={12} />)}
+                  {topKids.length > 0 && (expanded ? <CaretDown size={11} /> : <CaretRight size={11} />)}
                 </button>
                 <button
                   type="button"
                   style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left', minWidth: 0 }}
                   onClick={() => {
-                    if (topKids.length > 0) setExpandedNbs((prev) => ({ ...prev, [nb.id]: true }));
+                    if (topKids.length > 0) {
+                      setExpandedNbs((prev) => ({ ...prev, [nb.id]: isActive ? !expanded : true }));
+                    }
                     onNavigate('notebook', nb.id, '');
                   }}
                 >
-                  <span style={{ width: 8, height: 8, borderRadius: 3, background: dotColor, flexShrink: 0 }} />
-                  <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{nb.name}</span>
-                  {nbCount > 0 && <span className="count-pill">{nbCount}</span>}
+                  <span style={{ width: 7, height: 7, borderRadius: '50%', background: dotColor, flexShrink: 0 }} />
+                  <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {nb.name}
+                  </span>
+                  {nbCount > 0 && <span className="sidebar-muted-num">{nbCount}</span>}
                 </button>
-                {onNewFolder && (
-                  <button
-                    type="button"
-                    className="icon-round-btn tree-hover-act"
-                    style={{ width: 22, height: 22, flexShrink: 0 }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setExpandedNbs((prev) => ({ ...prev, [nb.id]: true }));
-                      onNewFolder(nb.id, '');
-                    }}
-                    title="在文集下新建文件夹"
-                  >
-                    <FolderPlus size={12} />
-                  </button>
-                )}
-                {(onEditNotebook || onDeleteNotebook) && (
+                {(onEditNotebook || onDeleteNotebook || onNewFolder) && (
                   <button
                     type="button"
                     className="icon-round-btn tree-hover-act"
@@ -342,17 +296,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
           );
         })}
 
-        {/* 标签按需渐进展开 */}
+        {/* 标签按需折叠 */}
         {tags.length > 0 && onSelectTagFilter && (
-          <div style={{ marginTop: 10 }}>
+          <div style={{ marginTop: 8 }}>
             <button
               type="button"
               className="nb-head"
               style={{ width: '100%', cursor: 'pointer' }}
               onClick={() => setTagsOpen((v) => !v)}
             >
-              <span>标签筛选 ({tags.length})</span>
-              {tagsOpen ? <CaretDown size={12} /> : <CaretRight size={12} />}
+              <span>标签</span>
+              {tagsOpen ? <CaretDown size={11} /> : <CaretRight size={11} />}
             </button>
             {tagsOpen && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, padding: '2px 8px 8px' }}>
@@ -369,7 +323,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }}
                 >
                   <BookmarkSimple size={10} style={{ verticalAlign: '-1px', marginRight: 3 }} />
-                  管理全部
+                  管理
                 </button>
                 {tags.slice(0, 8).map((t) => {
                   const sp = semanticSpec(t.color);
@@ -406,58 +360,57 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </div>
 
-      {currentUser && (
-        <div className="sidebar-account-row">
-          <div
-            className="sidebar-account-avatar"
-            style={{ background: currentUser.avatarColor }}
-            aria-hidden="true"
-          >
-            {currentUser.displayName.slice(0, 1).toUpperCase()}
-          </div>
-          <div className="sidebar-account-meta">
-            <span className="sidebar-account-name">{currentUser.displayName}</span>
-            <span className="sidebar-account-email">{currentUser.email}</span>
-          </div>
-          {onLogout && (
-            <button
-              type="button"
-              className="icon-round-btn"
-              style={{ width: 26, height: 26, flexShrink: 0 }}
-              onClick={onLogout}
-              title="退出当前账号"
-              aria-label="退出登录"
+      {/* 底部合二为一的清爽账户与设置栏 */}
+      <div className="sidebar-bottom-bar">
+        {currentUser ? (
+          <>
+            <div
+              className="sidebar-account-avatar"
+              style={{ background: currentUser.avatarColor, width: 26, height: 26, borderRadius: 8, fontSize: 12 }}
+              aria-hidden="true"
             >
-              <SignOut size={15} />
-            </button>
-          )}
-        </div>
-      )}
-
-      <div className="sidebar-footer">
+              {currentUser.displayName.slice(0, 1).toUpperCase()}
+            </div>
+            <span
+              style={{
+                flex: 1,
+                minWidth: 0,
+                fontSize: 12.5,
+                fontWeight: 600,
+                color: 'var(--text-primary)',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              {currentUser.displayName}
+            </span>
+          </>
+        ) : (
+          <span style={{ flex: 1 }} />
+        )}
         <button
           type="button"
-          className={`foot-btn ${section === 'trash' ? 'active' : ''}`}
-          onClick={() => onNavigate('trash')}
+          className="icon-round-btn"
+          style={{ width: 28, height: 28, flexShrink: 0 }}
+          onClick={onOpenSettings}
+          title="设置与数据备份"
+          aria-label="设置"
         >
-          <Trash size={15} />
-          <span>废纸篓{trashCount > 0 ? ` (${trashCount})` : ''}</span>
+          <GearSix size={15.5} />
         </button>
-        {onOpenLanding && (
+        {onLogout && (
           <button
             type="button"
-            className="foot-btn"
-            onClick={onOpenLanding}
-            title="浏览 3D 产品介绍页"
+            className="icon-round-btn"
+            style={{ width: 28, height: 28, flexShrink: 0 }}
+            onClick={onLogout}
+            title="退出当前账号"
+            aria-label="退出登录"
           >
-            <Cube size={15} />
-            <span>产品页</span>
+            <SignOut size={15} />
           </button>
         )}
-        <button type="button" className="foot-btn" onClick={onOpenSettings}>
-          <GearSix size={15} />
-          <span>设置</span>
-        </button>
       </div>
 
       {treeMenu && (

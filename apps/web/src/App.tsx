@@ -827,91 +827,83 @@ const AuthenticatedWorkspace: React.FC<{
           <header className="ipad-topbar">
             <div className="ipad-topbar-left">
               {!ws.prefs.sidebarOpen && (
-                <>
-                  <button
-                    type="button"
-                    className="icon-round-btn"
-                    onClick={() =>
-                      commitWs((prev) => ({ ...prev, prefs: { ...prev.prefs, sidebarOpen: true } }))
-                    }
-                    title="展开左侧边栏"
-                  >
-                    <SidebarSimple size={18} />
-                  </button>
-                  <div className="desk-brand-mark" title="墨图 MoTu">
-                    墨
-                  </div>
-                </>
-              )}
-              <nav className="topbar-breadcrumbs" aria-label="目录面包屑导航">
                 <button
                   type="button"
-                  className={`crumb-btn ${section === 'home' ? 'active' : ''}`}
-                  onClick={() => {
-                    setSection('home');
-                    setNotebookId('');
-                    setFolderId('');
-                  }}
+                  className="icon-round-btn"
+                  onClick={() =>
+                    commitWs((prev) => ({ ...prev, prefs: { ...prev.prefs, sidebarOpen: true } }))
+                  }
+                  title="展开左侧边栏"
                 >
-                  <span>全部笔记</span>
+                  <SidebarSimple size={18} />
                 </button>
-
+              )}
+              <nav className="topbar-breadcrumbs" aria-label="目录面包屑导航">
                 {section === 'notebook' && currentNotebook ? (
                   <>
+                    <button
+                      type="button"
+                      className="crumb-link"
+                      onClick={() => {
+                        setSection('home');
+                        setNotebookId('');
+                        setFolderId('');
+                      }}
+                    >
+                      全部笔记
+                    </button>
                     <span className="crumb-sep"><CaretRight size={12} /></span>
                     <button
                       type="button"
-                      className={`crumb-btn ${!folderId ? 'active' : ''}`}
+                      className={`crumb-link ${!folderId ? 'current' : ''}`}
                       onClick={() => setFolderId('')}
                     >
-                      <span>{currentNotebook.name}</span>
+                      {currentNotebook.name}
                     </button>
                     {folderTrail.map((fld, idx) => (
                       <React.Fragment key={fld.id}>
                         <span className="crumb-sep"><CaretRight size={12} /></span>
                         <button
                           type="button"
-                          className={`crumb-btn ${idx === folderTrail.length - 1 ? 'active' : ''}`}
+                          className={`crumb-link ${idx === folderTrail.length - 1 ? 'current' : ''}`}
                           onClick={() => setFolderId(fld.id)}
                         >
-                          <span>{fld.name}</span>
+                          {fld.name}
                         </button>
                       </React.Fragment>
                     ))}
                   </>
-                ) : section !== 'home' ? (
-                  <>
-                    <span className="crumb-sep"><CaretRight size={12} /></span>
-                    <span className="crumb-btn active">{currentScopeLabel}</span>
-                  </>
-                ) : null}
+                ) : (
+                  <span className="desk-page-heading">
+                    {section === 'home' ? '全部笔记' : currentScopeLabel}
+                  </span>
+                )}
               </nav>
             </div>
 
-            {/* 中央实时检索输入框 */}
-            <div className="topbar-search-box" role="search">
-              <MagnifyingGlass size={15} />
-              <input
-                className="topbar-search-input"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="实时搜索文集、导图、公式或连线注记…"
-                aria-label="实时搜索"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  className="icon-round-btn"
-                  style={{ width: 22, height: 22 }}
-                  onClick={() => setSearchQuery('')}
-                  title="清空搜索"
-                >
-                  <X size={13} />
-                </button>
-              )}
-            </div>
-
             <div className="ipad-topbar-right">
+              <div className="topbar-search-box" role="search">
+                <MagnifyingGlass size={14} />
+                <input
+                  className="topbar-search-input"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="搜索笔记、公式…"
+                  aria-label="实时搜索"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    className="icon-round-btn"
+                    style={{ width: 20, height: 20 }}
+                    onClick={() => setSearchQuery('')}
+                    title="清空搜索"
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
+
               <button
                 type="button"
                 className="desk-create-btn"
@@ -934,7 +926,7 @@ const AuthenticatedWorkspace: React.FC<{
             </div>
           </header>
 
-          {/* 右上角 + 新建 2×2 触感纸卡网格弹层 */}
+          {/* 右上角 + 新建 2×2 面板 */}
           <AnimatePresence>
             {createMenuOpen && (
               <>
@@ -944,17 +936,17 @@ const AuthenticatedWorkspace: React.FC<{
                 />
                 <motion.div
                   className="create-popover-grid"
-                  initial={{ opacity: 0, scale: 0.94, y: -6 }}
+                  initial={{ opacity: 0, scale: 0.96, y: -4 }}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.95, y: -4 }}
-                  transition={{ type: 'spring', stiffness: 480, damping: 32 }}
+                  exit={{ opacity: 0, scale: 0.96, y: -4 }}
+                  transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
                 >
                   {(
                     [
-                      ['map', '无限导图画布', '导图 · 自由卡片 · 手写 · 立体几何', <Graph key="m" size={22} weight="duotone" style={{ color: '#2563EB' }} />],
-                      ['doc', '流式图文纸页', '正文排版 · 原地公式 · 嵌入画板', <NotebookIcon key="d" size={22} weight="duotone" style={{ color: '#0F766E' }} />],
-                      ['study', 'PDF 协同学习集', '文献划词框选 · 同屏脑图联动', <BookOpenText key="s" size={22} weight="duotone" style={{ color: '#DC2626' }} />],
-                      ['ink', '全屏手写本', '多页信笺 · 压感手写批注', <PenNib key="i" size={22} weight="duotone" style={{ color: '#D97706' }} />]
+                      ['map', '无限导图画布', '导图 · 流程图 · 学术绘图', <Graph key="m" size={20} weight="duotone" style={{ color: '#2563EB' }} />],
+                      ['doc', '流式图文纸页', '正文排版 · 原地公式', <NotebookIcon key="d" size={20} weight="duotone" style={{ color: '#0F766E' }} />],
+                      ['study', 'PDF 协同学习集', '文献批注 · 同屏导图', <BookOpenText key="s" size={20} weight="duotone" style={{ color: '#DC2626' }} />],
+                      ['ink', '全屏手写本', '多页信笺 · 压感手写', <PenNib key="i" size={20} weight="duotone" style={{ color: '#D97706' }} />]
                     ] as Array<[NoteKind, string, string, React.ReactNode]>
                   ).map(([kind, title, desc, icon]) => (
                     <button

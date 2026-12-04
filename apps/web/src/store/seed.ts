@@ -410,7 +410,7 @@ export function createSeedWorkspace(): WorkspaceData {
     version: 3,
     notebooks: [
       { id: 'nb_math', name: '高等数学笔记', cover: 'mint', createdAt: now - 86400_000 * 6 },
-      { id: 'nb_arch', name: '产品架构思考', cover: 'sky', createdAt: now - 86400_000 * 5 },
+      { id: 'nb_arch', name: '计算机与算法', cover: 'sky', createdAt: now - 86400_000 * 5 },
       { id: 'nb_paper', name: '论文研读', cover: 'violet', createdAt: now - 86400_000 * 4 },
       { id: 'nb_read', name: '阅读与摘录', cover: 'amber', createdAt: now - 86400_000 * 3 }
     ],
@@ -419,8 +419,8 @@ export function createSeedWorkspace(): WorkspaceData {
       { id: 'fld_calc_lim', notebookId: 'nb_math', parentId: 'fld_calc', name: '极限与连续' },
       { id: 'fld_calc_diff', notebookId: 'nb_math', parentId: 'fld_calc', name: '中值定理与导数' },
       { id: 'fld_alg', notebookId: 'nb_math', parentId: '', name: '线性代数' },
-      { id: 'fld_ux', notebookId: 'nb_arch', parentId: '', name: '交互设计体系' },
-      { id: 'fld_ux_prog', notebookId: 'nb_arch', parentId: 'fld_ux', name: '渐进式组件规范' }
+      { id: 'fld_ux', notebookId: 'nb_arch', parentId: '', name: '数据结构' },
+      { id: 'fld_ux_prog', notebookId: 'nb_arch', parentId: 'fld_ux', name: '图论与分治' }
     ],
     tags: [
       { id: 'tag_formula', name: '公式手写', color: 'violet' },
@@ -679,12 +679,12 @@ export function createSeedWorkspace(): WorkspaceData {
       {
         id: 'note_ux_brainstorm',
         kind: 'map',
-        title: '用户体验重构脑暴',
+        title: '快速排序与分治算法流程',
         notebookId: 'nb_arch',
         folderId: '',
         tagIds: ['tag_arch', 'tag_key'],
         starred: true,
-        pinned: true,
+        pinned: false,
         trashed: false,
         themeId: 'default-fresh',
         paperId: 'ruled-7mm',
@@ -693,19 +693,14 @@ export function createSeedWorkspace(): WorkspaceData {
         mapDoc: {
           layout: 'logic-right',
           nodes: [
-            { id: 'root', parentId: null, title: '用户体验重构脑暴', x: 80, y: 240, color: 'sky' },
-            { id: 'c1', parentId: 'root', title: '首页书房化升级', edgeLabel: '核心切入', x: 350, y: 120, color: 'sky' },
-            { id: 'c1_1', parentId: 'c1', title: '左树导航右纯内容', x: 620, y: 80, color: 'sky' },
-            { id: 'c1_2', parentId: 'c1', title: '缩略卡片与渐进菜单', x: 620, y: 150, color: 'sky' },
-            { id: 'c2', parentId: 'root', title: '导图交互减负', edgeLabel: '渐进表达', x: 350, y: 256, color: 'mint' },
-            { id: 'c2_1', parentId: 'c2', title: '居中主工具岛统一入口', x: 620, y: 224, color: 'mint' },
-            { id: 'c2_2', parentId: 'c2', title: '按需展开手写与几何面板', x: 620, y: 292, color: 'mint' },
-            { id: 'c3', parentId: 'root', title: '手写与公式融合', x: 350, y: 386, color: 'amber', collapsed: true },
-            { id: 'c3_1', parentId: 'c3', title: '原地内联数学排版', x: 620, y: 360, color: 'amber' },
-            { id: 'c3_2', parentId: 'c3', title: '压感笔触自适应拟合', x: 620, y: 416, color: 'amber' },
-            { id: 'c3_3', parentId: 'c3', title: '立体几何三轴拖拽', x: 620, y: 472, color: 'amber' }
+            { id: 'root', parentId: null, title: '分治与快速排序', x: 80, y: 240, color: 'sky' },
+            { id: 'c1', parentId: 'root', title: '1. 选取基准枢轴 Pivot', x: 350, y: 130, color: 'sky' },
+            { id: 'c1_1', parentId: 'c1', title: '三数取中避免退化', x: 620, y: 130, color: 'sky' },
+            { id: 'c2', parentId: 'root', title: '2. 双指针原地划分 Partition', x: 350, y: 240, color: 'mint' },
+            { id: 'c2_1', parentId: 'c2', title: 'T(n) = 2T(n/2) + O(n)', x: 620, y: 240, color: 'mint' },
+            { id: 'c3', parentId: 'root', title: '3. 递归求解左右子区间', x: 350, y: 350, color: 'amber' }
           ],
-          relations: [{ id: 'rel_1', fromId: 'c1', toId: 'c3', label: '视觉一致', arrow: 'to' }],
+          relations: [],
           frames: [],
           strokes: []
         }

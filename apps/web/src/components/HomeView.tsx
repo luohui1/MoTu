@@ -3,7 +3,6 @@ import { motion } from 'motion/react';
 import {
   ArrowCounterClockwise,
   ArrowsDownUp,
-  BookOpenText,
   CaretRight,
   CheckSquare,
   DotsThree,
@@ -15,7 +14,6 @@ import {
   Graph,
   Notebook as NotebookIcon,
   PencilSimple,
-  PenNib,
   Plus,
   PushPin,
   Rows,
@@ -91,41 +89,33 @@ const KIND_LABELS: Record<NoteKind, string> = {
   ink: '手写手账'
 };
 
-/** 静谧文具质感的四态笔记纸张微缩预览 */
+/** 静谧克制的四态笔记微缩预览（无角标堆叠、低饱和纸墨配色） */
 const NoteMiniature: React.FC<{ note: NoteItem; dark: boolean }> = ({ note, dark }) => {
-  const mediumGlyph =
-    note.kind === 'doc' ? (
-      <NotebookIcon size={13} weight="duotone" />
-    ) : note.kind === 'study' ? (
-      <BookOpenText size={13} weight="duotone" />
-    ) : note.kind === 'ink' ? (
-      <PenNib size={13} weight="duotone" />
-    ) : (
-      <Graph size={13} weight="duotone" />
-    );
+  const bgSurface = dark ? '#1A1E28' : '#F6F8FC';
+  const paperSurface = dark ? '#222735' : '#FFFFFF';
+  const ruleStroke = dark ? '#2E3546' : '#E2E8F0';
+  const primaryInk = dark ? '#689BFF' : '#3B82F6';
+  const mutedInk = dark ? '#475569' : '#CBD5E1';
 
   if (note.kind === 'doc') {
     const blocks = note.docDoc?.blocks ?? [];
     const hasMath = blocks.some((b) => b.type === 'math' || b.type === 'ink');
     return (
-      <div className="note-thumb" style={{ background: dark ? '#20222A' : '#FAF7F0', padding: '12px 16px' }}>
-        <span className="frosted-badge" style={{ position: 'absolute', right: 10, bottom: 9, zIndex: 2 }} title="纸页公式笔记">
-          {mediumGlyph}
-        </span>
-        <svg width="100%" height="100%" viewBox="0 0 250 112" fill="none">
-          <rect x="6" y="6" width="238" height="100" rx="8" fill={dark ? '#181A22' : '#FFFFFF'} />
-          <rect x="20" y="18" width="112" height="7" rx="3.5" fill={dark ? '#689BFF' : '#2351C6'} opacity="0.82" />
-          <rect x="20" y="34" width="196" height="4.5" rx="2" fill={dark ? '#343846' : '#E6E1D5'} />
-          <rect x="20" y="44" width="164" height="4.5" rx="2" fill={dark ? '#343846' : '#E6E1D5'} />
+      <div className="note-thumb" style={{ background: bgSurface, padding: '12px 16px' }}>
+        <svg width="100%" height="100%" viewBox="0 0 250 108" fill="none">
+          <rect x="8" y="4" width="234" height="100" rx="8" fill={paperSurface} stroke={ruleStroke} strokeWidth="1" />
+          <rect x="24" y="18" width="92" height="6" rx="3" fill={primaryInk} opacity="0.78" />
+          <rect x="24" y="33" width="186" height="4" rx="2" fill={mutedInk} opacity="0.65" />
+          <rect x="24" y="43" width="152" height="4" rx="2" fill={mutedInk} opacity="0.55" />
           {hasMath ? (
             <g>
-              <rect x="20" y="58" width="206" height="32" rx="7" fill={dark ? 'rgba(104,155,255,0.12)' : '#F5F2EA'} />
-              <text x="123" y="78" textAnchor="middle" fontSize="12.5" fontWeight="600" fill={dark ? '#9BB8FF' : '#2351C6'}>
-                f'(ξ) = [f(b) − f(a)] / (b − a)
+              <rect x="24" y="57" width="202" height="30" rx="6" fill={dark ? 'rgba(104,155,255,0.10)' : '#F1F5FD'} />
+              <text x="125" y="76" textAnchor="middle" fontSize="11.5" fontWeight="600" fill={primaryInk}>
+                f&apos;(ξ) = [f(b) − f(a)] / (b − a)
               </text>
             </g>
           ) : (
-            <rect x="20" y="58" width="142" height="4.5" rx="2" fill={dark ? '#343846' : '#E6E1D5'} />
+            <rect x="24" y="57" width="132" height="4" rx="2" fill={mutedInk} opacity="0.5" />
           )}
         </svg>
       </div>
@@ -134,21 +124,18 @@ const NoteMiniature: React.FC<{ note: NoteItem; dark: boolean }> = ({ note, dark
 
   if (note.kind === 'study') {
     return (
-      <div className="note-thumb" style={{ background: dark ? '#1B1D24' : '#F4F1E8' }}>
-        <span className="frosted-badge" style={{ position: 'absolute', right: 10, bottom: 9, zIndex: 2 }} title="PDF 分屏学习集">
-          {mediumGlyph}
-        </span>
-        <svg width="100%" height="100%" viewBox="0 0 250 112" fill="none">
-          <rect x="10" y="10" width="94" height="92" rx="6" fill={dark ? '#232631' : '#FFFFFF'} />
-          <rect x="18" y="20" width="54" height="5" rx="2.5" fill="#D63E49" opacity="0.78" />
-          <rect x="18" y="32" width="76" height="4" rx="2" fill={dark ? '#434857' : '#D5CFC1'} />
-          <rect x="18" y="42" width="68" height="4" rx="2" fill={dark ? '#434857' : '#D5CFC1'} />
-          <rect x="18" y="56" width="74" height="24" rx="4" fill={dark ? 'rgba(104,155,255,0.16)' : '#EDF2FC'} />
-          <rect x="116" y="47" width="38" height="17" rx="5" fill="#2351C6" />
-          <path d="M154 55 C170 55 170 28 186 28 M154 55 C170 55 170 55 186 55 M154 55 C170 55 170 82 186 82" stroke="#1D9A6C" strokeWidth="1.7" />
-          <rect x="186" y="21" width="48" height="14" rx="4" fill={dark ? '#232631' : '#FFFFFF'} stroke="#1D9A6C" />
-          <rect x="186" y="48" width="48" height="14" rx="4" fill={dark ? '#232631' : '#FFFFFF'} stroke="#2351C6" />
-          <rect x="186" y="75" width="48" height="14" rx="4" fill={dark ? '#232631' : '#FFFFFF'} stroke="#6E3CBC" />
+      <div className="note-thumb" style={{ background: bgSurface }}>
+        <svg width="100%" height="100%" viewBox="0 0 250 108" fill="none">
+          <rect x="14" y="10" width="92" height="88" rx="6" fill={paperSurface} stroke={ruleStroke} strokeWidth="1" />
+          <rect x="24" y="21" width="48" height="4.5" rx="2" fill={primaryInk} opacity="0.7" />
+          <rect x="24" y="32" width="70" height="3.5" rx="1.7" fill={mutedInk} opacity="0.7" />
+          <rect x="24" y="41" width="62" height="3.5" rx="1.7" fill={mutedInk} opacity="0.6" />
+          <rect x="24" y="54" width="70" height="22" rx="4" fill={dark ? 'rgba(104,155,255,0.12)' : '#EFF6FF'} />
+          <rect x="120" y="46" width="36" height="16" rx="5" fill={primaryInk} opacity="0.88" />
+          <path d="M156 54 H168 V28 H182 M156 54 H182 M156 54 H168 V80 H182" stroke={mutedInk} strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          <rect x="182" y="21" width="50" height="14" rx="4" fill={paperSurface} stroke={ruleStroke} strokeWidth="1.2" />
+          <rect x="182" y="47" width="50" height="14" rx="4" fill={paperSurface} stroke={ruleStroke} strokeWidth="1.2" />
+          <rect x="182" y="73" width="50" height="14" rx="4" fill={paperSurface} stroke={ruleStroke} strokeWidth="1.2" />
         </svg>
       </div>
     );
@@ -157,40 +144,37 @@ const NoteMiniature: React.FC<{ note: NoteItem; dark: boolean }> = ({ note, dark
   if (note.kind === 'ink') {
     const strokes = note.inkDoc?.pages?.[0]?.strokes ?? [];
     return (
-      <div className="note-thumb" style={{ background: dark ? '#20222A' : '#FAF6ED' }}>
-        <span className="frosted-badge" style={{ position: 'absolute', right: 10, bottom: 9, zIndex: 2 }} title="手写手账纸本">
-          {mediumGlyph}
-        </span>
-        <svg width="100%" height="100%" viewBox="0 0 250 112" fill="none">
-          <line x1="18" y1="28" x2="232" y2="28" stroke={dark ? '#2C303B' : '#E9E2D1'} strokeWidth="1" />
-          <line x1="18" y1="54" x2="232" y2="54" stroke={dark ? '#2C303B' : '#E9E2D1'} strokeWidth="1" />
-          <line x1="18" y1="80" x2="232" y2="80" stroke={dark ? '#2C303B' : '#E9E2D1'} strokeWidth="1" />
+      <div className="note-thumb" style={{ background: bgSurface }}>
+        <svg width="100%" height="100%" viewBox="0 0 250 108" fill="none">
+          <line x1="20" y1="30" x2="230" y2="30" stroke={ruleStroke} strokeWidth="1" />
+          <line x1="20" y1="54" x2="230" y2="54" stroke={ruleStroke} strokeWidth="1" />
+          <line x1="20" y1="78" x2="230" y2="78" stroke={ruleStroke} strokeWidth="1" />
           {strokes.length > 0 ? (
-            strokes.slice(0, 8).map((s) => {
+            strokes.slice(0, 6).map((s) => {
               const d = s.points
-                .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${((p.x / 860) * 230 + 10).toFixed(1)} ${((p.y / 600) * 96 + 10).toFixed(1)}`)
+                .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${((p.x / 860) * 210 + 20).toFixed(1)} ${((p.y / 600) * 86 + 12).toFixed(1)}`)
                 .join(' ');
               return (
                 <path
                   key={s.id}
                   d={d}
-                  stroke={s.color === '#17191E' && dark ? '#EDF0F5' : s.color}
-                  strokeOpacity={s.tool === 'highlighter' ? 0.34 : 0.92}
-                  strokeWidth={s.tool === 'highlighter' ? 8 : Math.min(3, Math.max(1.6, s.width * 0.55))}
+                  stroke={s.tool === 'highlighter' ? primaryInk : dark ? '#CBD5E1' : '#334155'}
+                  strokeOpacity={s.tool === 'highlighter' ? 0.22 : 0.85}
+                  strokeWidth={s.tool === 'highlighter' ? 7 : 1.8}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
               );
             })
           ) : (
-            <path d="M34 58 C64 34 94 74 134 48 C164 30 190 62 214 48" stroke="#2351C6" strokeWidth="2" strokeLinecap="round" />
+            <path d="M36 56 C66 36 96 70 134 48 C164 32 190 60 214 48" stroke={primaryInk} strokeWidth="1.8" strokeLinecap="round" />
           )}
         </svg>
       </div>
     );
   }
 
-  const nodes = (note.mapDoc?.nodes ?? []).slice(0, 7);
+  const nodes = (note.mapDoc?.nodes ?? []).slice(0, 6);
   const pos = new Map<string, { x: number; y: number; w: number; h: number }>();
   const xs = nodes.map((n) => n.x);
   const ys = nodes.map((n) => n.y);
@@ -202,25 +186,14 @@ const NoteMiniature: React.FC<{ note: NoteItem; dark: boolean }> = ({ note, dark
   const spanY = Math.max(140, maxY - minY + 50);
 
   nodes.forEach((n) => {
-    const sx = ((n.x - minX) / spanX) * 185 + 18;
-    const sy = ((n.y - minY) / spanY) * 76 + 14;
-    pos.set(n.id, { x: sx, y: sy, w: n.parentId ? 44 : 50, h: 16 });
+    const sx = ((n.x - minX) / spanX) * 180 + 22;
+    const sy = ((n.y - minY) / spanY) * 72 + 16;
+    pos.set(n.id, { x: sx, y: sy, w: n.parentId ? 44 : 50, h: 15 });
   });
 
-  const rootColor = semanticSpec(nodes[0]?.color).hex;
   return (
-    <div
-      className="note-thumb"
-      style={{
-        backgroundColor: dark ? '#181B22' : '#F6F3EB',
-        backgroundImage: `radial-gradient(${dark ? '#2B303D' : '#DAD4C6'} 1px, transparent 1px)`,
-        backgroundSize: '14px 14px'
-      }}
-    >
-      <span className="frosted-badge" style={{ position: 'absolute', right: 10, bottom: 9, zIndex: 2 }} title="无界导图白板">
-        {mediumGlyph}
-      </span>
-      <svg width="100%" height="100%" viewBox="0 0 250 112" fill="none">
+    <div className="note-thumb" style={{ backgroundColor: bgSurface }}>
+      <svg width="100%" height="100%" viewBox="0 0 250 108" fill="none">
         {nodes.map((n) => {
           if (!n.parentId) return null;
           const p = pos.get(n.parentId);
@@ -231,13 +204,10 @@ const NoteMiniature: React.FC<{ note: NoteItem; dark: boolean }> = ({ note, dark
           const x2 = c.x;
           const y2 = c.y + c.h / 2;
           const mx = (x1 + x2) / 2;
-          const sp = semanticSpec(n.color);
-          return <path key={`ml_${n.id}`} d={`M${x1} ${y1} C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}`} stroke={dark ? sp.darkHex : sp.hex} strokeWidth="1.7" />;
+          return <path key={`ml_${n.id}`} d={`M${x1} ${y1} C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}`} stroke={mutedInk} strokeWidth="1.4" />;
         })}
         {nodes.map((n) => {
           const b = pos.get(n.id)!;
-          const sp = semanticSpec(n.color);
-          const col = dark ? sp.darkHex : sp.hex;
           const isRoot = n.parentId === null;
           return (
             <g key={n.id}>
@@ -246,19 +216,18 @@ const NoteMiniature: React.FC<{ note: NoteItem; dark: boolean }> = ({ note, dark
                 y={b.y}
                 width={b.w}
                 height={b.h}
-                rx={isRoot ? 5 : 4}
-                fill={isRoot ? rootColor : dark ? '#20232B' : '#FFFFFF'}
-                stroke={col}
-                strokeWidth="1"
+                rx={4.5}
+                fill={isRoot ? primaryInk : paperSurface}
+                stroke={isRoot ? primaryInk : ruleStroke}
+                strokeWidth="1.1"
               />
               <rect
-                x={b.x + 6}
-                y={b.y + 6}
+                x={b.x + 7}
+                y={b.y + 5.5}
                 width={b.w - 14}
-                height={4}
-                rx={2}
-                fill={isRoot ? 'rgba(255,255,255,0.86)' : col}
-                opacity={isRoot ? 1 : 0.72}
+                height={3.5}
+                rx={1.7}
+                fill={isRoot ? 'rgba(255,255,255,0.88)' : dark ? '#64748B' : '#94A3B8'}
               />
             </g>
           );
@@ -594,71 +563,45 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </section>
         )}
 
-        {/* 纸页与画布清单 */}
-        <section style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {/* 纸页与画布清单：去除重复大标题，仅保留一行静谧筛选与视图切换 */}
+        <section style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div className="section-bar">
-            {section !== 'notebook' || curFolders.length > 0 ? (
-              <div className="section-title">
-                {section === 'home'
-                  ? searchQuery.trim()
-                    ? `检索结果 (${sortedNotes.length})`
-                    : '近期书页'
-                  : section === 'trash'
-                    ? '回收废纸篓'
-                    : section === 'notebook'
-                      ? '本级笔记'
-                      : `${section === 'starred' ? '星标收藏' : section === 'tags' ? '标签下笔记' : '全部笔记'} (${sortedNotes.length})`}
-              </div>
-            ) : (
-              <div />
-            )}
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <div className="seg-capsule">
-                {(
-                  [
-                    ['all', '全部'],
-                    ['doc', '纸页'],
-                    ['map', '导图'],
-                    ['study', '学习集'],
-                    ['ink', '手写']
-                  ] as Array<['all' | NoteKind, string]>
-                ).map(([k, lbl]) => (
-                  <button key={k} className={kindFilter === k ? 'active' : ''} onClick={() => setKindFilter(k)}>
-                    {lbl}
-                  </button>
-                ))}
-              </div>
-
-              <div className="seg-capsule" title="切换排版视图">
-                <button
-                  type="button"
-                  className={viewLayout === 'grid' ? 'active' : ''}
-                  onClick={() => {
-                    setViewLayout('grid');
-                    try { localStorage.setItem('motu_home_layout', 'grid'); } catch { /* ignore */ }
-                  }}
-                  title="卡片网格"
-                >
-                  <SquaresFour size={14} weight={viewLayout === 'grid' ? 'fill' : 'regular'} />
+            <div className="seg-capsule">
+              {(
+                [
+                  ['all', '全部'],
+                  ['map', '导图'],
+                  ['doc', '纸页'],
+                  ['study', '学习集'],
+                  ['ink', '手写']
+                ] as Array<['all' | NoteKind, string]>
+              ).map(([k, lbl]) => (
+                <button key={k} className={kindFilter === k ? 'active' : ''} onClick={() => setKindFilter(k)}>
+                  {lbl}
                 </button>
-                <button
-                  type="button"
-                  className={viewLayout === 'list' ? 'active' : ''}
-                  onClick={() => {
-                    setViewLayout('list');
-                    try { localStorage.setItem('motu_home_layout', 'list'); } catch { /* ignore */ }
-                  }}
-                  title="紧凑列表"
-                >
-                  <Rows size={14} weight={viewLayout === 'list' ? 'fill' : 'regular'} />
-                </button>
-              </div>
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button
+                type="button"
+                className="icon-round-btn"
+                style={{ width: 32, height: 32 }}
+                onClick={() => {
+                  const next = viewLayout === 'grid' ? 'list' : 'grid';
+                  setViewLayout(next);
+                  try { localStorage.setItem('motu_home_layout', next); } catch { /* ignore */ }
+                }}
+                title={viewLayout === 'grid' ? '切换为紧凑列表' : '切换为卡片网格'}
+              >
+                {viewLayout === 'grid' ? <Rows size={16} /> : <SquaresFour size={16} />}
+              </button>
 
               <div style={{ position: 'relative' }}>
                 <button
-                  className="chip-action"
-                  style={{ width: 32, padding: 0, justifyContent: 'center' }}
+                  type="button"
+                  className="icon-round-btn"
+                  style={{ width: 32, height: 32 }}
                   title={SORT_NAMES[sortMode]}
                   aria-label={SORT_NAMES[sortMode]}
                   onClick={(e) => {
@@ -666,7 +609,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     setSortMenuOpen((o) => !o);
                   }}
                 >
-                  <ArrowsDownUp size={14} />
+                  <ArrowsDownUp size={15} />
                 </button>
                 {sortMenuOpen && (
                   <div className="popover-menu" style={{ position: 'absolute', right: 0, top: 38 }}>
@@ -686,19 +629,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </div>
 
               <button
-                className="chip-action"
+                type="button"
+                className="desk-quiet-btn"
                 onClick={() => {
                   setSelecting((s) => !s);
                   setSelectedIds([]);
                 }}
                 style={{
-                  borderColor: selecting ? 'var(--accent)' : undefined,
                   color: selecting ? 'var(--accent)' : undefined,
                   background: selecting ? 'var(--accent-soft)' : undefined
                 }}
               >
                 <CheckSquare size={14} />
-                <span>{selecting ? '完成管理' : '多选'}</span>
+                <span>{selecting ? '完成' : '整理'}</span>
               </button>
             </div>
           </div>
@@ -812,8 +755,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   >
                     <NoteMiniature note={note} dark={dark} />
 
-                    <div className="note-thumb-badges">
-                      {selecting ? (
+                    {selecting && (
+                      <div className="note-thumb-badges">
                         <span
                           className="frosted-badge"
                           style={{
@@ -823,48 +766,45 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         >
                           {isSel ? '✓' : ''}
                         </span>
-                      ) : (
-                        <>
-                          {note.pinned && (
-                            <span className="frosted-badge" title="已置顶">
-                              <PushPin size={12} weight="fill" color="var(--accent)" />
-                            </span>
-                          )}
-                          {note.starred && (
-                            <span className="frosted-badge" title="已收藏">
-                              <Star size={12} weight="fill" color="var(--star-gold)" />
-                            </span>
-                          )}
-                        </>
-                      )}
-                    </div>
-
-                    {!selecting && (
-                      <button
-                        className="note-more-trigger"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          const r = e.currentTarget.getBoundingClientRect();
-                          setNoteMenuTarget({
-                            note,
-                            x: Math.min(window.innerWidth - 180, r.left - 120),
-                            y: Math.min(window.innerHeight - 280, r.bottom + 6)
-                          });
-                        }}
-                        title="更多操作"
-                      >
-                        <DotsThree size={16} weight="bold" />
-                      </button>
+                      </div>
                     )}
 
                     <div className="note-body">
-                      <div className="note-title">{note.title || '未命名画布'}</div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                        <div className="note-title" style={{ flex: 1 }}>
+                          {note.title || '未命名画布'}
+                        </div>
+                        {note.pinned && (
+                          <PushPin size={12} weight="fill" style={{ color: 'var(--accent)', flexShrink: 0, opacity: 0.78 }} />
+                        )}
+                        {note.starred && (
+                          <Star size={12} weight="fill" style={{ color: 'var(--star-gold)', flexShrink: 0, opacity: 0.85 }} />
+                        )}
+                        {!selecting && (
+                          <button
+                            type="button"
+                            className="icon-round-btn"
+                            style={{ width: 22, height: 22, flexShrink: 0, color: 'var(--text-tertiary)', marginRight: -4 }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const r = e.currentTarget.getBoundingClientRect();
+                              setNoteMenuTarget({
+                                note,
+                                x: Math.min(window.innerWidth - 180, r.left - 120),
+                                y: Math.min(window.innerHeight - 280, r.bottom + 6)
+                              });
+                            }}
+                            title="更多操作"
+                          >
+                            <DotsThree size={15} weight="bold" />
+                          </button>
+                        )}
+                      </div>
                       <div className="note-meta">
                         <span>{KIND_LABELS[note.kind]}</span>
-                        <span>·</span>
+                        <span>/</span>
                         <span>{nb?.name ?? '散页'}</span>
-                        <span>·</span>
-                        <span>{formatRelativeTime(note.updatedAt)}</span>
+                        <span style={{ marginLeft: 'auto' }}>{formatRelativeTime(note.updatedAt)}</span>
                       </div>
                     </div>
                   </motion.div>
